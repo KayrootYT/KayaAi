@@ -1,0 +1,95 @@
+name: KayAI Android Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "KayAI.zip"
+      - ".github/workflows/build-from-zip.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kayai-android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Extract ZIP, test and build APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify and extract project ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="KayAI.zip"
+          if [[ ! -f "$ZIP_FILE" ]]; then
+            echo "::error::KayAI.zip was not found in the repository root."
+            exit 1
+          fi
+          unzip -t "$ZIP_FILE"
+          mkdir -p _kayai_source
+          unzip -q "$ZIP_FILE" -d _kayai_source
+
+          mapfile -t PROJECT_FILES < <(find _kayai_source -type f -name settings.gradle.kts -not -path '*/.gradle/*')
+          if [[ "${#PROJECT_FILES[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one settings.gradle.kts, found ${#PROJECT_FILES[@]}."
+            printf '%s\n' "${PROJECT_FILES[@]}"
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
+          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
+            echo "::error::Android app module build.gradle.kts is missing."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project extracted to: $PROJECT_DIR"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run unit tests and build debug APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK output
+        id: apk
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find app/build/outputs/apk/debug -type f -name '*.apk' | sort)
+          if [[ "${#APKS[@]}" -lt 1 ]]; then
+            echo "::error::No debug APK was generated."
+            exit 1
+          fi
+          echo "APK files:"
+          printf '%s\n' "${APKS[@]}"
+          echo "apk_count=${#APKS[@]}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KayAI-debug-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
