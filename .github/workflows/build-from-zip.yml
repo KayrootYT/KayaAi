@@ -58,11 +58,11 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          packages: platform-tools
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
@@ -72,7 +72,6 @@ jobs:
           gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
       - name: Verify APK output
-        id: apk
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash
         run: |
@@ -82,9 +81,7 @@ jobs:
             echo "::error::No debug APK was generated."
             exit 1
           fi
-          echo "APK files:"
-          printf '%s\n' "${APKS[@]}"
-          echo "apk_count=${#APKS[@]}" >> "$GITHUB_OUTPUT"
+          printf 'Generated APK(s):\n%s\n' "${APKS[@]}"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
