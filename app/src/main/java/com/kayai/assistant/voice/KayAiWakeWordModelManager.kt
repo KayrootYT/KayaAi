@@ -28,6 +28,9 @@ class KayAiWakeWordModelManager(context: Context) {
         private const val BASE_URL =
             "https://huggingface.co/ipsilondev/sherpa-onnx-kws-zipformer/resolve/main/en/"
 
+        private const val MAX_FILE_BYTES = 32L * 1024L * 1024L
+        private const val PROGRESS_INTERVAL = 256L * 1024L
+
         val FILES = listOf(
             ModelFile(
                 "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
@@ -174,8 +177,4 @@ class KayAiWakeWordModelManager(context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private companion object Limits {
-        const val MAX_FILE_BYTES = 32L * 1024L * 1024L
-        const val PROGRESS_INTERVAL = 256L * 1024L
-    }
 }
