@@ -116,6 +116,7 @@ import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
+import com.kayai.assistant.voice.LegacyVoiceModelCleanup
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import android.widget.Toast
@@ -128,6 +129,8 @@ private const val THEME_KEY = "mode"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Remove downloaded third-party STT/TTS payloads once; keep user-labeled training samples.
+        runCatching { LegacyVoiceModelCleanup.run(this) }
         // Remove any API key left by the retired third-party voice integration.
         runCatching { SecureSecretStore(this).remove("elevenlabs.api_key") }
         getSharedPreferences("kayai_voice_studio", MODE_PRIVATE).edit().remove("elevenlabs_voice_id").apply()
