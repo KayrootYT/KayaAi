@@ -94,7 +94,7 @@ jobs:
           curl -fsSL --retry 3 -o tokens.txt "https://huggingface.co/ipsilondev/sherpa-onnx-kws-zipformer/resolve/main/en/tokens.txt"
           echo "c8a2a0129c4ab8e463164c142f82d25649661b122c8cd0b7aab5c9e80b90ad24  bpe.model" | sha256sum --check
           echo "fd2ded4050a55d2b1578870ba8697d02371980217806b7558bd0a5cc60f3ba53  tokens.txt" | sha256sum --check
-          printf 'HEY KAYA\\n' > keywords_raw.txt
+          printf 'HEY KAYA\n' > keywords_raw.txt
           sherpa-onnx-cli text2token --tokens "$RUNNER_TEMP/kayai-kws/tokens.txt" --tokens-type bpe --bpe-model "$RUNNER_TEMP/kayai-kws/bpe.model" "$RUNNER_TEMP/kayai-kws/keywords_raw.txt" "$GITHUB_WORKSPACE/app/src/main/assets/kayai_wake_keywords.txt"
           test -s "$GITHUB_WORKSPACE/app/src/main/assets/kayai_wake_keywords.txt"
           echo "Generated exact HEY KAYA BPE tokens:"
