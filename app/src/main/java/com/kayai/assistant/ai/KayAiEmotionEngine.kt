@@ -29,6 +29,7 @@ object KayAiEmotionEngine {
         """\[\[KAYA_EMOTION:([A-Z_]+):([0-9]*\.?[0-9]+)\]\]""",
         RegexOption.IGNORE_CASE
     )
+    private val directiveLike = Regex("""\[\[KAYA_EMOTION:[^\]\r\n]{0,80}\]\]""", RegexOption.IGNORE_CASE)
 
     /** Parses the first valid directive and strips all directive-like metadata. */
     fun interpret(response: String): KayAiEmotionResult {
@@ -39,7 +40,8 @@ object KayAiEmotionEngine {
             ?: KayAiEmotion.NEUTRAL
         val intensity = match?.groupValues?.getOrNull(2)?.toFloatOrNull()
             ?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-        val clean = response.replace(directive, "").trim()
+        // Strip malformed and unknown metadata too, so model formatting mistakes never leak into UI/TTS.
+        val clean = response.replace(directiveLike, "").trim()
         return KayAiEmotionResult(clean, styleFor(emotion, intensity))
     }
 
