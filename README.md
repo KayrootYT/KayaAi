@@ -1,6 +1,6 @@
-# KayAI
+# KayaAi
 
-KayAI is an original, native Android AI assistant project. It is being developed from a clean-room feature study of the supplied Maya APK decompilation archives. It does **not** reuse Maya branding, proprietary source, voice recordings, model weights, or unclear-licence assets.
+KayaAi is an original, native Android AI assistant project. It is being developed from a clean-room feature study of the supplied Maya APK decompilation archives. It does **not** reuse Maya branding, proprietary source, voice recordings, model weights, or unclear-licence assets.
 
 ## Current status
 
