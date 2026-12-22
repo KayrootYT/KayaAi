@@ -58,7 +58,7 @@ class KayAiLiveAudioVad(
         )
         check(minBuffer > 0) { "16 kHz microphone capture is unavailable on this device." }
         val audio = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -73,8 +73,8 @@ class KayAiLiveAudioVad(
         try {
             audio.startRecording()
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state." }
-            // Attach Android AEC to this exact AudioRecord session. Device support is optional.
-            echoCanceler = KayAiAcousticEchoCanceler.attach(audio.audioSessionId)
+            // Use the platform speech-recognition input path; avoid VoIP processing on STT audio.
+            echoCanceler = null
             running.set(true)
             onState(State.LISTENING)
             worker = Thread({ captureLoop(audio) }, "KayaAi-Live-VAD").apply {
