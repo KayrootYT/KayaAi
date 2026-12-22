@@ -20,6 +20,12 @@ object KayAiVoiceProfile {
         )
     }
 
+    fun speechStyle(context: Context, emotion: KayAiSpeechStyle): KayAiSpeechStyle {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val mode = prefs.getString("mode", "CHULBULI") ?: "CHULBULI"
+        return KayAiSpeechStyleResolver.resolve(mode, emotion)
+    }
+
     internal fun buildInstructions(mode: String, language: String, personality: String): String {
         val modeStyle = when (mode) {
             "SWEET" -> "Be warm, gentle and reassuring while staying respectful. Avoid overdoing emojis."
