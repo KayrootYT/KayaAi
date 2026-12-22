@@ -38,6 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import com.kayai.assistant.voice.SttSampleRecorder
+import com.kayai.assistant.voice.KayAiSttEngine
+import com.kayai.assistant.voice.KayAiSttModel
+import com.kayai.assistant.voice.KayAiSttModelManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private object KayAiVoiceProfile {
     const val PREFS = "kayai_voice_studio"
@@ -58,6 +64,27 @@ internal fun VoiceStudioSettings() {
     var menuOpen by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val learningStore = remember { LocalVoiceLearningStore(context) }
+    val sttModelManager = remember { KayAiSttModelManager(context) }
+    val sttRecorder = remember { SttSampleRecorder(context) }
+    val sttScope = rememberCoroutineScope()
+    var selectedSttModel by remember { mutableStateOf(KayAiSttModel.HINGLISH_SWIFT) }
+    var sttModelMenuOpen by remember { mutableStateOf(false) }
+    var sttRecording by remember { mutableStateOf(false) }
+    var sttWorking by remember { mutableStateOf(false) }
+    var sttProgress by remember { mutableStateOf<String?>(null) }
+    var sttStatus by remember { mutableStateOf<String?>(null) }
+    var sttTranscript by remember { mutableStateOf("") }
+    val sttPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) runCatching {
+            sttRecorder.start()
+            sttRecording = true
+            sttStatus = "Listening… speak naturally, then tap Stop & transcribe."
+        }.onFailure { sttStatus = it.message ?: "Could not start STT microphone." }
+        else sttStatus = "Microphone permission is required for STT."
+    }
+    androidx.compose.runtime.DisposableEffect(sttRecorder) {
+        onDispose { sttRecorder.cancel() }
+    }
     var autoLearning by remember { mutableStateOf(learningStore.isAutoLearningEnabled()) }
     var trainingSamples by remember { mutableStateOf(learningStore.listSamples()) }
     var sampleTranscript by remember { mutableStateOf("") }
@@ -97,6 +124,102 @@ internal fun VoiceStudioSettings() {
                 Text(" KayAI Voice Studio · STT Lab", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
             Text("KayAI offline Hindi, Hinglish aur English STT models ko phone par chala sakta hai. Live Voice mein model download karke record aur transcribe karein. Auto-learning sirf tab recognized text save karta hai jab aap switch ON karte hain. KayAI ka apna fine-tuned model abhi alag training phase mein hai.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.HorizontalDivider()
+            Text("Offline speech recognition", fontWeight = FontWeight.SemiBold)
+            Text("This is the actual STT test pipeline: microphone → 16 kHz mono PCM → selected on-device model → transcript. Hinglish Swift is the default; Hindi and English models are selectable. The current exported models are offline/utterance-based, so transcription appears after you stop speaking (streaming partial text is a later phase).", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { sttModelMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = !sttWorking && !sttRecording) {
+                    Text("STT model: ${selectedSttModel.title}")
+                }
+                DropdownMenu(expanded = sttModelMenuOpen, onDismissRequest = { sttModelMenuOpen = false }) {
+                    KayAiSttModel.values().forEach { model ->
+                        DropdownMenuItem(text = { Text(model.title) }, onClick = {
+                            selectedSttModel = model
+                            sttModelMenuOpen = false
+                            sttTranscript = ""
+                            sttStatus = null
+                        })
+                    }
+                }
+            }
+            val sttInstalled = sttModelManager.isInstalled(selectedSttModel)
+            Text(if (sttInstalled) "Model installed on this device" else "Model not downloaded • ${selectedSttModel.estimatedSizeLabel}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            Button(
+                onClick = {
+                    sttWorking = true
+                    sttProgress = "Preparing model download…"
+                    sttScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                sttModelManager.download(selectedSttModel) { completed, total ->
+                                    sttProgress = "Downloading: ${(completed * 100L / total.coerceAtLeast(1L)).coerceIn(0L, 100L)}%"
+                                }
+                            }
+                            sttStatus = "${selectedSttModel.title} installed and integrity-checked."
+                        } catch (failure: Exception) {
+                            sttStatus = failure.message ?: "STT model download failed."
+                        } finally {
+                            sttWorking = false
+                            sttProgress = null
+                        }
+                    }
+                },
+                enabled = !sttInstalled && !sttWorking && !sttRecording,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (sttWorking) "Working…" else "Download selected STT model") }
+            sttProgress?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching {
+                                sttRecorder.start()
+                                sttRecording = true
+                                sttTranscript = ""
+                                sttStatus = "Listening… speak naturally, then tap Stop & transcribe."
+                            }.onFailure { sttStatus = it.message ?: "Could not start STT microphone." }
+                        } else sttPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = sttInstalled && !sttRecording && !sttWorking,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Start STT") }
+                OutlinedButton(
+                    onClick = {
+                        val wav = runCatching { sttRecorder.stop() }.getOrElse {
+                            sttRecording = false
+                            sttStatus = it.message ?: "Could not stop microphone."
+                            return@OutlinedButton
+                        }
+                        sttRecording = false
+                        sttWorking = true
+                        sttStatus = "Recognizing offline…"
+                        sttScope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    KayAiSttEngine(sttModelManager, selectedSttModel).transcribeWav(wav)
+                                }
+                                sttTranscript = result
+                                if (autoLearning && result.isNotBlank()) learningStore.recordApprovedTranscript(result)
+                                sttStatus = if (result.isBlank()) "No speech recognized. Try a clearer or longer recording." else "Transcription complete • processed locally on this device."
+                            } catch (failure: Exception) {
+                                sttStatus = failure.message ?: "STT transcription failed."
+                            } finally {
+                                wav.delete()
+                                sttWorking = false
+                            }
+                        }
+                    },
+                    enabled = sttRecording && !sttWorking,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Stop & transcribe") }
+            }
+            if (sttRecording) Text("Microphone active • 16 kHz mono PCM16", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            sttTranscript.takeIf { it.isNotBlank() }?.let {
+                Text("Recognized text", fontWeight = FontWeight.Medium)
+                Text(it, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            }
+            sttStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             androidx.compose.material3.HorizontalDivider()
             Text("KayAI STT dataset", fontWeight = FontWeight.SemiBold)
             Text("Apne Hindi, Hinglish aur English speech recordings import karein. Files app-private no-backup storage mein rehti hain. Import karna dataset preparation hai — isse model weights automatically train ya update nahi hote.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
