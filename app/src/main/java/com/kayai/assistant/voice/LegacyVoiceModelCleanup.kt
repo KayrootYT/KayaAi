@@ -19,7 +19,9 @@ object LegacyVoiceModelCleanup {
         if (prefs.getBoolean(KEY_DONE, false)) return false
         val removed = listOf(
             File(app.filesDir, "kayai_stt_models"),
-            File(app.filesDir, "kayai_tts")
+            File(app.filesDir, "kayai_tts"),
+            File(app.filesDir, "kayai_wake_models"),
+            File(app.filesDir, "kayai_wake_keywords.txt")
         ).map { directory ->
             if (directory.exists()) directory.deleteRecursively() else true
         }.all { it }
