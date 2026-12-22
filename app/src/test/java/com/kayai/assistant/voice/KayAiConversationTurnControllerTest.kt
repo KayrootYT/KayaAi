@@ -36,6 +36,34 @@ class KayAiConversationTurnControllerTest {
     }
 
     @Test
+    fun speakingCanFinishAndReturnToIdle() {
+        val controller = KayAiConversationTurnController()
+        val turn = controller.beginListening()
+        assertTrue(controller.acceptFinalResult(turn, "hello"))
+        assertTrue(controller.beginSpeaking())
+        assertTrue(controller.finishSpeaking())
+        assertEquals(KayAiConversationTurnController.State.IDLE, controller.currentState())
+        assertFalse(controller.finishSpeaking())
+    }
+
+    @Test
+    fun interruptionInvalidatesOldTurnAndStartsFreshListening() {
+        val controller = KayAiConversationTurnController()
+        val oldTurn = controller.beginListening()
+        val newTurn = controller.interruptAndListen()
+
+        assertFalse(controller.acceptFinalResult(oldTurn, "late result"))
+        assertTrue(controller.acceptFinalResult(newTurn, "new request"))
+    }
+
+    @Test
+    fun speakingCanOnlyFinishFromSpeakingState() {
+        val controller = KayAiConversationTurnController()
+        assertFalse(controller.finishSpeaking())
+        assertEquals(KayAiConversationTurnController.State.IDLE, controller.currentState())
+    }
+
+    @Test
     fun stopInvalidatesPendingRecognitionAndSpeakingRequiresThinking() {
         val controller = KayAiConversationTurnController()
         val turn = controller.beginListening()
