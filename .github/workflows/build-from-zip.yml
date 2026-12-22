@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "KayAI.zip"
+      - "KayAI-fixed.zip"
       - "app/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
@@ -37,7 +37,7 @@ jobs:
           if [[ -f "$GITHUB_WORKSPACE/settings.gradle.kts" && -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
             echo "Tracked Android source already exists at repository root; keeping it."
           else
-            ZIP_FILE="KayAI.zip"
+            ZIP_FILE="KayAI-fixed.zip"
             test -f "$ZIP_FILE" || { echo "::error::KayAI.zip was not found."; exit 1; }
             unzip -t "$ZIP_FILE"
             mkdir -p "$RUNNER_TEMP/kayai-extract"
