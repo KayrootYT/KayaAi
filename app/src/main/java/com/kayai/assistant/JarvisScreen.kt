@@ -151,18 +151,21 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 val turn = listeningTurn
-                if (text.isNullOrBlank() || turn == null || !turnController.acceptFinalResult(turn, text)) {
-                    if (active) listen()
-                } else {
-                    misses = 0
-                    handle(text)
+                if (turn == null) return
+                if (text.isNullOrBlank()) {
+                    if (active && turnController.currentState() == KayAiConversationTurnController.State.LISTENING) listen()
+                    return
                 }
+                if (!turnController.acceptFinalResult(turn, text)) return
+                misses = 0
+                handle(text)
             }
             override fun onPartialResults(partial: Bundle?) {
+                if (turnController.currentState() != KayAiConversationTurnController.State.LISTENING) return
                 partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { heard = it }
             }
             override fun onError(error: Int) {
-                if (!active) return
+                if (!active || turnController.currentState() != KayAiConversationTurnController.State.LISTENING) return
                 val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 if (silent && ++misses < 3) listen() else stop(if (silent) "TAP TO START" else "MIC ERROR $error")
             }
