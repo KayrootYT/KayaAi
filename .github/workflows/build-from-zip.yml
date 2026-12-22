@@ -17,21 +17,18 @@ concurrency:
 
 jobs:
   build:
-    name: Extract ZIP, test and build APK
+    name: Extract ZIP, test and build debug APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Verify and extract project ZIP
         shell: bash
         run: |
           set -euo pipefail
           ZIP_FILE="KayAI.zip"
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "::error::KayAI.zip was not found in the repository root."
-            exit 1
-          fi
+          test -f "$ZIP_FILE" || { echo "::error::KayAI.zip was not found."; exit 1; }
           unzip -t "$ZIP_FILE"
           mkdir -p _kayai_source
           unzip -q "$ZIP_FILE" -d _kayai_source
@@ -43,10 +40,7 @@ jobs:
             exit 1
           fi
           PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
-          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
-            echo "::error::Android app module build.gradle.kts is missing."
-            exit 1
-          fi
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::Android app module build.gradle.kts is missing."; exit 1; }
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Project extracted to: $PROJECT_DIR"
 
@@ -68,8 +62,28 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash
         run: |
-          set -euo pipefail
-          gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+          set -Eeuo pipefail
+          LOG_FILE="$RUNNER_TEMP/kayai-gradle.log"
+          if gradle :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$LOG_FILE"; then
+            echo "Gradle tests and debug APK build succeeded."
+          else
+            status=$?
+            echo "::group::Kotlin/Java compiler diagnostics with source context"
+            grep -E '(^e: file:|^w: file:|^\* What went wrong:|^Execution failed for task|^FAILURE:)' "$LOG_FILE" || true
+            while IFS= read -r match; do
+              file="${match%%:*}"
+              rest="${match#*:}"
+              line="${rest%%:*}"
+              if [[ -f "$file" && "$line" =~ ^[0-9]+$ ]]; then
+                echo "--- $file around line $line ---"
+                start=$(( line > 8 ? line - 8 : 1 ))
+                end=$(( line + 8 ))
+                nl -ba "$file" | sed -n "${start},${end}p"
+              fi
+            done < <(grep -oE 'file://[^:]+:[0-9]+' "$LOG_FILE" | sed 's#file://##' | sort -u)
+            echo "::endgroup::"
+            exit "$status"
+          fi
 
       - name: Verify APK output
         working-directory: ${{ env.PROJECT_DIR }}
