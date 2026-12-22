@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Downloads public, Apache/MIT/CC-BY attributed sherpa-onnx-compatible ASR exports
@@ -73,8 +74,15 @@ class KayAiSttModelManager(context: Context) {
     @Synchronized
     fun isInstalled(model: KayAiSttModel): Boolean {
         val dir = modelDirectory(model)
-        return model.files.all { file ->
-            File(dir, file.localName).let { it.isFile && it.length() >= file.minimumBytes }
+        return model.files.all { spec ->
+            val file = File(dir, spec.localName)
+            val digestFile = File(dir, spec.localName + ".sha256")
+            file.isFile && file.length() >= spec.minimumBytes &&
+                digestFile.isFile &&
+                runCatching {
+                    digestFile.readText(Charsets.US_ASCII).trim()
+                        .equals(KayAiSttFileIntegrity.sha256(file), ignoreCase = true)
+                }.getOrDefault(false)
         }
     }
 
@@ -96,7 +104,13 @@ class KayAiSttModelManager(context: Context) {
         for (file in model.files) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException("STT model download cancelled.")
             val target = File(directory, file.localName)
-            if (target.isFile && target.length() >= file.minimumBytes) {
+            val digestFile = File(directory, file.localName + ".sha256")
+            val existingIsVerified = target.isFile && target.length() >= file.minimumBytes &&
+                digestFile.isFile && runCatching {
+                    digestFile.readText(Charsets.US_ASCII).trim()
+                        .equals(KayAiSttFileIntegrity.sha256(target), ignoreCase = true)
+                }.getOrDefault(false)
+            if (existingIsVerified) {
                 completedBefore += target.length()
                 onProgress(completedBefore, maxOf(model.estimatedTotalBytes, completedBefore))
                 continue
@@ -149,7 +163,13 @@ class KayAiSttModelManager(context: Context) {
                         "Downloaded model file size does not match the server response: ${file.localName}."
                     }
                 }
+                val digest = KayAiSttFileIntegrity.sha256(temporary)
+                check(digest.matches(Regex("[0-9a-f]{64}"))) { "Could not calculate model file digest." }
+                if (target.exists()) check(target.delete()) { "Could not replace invalid model file: ${file.localName}." }
                 check(temporary.renameTo(target)) { "Could not finalize model file: ${file.localName}." }
+                val digestPart = File(directory, file.localName + ".sha256.part")
+                digestPart.writeText(digest, Charsets.US_ASCII)
+                check(digestPart.renameTo(digestFile)) { "Could not save model integrity record: ${file.localName}." }
                 completedBefore += target.length()
             } catch (t: Throwable) {
                 temporary.delete()
@@ -169,5 +189,25 @@ class KayAiSttModelManager(context: Context) {
     companion object {
         private const val MAX_FILE_BYTES = 512L * 1024L * 1024L
         private const val PROGRESS_INTERVAL_BYTES = 1024L * 1024L
+    }
+}
+
+
+/**
+ * Local SHA-256 integrity checks for downloaded model files.
+ * This detects later corruption; it does not authenticate an upstream publisher.
+ */
+internal object KayAiSttFileIntegrity {
+    fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }
