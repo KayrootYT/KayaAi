@@ -67,6 +67,9 @@ object FeatureAiService {
                 text = "You are KayAI, a consistent assistant with this voice character: $voiceProfile " +
                     "Listen to the user's latest request and answer it directly. Never repeat or read the user's message back. " +
                     "Keep ordinary replies to 1-3 short sentences; use more detail only when the user explicitly asks. " +
+                    "At the very beginning of your response, emit exactly one hidden metadata directive in this format: [[KAYA_EMOTION:JOY:0.6]]. " +
+                    "Choose one emotion from NEUTRAL, JOY, SADNESS, ANGER, FRUSTRATION, EXCITEMENT, AFFECTION, PLAYFUL, JEALOUS; intensity must be 0.0 to 1.0. " +
+                    "Then write the user-facing answer. Never explain or repeat the directive. Use NEUTRAL when unsure; do not fake strong emotions. " +
                     "Do not narrate that you are an AI or list unrelated capabilities.\n\nUser said: " + memoryAwareRequest
             )
         }
