@@ -11,24 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Hearing
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -115,7 +99,7 @@ internal fun VoiceStudioSettings() {
                             KayAiSttEngine(sttModelManager, selectedSttModel).transcribeWav(wav)
                         }
                         if (transcript.isNotBlank()) {
-                            liveVadTranscript = if (liveVadTranscript.isBlank()) transcript else "$liveVadTranscript\n$transcript"
+                            liveVadTranscript = if (liveVadTranscript.isBlank()) transcript else "$liveVadTranscript\\n$transcript"
                             if (autoLearning) learningStore.recordApprovedTranscript(transcript)
                             liveVadStatus = "Utterance transcribed • listening for next sentence."
                         } else {
@@ -187,17 +171,17 @@ internal fun VoiceStudioSettings() {
             learningStatus = it.message ?: "Could not export the STT dataset."
         }
     }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow), shape = RoundedCornerShape(28.dp), elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             NeuralVoicePicker()
             Row {
                 Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(" KayAI Voice Studio · STT Lab", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             }
-            Text("KayaAI Hindi, desi Hinglish aur English ko on-device samajhne ke liye alag speech models use karta hai. Hinglish Swift halka aur fast hai; Hinglish Pro (Apex) zyada accurate code-switching ke liye bada download hai. Transcript save hona model ko khud train nahi karta.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("KayAI offline Hindi, Hinglish aur English STT models ko phone par chala sakta hai. Live Voice mein model download karke record aur transcribe karein. Auto-learning sirf tab recognized text save karta hai jab aap switch ON karte hain. KayAI ka apna fine-tuned model abhi alag training phase mein hai.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             androidx.compose.material3.HorizontalDivider()
-            VoiceStudioSectionTitle("Offline speech recognition", Icons.Outlined.GraphicEq)
-            Text("Mic → clean 16 kHz mono audio → selected neural model → transcript. Swift is the light model; Pro/Apex is the larger code-switch model. Hindi IndicConformer is best for Hindi-only speech. Live Voice uses the selected installed model. Review and correct transcripts before adding them as labeled training samples.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("Offline speech recognition", fontWeight = FontWeight.SemiBold)
+            Text("This is the actual STT test pipeline: microphone → 16 kHz mono PCM → selected on-device model → transcript. Hinglish Swift is the default; Hindi and English models are selectable. The selected installed model is also used by the floating assistant for offline utterance recognition. If no selected model is installed or local recognition fails, the assistant falls back to Android SpeechRecognizer. Offline recognition emits a transcript after a short pause; streaming partial text is a later phase.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             androidx.compose.foundation.layout.Box {
                 OutlinedButton(onClick = { sttModelMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = !sttWorking && !sttRecording) {
                     Text("STT model: ${selectedSttModel.title}")
@@ -293,7 +277,7 @@ internal fun VoiceStudioSettings() {
             }
             sttStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             androidx.compose.material3.HorizontalDivider()
-            VoiceStudioSectionTitle("Live speech detection", Icons.Outlined.Hearing)
+            Text("Live speech detection (Phase 2)", fontWeight = FontWeight.SemiBold)
             Text("Continuous 16 kHz microphone capture with 20 ms audio frames, adaptive energy threshold, 200 ms pre-roll and 700 ms trailing-silence segmentation. Each detected utterance is sent to the selected offline STT model automatically.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -327,7 +311,7 @@ internal fun VoiceStudioSettings() {
                 Text(liveVadTranscript, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
             }
             androidx.compose.material3.HorizontalDivider()
-            VoiceStudioSectionTitle("Your voice dataset", Icons.Outlined.School)
+            Text("KayAI STT dataset", fontWeight = FontWeight.SemiBold)
             Text("Apne Hindi, Hinglish aur English speech recordings import karein. Files app-private no-backup storage mein rehti hain. Import karna dataset preparation hai — isse model weights automatically train ya update nahi hote.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Text("Labeled audio samples: " + trainingSamples.count { it.transcript.isNotBlank() } + " / " + trainingSamples.size, style = MaterialTheme.typography.bodyMedium)
             OutlinedTextField(
@@ -422,11 +406,11 @@ internal fun VoiceStudioSettings() {
             }
             learningStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             androidx.compose.material3.HorizontalDivider()
-            VoiceStudioSectionTitle("Transcript memory", Icons.Outlined.AutoAwesome)
-            Text("Optional local transcript history. Saved predictions are not ground-truth labels and do not train the speech model. Correct a transcript in the dataset section before using it as a labeled sample.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("Automatic transcript learning", fontWeight = FontWeight.SemiBold)
+            Text("When enabled, each successful Live Voice transcript is automatically saved locally for later dataset annotation. Only recognized text is saved — not the audio. This does not train or update model weights yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Save transcript history", fontWeight = FontWeight.Medium)
+                    Text("Auto-save recognized transcripts", fontWeight = FontWeight.Medium)
                     Text(if (autoLearning) "On • Live Voice transcripts saved locally" else "Off • nothing collected automatically", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 }
                 Switch(checked = autoLearning, onCheckedChange = {
@@ -437,14 +421,14 @@ internal fun VoiceStudioSettings() {
             }
             Text("Saved transcript examples: " + learningStore.learnedTranscriptCount(), style = MaterialTheme.typography.bodySmall)
             androidx.compose.material3.HorizontalDivider()
-            VoiceStudioSectionTitle("Voice personality", Icons.Outlined.Tune)
+            Text("Voice & conversation style", fontWeight = FontWeight.SemiBold)
             androidx.compose.foundation.layout.Box {
                 OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(voiceModes.firstOrNull { it.first == mode }?.second ?: "Chulbuli") }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     voiceModes.forEach { item -> DropdownMenuItem(text = { Text(item.second) }, onClick = { mode = item.first; menuOpen = false }) }
                 }
             }
-            VoiceStudioSectionTitle("Conversation language", Icons.Outlined.RecordVoiceOver)
+            Text("Conversation language", fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto").forEach { item ->
                     OutlinedButton(onClick = { language = item.first }) { Text(if (language == item.first) "✓ " + item.second else item.second) }

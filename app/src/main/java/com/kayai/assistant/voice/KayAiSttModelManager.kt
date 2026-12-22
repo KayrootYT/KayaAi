@@ -32,18 +32,6 @@ enum class KayAiSttModel(
             ModelFile("tokens.txt", "hi-hinglish-swift/tokens.txt", 16_384L),
         ),
     ),
-    HINGLISH_APEX(
-        id = "hi-hinglish-apex",
-        title = "Hinglish Pro (Apex)",
-        estimatedSizeLabel = "~1.7 GB • high accuracy",
-        estimatedTotalBytes = 1_776_000_000L,
-        family = Family.WHISPER,
-        files = listOf(
-            ModelFile("encoder.int8.onnx", "hi-hinglish-apex/encoder.int8.onnx", 700_000_000L),
-            ModelFile("decoder.int8.onnx", "hi-hinglish-apex/decoder.int8.onnx", 900_000_000L),
-            ModelFile("tokens.txt", "hi-hinglish-apex/tokens.txt", 700_000L),
-        ),
-    ),
     HINDI(
         id = "hindi-indicconformer",
         title = "Hindi (IndicConformer)",
@@ -193,7 +181,7 @@ class KayAiSttModelManager(context: Context) {
     }
 
     companion object {
-        private const val MAX_FILE_BYTES = 1_100L * 1024L * 1024L
+        private const val MAX_FILE_BYTES = 512L * 1024L * 1024L
         private const val PROGRESS_INTERVAL_BYTES = 1024L * 1024L
     }
 }
