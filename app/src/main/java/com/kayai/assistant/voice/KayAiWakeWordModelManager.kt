@@ -53,9 +53,9 @@ class KayAiWakeWordModelManager(context: Context) {
                 4_000L,
             ),
             ModelFile(
-                "bpe.vocab",
-                "803718d32d9858e47a5f764ae58c538ea370ecb5db3d58e98a8cda0b31bf4111",
-                10_000L,
+                "bpe.model",
+                "c8a2a0129c4ab8e463164c142f82d25649661b122c8cd0b7aab5c9e80b90ad24",
+                200_000L,
             ),
         )
     }
