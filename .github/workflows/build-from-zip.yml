@@ -30,24 +30,21 @@ jobs:
         with:
           persist-credentials: true
 
-      - name: Prepare Android project at repository root
+      - name: Extract and merge ZIP source into repository
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -f "$GITHUB_WORKSPACE/settings.gradle.kts" && -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
-            echo "Tracked Android source already exists at repository root; keeping it."
-          else
-            ZIP_FILE="KayAI-fixed.zip"
-            test -f "$ZIP_FILE" || { echo "::error::KayAI.zip was not found."; exit 1; }
-            unzip -t "$ZIP_FILE"
-            mkdir -p "$RUNNER_TEMP/kayai-extract"
-            unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/kayai-extract"
-            mapfile -t PROJECT_FILES < <(find "$RUNNER_TEMP/kayai-extract" -type f -name settings.gradle.kts -not -path '*/.gradle/*')
-            if [[ "${#PROJECT_FILES[@]}" -ne 1 ]]; then echo "::error::Expected exactly one settings.gradle.kts."; exit 1; fi
-            PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
-            test -f "$PROJECT_DIR/app/build.gradle.kts"
-            rsync -a --delete --exclude='/.git/' --exclude='/.github/' --exclude='/KayAI.zip' --exclude='/.gradle/' --exclude='**/build/' "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
-          fi
+          ZIP_FILE="KayAI-fixed.zip"
+          test -f "$ZIP_FILE" || { echo "::error::$ZIP_FILE was not found."; exit 1; }
+          unzip -t "$ZIP_FILE"
+          mkdir -p "$RUNNER_TEMP/kayai-extract"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/kayai-extract"
+          mapfile -t PROJECT_FILES < <(find "$RUNNER_TEMP/kayai-extract" -type f -name settings.gradle.kts -not -path '*/.gradle/*')
+          if [[ "${#PROJECT_FILES[@]}" -ne 1 ]]; then echo "::error::Expected exactly one settings.gradle.kts."; exit 1; fi
+          PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
+          # Merge source files; keep repository files that are absent from the ZIP.
+          rsync -a --exclude='/.git/' --exclude='/.github/' --exclude='/KayAI-fixed.zip' --exclude='/.gradle/' --exclude='**/build/' "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: Commit extracted source into repository
