@@ -91,6 +91,8 @@ internal object PhoneActionDispatcher {
 
     fun execute(context: Context, command: String): PhoneCommandResult {
         LocalSkills.run(context, command)?.let { return PhoneCommandResult(true, it) }
+        // Direct phone/media controls (calls, SMS, WhatsApp, YouTube play) with confirmation safety.
+        PhoneControl.run(context, command)?.let { return PhoneCommandResult(true, it, opened = true) }
         val normalized = normalizeDigits(command.lowercase().trim())
             .replace(Regex("[.!?।,]+$"), "")
             .replace(Regex("\\s+"), " ")
@@ -179,6 +181,16 @@ internal object PhoneActionDispatcher {
                 return performNav(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps khol diye.")
             "notification panel kholo", "notifications dikhao", "नोटिफिकेशन खोलो" ->
                 return performNav(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Notification panel khol diya.")
+            "scroll down", "neeche scroll karo", "niche scroll karo", "नीचे स्क्रॉल करो" -> {
+                val svc = KayAiAccessibilityService.instance
+                    ?: return PhoneCommandResult(true, "Scroll karne ke liye Accessibility Settings mein KayAI ON karo.")
+                return PhoneCommandResult(true, if (svc.scrollScreen(true)) "Neeche scroll kar diya." else "Scroll nahi ho paya.")
+            }
+            "scroll up", "upar scroll karo", "ऊपर स्क्रॉल करो" -> {
+                val svc = KayAiAccessibilityService.instance
+                    ?: return PhoneCommandResult(true, "Scroll karne ke liye Accessibility Settings mein KayAI ON karo.")
+                return PhoneCommandResult(true, if (svc.scrollScreen(false)) "Upar scroll kar diya." else "Scroll nahi ho paya.")
+            }
         }
 
         // Camera shortcut.

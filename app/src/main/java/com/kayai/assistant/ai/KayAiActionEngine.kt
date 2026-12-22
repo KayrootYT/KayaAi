@@ -34,6 +34,9 @@ object KayAiActionEngine {
         - Prepare WhatsApp message (always asks user confirmation before sending): [[KAYA_ACTION:SEND_WHATSAPP:Ravi|Main 10 min mein aa raha hoon]]
         - Prepare SMS (always asks user confirmation before sending): [[KAYA_ACTION:SEND_SMS:Mummy|Main theek hoon]]
         - Play/search song or video on YouTube: [[KAYA_ACTION:YOUTUBE_PLAY:Arijit Singh]]
+        - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
+        - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
+        - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
         - Volume: [[KAYA_ACTION:VOLUME:UP]], [[KAYA_ACTION:VOLUME:DOWN]], or [[KAYA_ACTION:VOLUME:MUTE]]
         - Settings screen: [[KAYA_ACTION:SETTINGS:WIFI]] (WIFI, BLUETOOTH, GENERAL, ALARMS, ACCESSIBILITY)
@@ -107,6 +110,24 @@ object KayAiActionEngine {
                     "YOUTUBE_PLAY" -> {
                         val msg = PhoneControl.run(context, "youtube pe ${action.payload} play karo")
                         if (!msg.isNullOrBlank()) notes += msg
+                    }
+                    "CLICK_TEXT" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc != null && svc.clickByText(action.payload)) {
+                            notes += "Tapped: ${action.payload}"
+                        } else if (svc == null) {
+                            notes += "Screen tap ke liye Accessibility ON karo."
+                        }
+                    }
+                    "SCROLL" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc != null) svc.scrollScreen(!action.payload.equals("UP", true))
+                    }
+                    "TYPE_TEXT" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc != null && svc.typeText(action.payload)) {
+                            notes += "Typed text."
+                        }
                     }
                     "TORCH" -> {
                         val cmd = if (action.payload.equals("OFF", true)) "torch band karo" else "torch on karo"

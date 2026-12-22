@@ -81,6 +81,12 @@ internal class KayAiAgentRuntime(context: Context) {
             ReminderScheduler.all(appContext).filterNot { it.title.startsWith(LocalSkills.DIGEST) }.take(6)
         }.getOrDefault(emptyList())
         val styleHints = runCatching { LocalVoiceLearningStore(appContext).speakingStyleHints() }.getOrDefault("")
+        val screenAwareEnabled = appContext
+            .getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, true)
+        val screenContext = if (screenAwareEnabled) {
+            runCatching { com.kayai.assistant.KayAiAccessibilityService.instance?.captureScreenContext() }.getOrNull().orEmpty()
+        } else ""
         val nowDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
         val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
 
@@ -111,6 +117,9 @@ internal class KayAiAgentRuntime(context: Context) {
             }
             if (styleHints.isNotBlank()) {
                 appendLine("\n[LEARNED USER SPEAKING STYLE]\n$styleHints")
+            }
+            if (screenContext.isNotBlank()) {
+                appendLine("\n[CURRENT PHONE SCREEN — visible to Kaya right now]\n$screenContext")
             }
             appendLine("\n${KayAiEmotionPolicy.instructions()}")
             appendLine("\n${KayAiActionEngine.instructions()}")

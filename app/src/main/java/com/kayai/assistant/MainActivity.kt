@@ -173,13 +173,25 @@ private data class ChatMessage(val id: Long, val text: String, val fromUser: Boo
 
 @Composable
 private fun KayAiTheme(mode: String, content: @Composable () -> Unit) {
-    val dark = darkColorScheme(primary = Color(0xFF6FE7FF), onPrimary = Color(0xFF04202A), secondary = Color(0xFFC59BFF), background = Color(0xFF080C18), surface = Color(0xFF101830), surfaceVariant = Color(0xFF18223F), onBackground = Color(0xFFF2F5FF), onSurface = Color(0xFFF2F5FF), onSurfaceVariant = Color(0xFF93A0BD))
+    val dark = darkColorScheme(
+        primary = Color(0xFF7EE7FF), onPrimary = Color(0xFF03161D),
+        secondary = Color(0xFFD0B3FF), tertiary = Color(0xFF8EF0D0),
+        background = Color(0xFF070B14), surface = Color(0xFF111827), surfaceVariant = Color(0xFF1A2335),
+        onBackground = Color(0xFFF5F7FF), onSurface = Color(0xFFF5F7FF), onSurfaceVariant = Color(0xFF9AA7C2),
+        outline = Color(0x33FFFFFF)
+    )
     val scheme = when (mode) {
-        "light" -> lightColorScheme(primary = Color(0xFF3F6BFF), secondary = Color(0xFF9B6BFF), background = Color(0xFFF4F6FD), surface = Color.White, surfaceVariant = Color(0xFFDCE5FA), onBackground = Color(0xFF111A33), onSurface = Color(0xFF111A33), onSurfaceVariant = Color(0xFF5B6784))
-        "amoled" -> dark.copy(background = Color.Black, surface = Color(0xFF070A12))
+        "light" -> lightColorScheme(
+            primary = Color(0xFF2F7BFF), onPrimary = Color.White,
+            secondary = Color(0xFF8C7CFF), tertiary = Color(0xFF2EC9A6),
+            background = Color(0xFFF2F5FB), surface = Color(0xFFFFFFFF), surfaceVariant = Color(0xFFE8EEF9),
+            onBackground = Color(0xFF101828), onSurface = Color(0xFF101828), onSurfaceVariant = Color(0xFF667085),
+            outline = Color(0x1A101828)
+        )
+        "amoled" -> dark.copy(background = Color.Black, surface = Color(0xFF0A0D14), surfaceVariant = Color(0xFF141925))
         else -> dark
     }
-    MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(16.dp), medium = RoundedCornerShape(22.dp), large = RoundedCornerShape(28.dp), extraLarge = RoundedCornerShape(36.dp)), content = content)
+    MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(18.dp), medium = RoundedCornerShape(24.dp), large = RoundedCornerShape(30.dp), extraLarge = RoundedCornerShape(38.dp)), content = content)
 }
 
 @Composable
@@ -217,38 +229,76 @@ private fun KayAiApp() {
             KayAiFirstRunTutorial { onboardingCompleted = true }
         } else {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 bottomBar = {
                     val items = listOf(
                         Destination.HOME to Icons.Outlined.Home, Destination.VOICE to Icons.Outlined.Mic, Destination.CHAT to Icons.Outlined.Chat,
                         Destination.MEMORY to Icons.Outlined.Memory, Destination.SETTINGS to Icons.Outlined.Settings,
                     )
-                    Surface(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp),
-                        shape = RoundedCornerShape(32.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                        shadowElevation = 14.dp,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-                    ) {
-                        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            items.forEach { (item, icon) ->
-                                val selected = destination == item
-                                val bg by androidx.compose.animation.animateColorAsState(
-                                    if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent, label = "nav")
-                                Column(
-                                    Modifier.clip(RoundedCornerShape(22.dp)).background(bg)
-                                        .clickable { destination = item }.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Icon(icon, item.label, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (selected) Text(item.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    // iOS-like floating liquid-glass dock
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Surface(
+                            Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(34.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            shadowElevation = 0.dp,
+                            tonalElevation = 0.dp,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.White.copy(alpha = 0.28f),
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.10f),
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
+                                            )
+                                        )
+                                    )
+                            ) {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    items.forEach { (item, icon) ->
+                                        val selected = destination == item
+                                        val bg by androidx.compose.animation.animateColorAsState(
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent, label = "nav")
+                                        Column(
+                                            Modifier
+                                                .clip(RoundedCornerShape(20.dp))
+                                                .background(bg)
+                                                .clickable { destination = item }
+                                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Icon(icon, item.label, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                item.label,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.background,
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    MaterialTheme.colorScheme.background
+                                )
+                            )
+                        )
+                        .padding(padding)
+                ) {
                     when (destination) {
                         Destination.HOME -> HomeScreen(
                             openVoice = { destination = Destination.VOICE },
@@ -699,6 +749,41 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
         VoiceStudioSettings()
         HorizontalDivider(color = Color(0xFF292C39))
         Text("Voice assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
+        var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
+        val hasA11y = remember { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains(context.packageName) == true }
+
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Screen awareness (Kaya ko screen dikhe)", fontWeight = FontWeight.SemiBold)
+                        Text("ON hone par Kaya ko pata chalega kaunsa app/screen khula hai, jisse YouTube play aur actions better honge.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = screenAware,
+                        onCheckedChange = { enabled ->
+                            screenAware = enabled
+                            screenAwarePrefs.edit().putBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, enabled).apply()
+                        }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (hasA11y) "Accessibility: ON" else "Accessibility: OFF",
+                        color = if (hasA11y) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (!hasA11y) {
+                        TextButton(onClick = {
+                            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }) { Text("Open") }
+                    }
+                }
+            }
+        }
+
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

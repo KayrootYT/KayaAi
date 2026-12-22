@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -40,18 +42,32 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
     val hour = LocalTime.now().hour
     val greeting = when { hour < 12 -> "Subah ki shuruaat"; hour < 17 -> "Dopahar"; hour < 21 -> "Shaam"; else -> "Raat" }
     val today = LocalDate.now()
+    // Slower, calmer animation to reduce UI lag/jank on low-end devices.
     val spinState = rememberInfiniteTransition(label = "orb").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), label = "spin"
+        0f, 360f, infiniteRepeatable(tween(22000, easing = LinearEasing)), label = "spin"
     )
     val pulseState = rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.92f, 1.04f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse"
+        0.96f, 1.02f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse"
     )
 
-    Column(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.surfaceVariant, colors.background)))
-            .padding(horizontal = 20.dp),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        // Soft ambient blobs for liquid-glass feel (static, cheap to draw).
+        Box(
+            Modifier
+                .size(260.dp)
+                .offset(x = (-60).dp, y = 40.dp)
+                .background(Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.20f), Color.Transparent)), RoundedCornerShape(200.dp))
+        )
+        Box(
+            Modifier
+                .size(220.dp)
+                .align(Alignment.TopEnd)
+                .offset(x = 60.dp, y = 120.dp)
+                .background(Brush.radialGradient(listOf(colors.secondary.copy(alpha = 0.16f), Color.Transparent)), RoundedCornerShape(200.dp))
+        )
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        ) {
         Spacer(Modifier.height(16.dp))
         Row(
             Modifier.fillMaxWidth(),
@@ -87,25 +103,23 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
                     val spin = spinState.value
                     val pulse = pulseState.value
                     val r = size.minDimension / 2
-                    drawCircle(Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.35f), Color.Transparent), radius = r), r)
-                    drawCircle(
-                        Brush.radialGradient(listOf(Color.White, colors.primary, colors.secondary), radius = r * 0.5f * pulse),
-                        r * 0.5f * pulse,
-                    )
+                    // Soft glass halo
+                    drawCircle(Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.22f), Color.Transparent), radius = r), r)
+                    drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.95f), colors.primary.copy(alpha = 0.75f), colors.secondary.copy(alpha = 0.15f)), radius = r * 0.52f * pulse), r * 0.52f * pulse)
+                    drawCircle(Color.White.copy(alpha = 0.22f), r * 0.52f * pulse, style = Stroke(width = 1.5.dp.toPx()))
                     listOf(0.68f to colors.primary, 0.86f to colors.secondary, 1f to colors.primary).forEachIndexed { i, (f, c) ->
                         val d = r * f * 0.97f
                         drawArc(
-                            c.copy(alpha = 0.7f - i * 0.15f), spin * (if (i == 1) -1.4f else 1f) + i * 70, 120f + i * 40, false,
+                            c.copy(alpha = 0.55f - i * 0.12f), spin * (if (i == 1) -1.2f else 0.85f) + i * 70, 110f + i * 35, false,
                             topLeft = Offset(center.x - d, center.y - d), size = Size(d * 2, d * 2),
-                            style = Stroke(width = (3 - i * 0.7f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                            style = Stroke(width = (2.6f - i * 0.6f).dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
                         )
                     }
                 }
             } else {
-                Surface(
-                    Modifier.fillMaxWidth().clickable { brief = "" },
-                    shape = RoundedCornerShape(24.dp), color = colors.surface, tonalElevation = 4.dp,
-                ) { Text(brief, Modifier.padding(20.dp), color = colors.onSurface, lineHeight = 22.sp) }
+                GlassPanel(Modifier.fillMaxWidth().clickable { brief = "" }, corner = 24.dp) {
+                    Text(brief, Modifier.padding(20.dp), color = colors.onSurface, lineHeight = 22.sp)
+                }
             }
         }
 
@@ -130,24 +144,61 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
         }
         Spacer(Modifier.height(14.dp))
         fun send() { if (question.isNotBlank()) { askChat(question.trim()); question = "" } }
-        OutlinedTextField(
-            question, { question = it }, Modifier.fillMaxWidth(),
-            placeholder = { Text("Kuch bhi poochho…") },
-            shape = RoundedCornerShape(28.dp), singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            trailingIcon = {
-                IconButton(onClick = { send() }) { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Bhejo", tint = colors.primary) }
-            },
-        )
+        GlassPanel(Modifier.fillMaxWidth(), corner = 28.dp) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = colors.onSurface, fontSize = 16.sp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    decorationBox = { inner ->
+                        if (question.isBlank()) Text("Kuch bhi poochho…", color = colors.onSurfaceVariant, fontSize = 16.sp)
+                        inner()
+                    }
+                )
+                FilledIconButton(
+                    onClick = { send() },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary.copy(alpha = 0.9f))
+                ) { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Bhejo", tint = colors.onPrimary) }
+            }
+        }
         Spacer(Modifier.height(12.dp))
+    }
+    }
+}
+
+@Composable
+private fun GlassPanel(modifier: Modifier = Modifier, corner: androidx.compose.ui.unit.Dp = 24.dp, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier,
+        shape = RoundedCornerShape(corner),
+        color = colors.surface.copy(alpha = 0.58f),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+    ) {
+        Box(
+            Modifier.background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.30f),
+                        colors.surface.copy(alpha = 0.08f),
+                        colors.primary.copy(alpha = 0.05f)
+                    )
+                )
+            )
+        ) { content() }
     }
 }
 
 @Composable
 private fun Tile(title: String, value: String, caption: String, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f), shadowElevation = 8.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.55f))) {
+    GlassPanel(modifier, corner = 24.dp) {
         Column(Modifier.padding(14.dp)) {
             Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 26.sp, fontWeight = FontWeight.Bold)

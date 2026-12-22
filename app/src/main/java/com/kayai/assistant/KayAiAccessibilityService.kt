@@ -1,34 +1,193 @@
 package com.kayai.assistant
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
-/** Lets KayAI act on other apps when the user asks. Only runs after the user enables it in Settings. */
+/**
+ * Gives Kaya optional, user-enabled screen awareness and safe on-screen actions.
+ * - Never captures password fields.
+ * - Only reads a compact on-demand snapshot when the user talks to Kaya.
+ * - Always controlled by the user in Android Accessibility Settings & Kaya Settings.
+ */
 class KayAiAccessibilityService : AccessibilityService() {
-    override fun onServiceConnected() { instance = this }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
-    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    @Volatile var currentPackageName: String = ""
+        private set
+    @Volatile var currentClassName: String = ""
+        private set
 
-    /** Taps the first visible control whose text or description matches. */
+    override fun onServiceConnected() {
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.toString()?.takeIf { it.isNotBlank() }?.let { currentPackageName = it }
+            event.className?.toString()?.takeIf { it.isNotBlank() }?.let { currentClassName = it }
+        }
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    /**
+     * Captures a lightweight, privacy-safe summary of what is currently visible on screen.
+     * Skips password inputs and caps output to avoid latency or bloated prompts.
+     */
+    fun captureScreenContext(maxChars: Int = 1_100): String {
+        val root = rootInActiveWindow ?: return ""
+        val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        val appLabel = runCatching {
+            if (pkg.isNotBlank()) {
+                val info = packageManager.getApplicationInfo(pkg, 0)
+                packageManager.getApplicationLabel(info).toString()
+            } else ""
+        }.getOrDefault(pkg)
+
+        val snippets = linkedSetOf<String>()
+        val actions = linkedSetOf<String>()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 14 || (snippets.size >= 45 && actions.size >= 12)) return
+            if (!node.isVisibleToUser) return
+            if (node.isPassword) return // Never read sensitive password fields!
+
+            val rawText = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val value = when {
+                rawText.length in 2..140 -> rawText
+                desc.length in 2..140 -> desc
+                else -> ""
+            }
+            val clean = value.replace(Regex("\\s+"), " ").trim()
+            if (clean.isNotBlank()) {
+                snippets += clean
+                val isAction = node.isClickable || node.isEditable || node.className?.contains("Button", true) == true
+                val lower = clean.lowercase()
+                val looksAction = lower in setOf("play", "pause", "next", "subscribe", "search", "send", "ok", "allow", "cancel") ||
+                    lower.contains("play", true) || lower.contains("watch", true) || lower.contains("open", true) ||
+                    lower.contains("search", true) || lower.contains("send", true) || lower.contains("subscribe", true)
+                if (actions.size < 12 && (isAction || looksAction) && clean.length <= 60) {
+                    actions += clean
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (snippets.size >= 45 && actions.size >= 12) break
+                val child = node.getChild(i)
+                walk(child, depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+
+        if (appLabel.isBlank() && snippets.isEmpty()) return ""
+        return buildString {
+            if (appLabel.isNotBlank()) appendLine("Open app: $appLabel ($pkg)")
+            if (actions.isNotEmpty()) appendLine("Possible actions: ${actions.joinToString(" | ")}")
+            if (snippets.isNotEmpty()) {
+                append("Visible text: ")
+                append(snippets.joinToString(" | "))
+            }
+        }.trim().take(maxChars)
+    }
+
+    /** Taps the first visible control whose text or content description matches. */
     fun clickByText(text: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val node = root.findAccessibilityNodeInfosByText(text).firstOrNull { it.isVisibleToUser } ?: return false
+        val matches = root.findAccessibilityNodeInfosByText(text).orEmpty()
+        val node = matches.firstOrNull { it.isVisibleToUser } ?: return false
+        return clickNodeOrParent(node)
+    }
+
+    /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
+    fun clickFirstYouTubeVideo(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if ("youtube" !in pkg.lowercase()) return false
+        val screenH = resources.displayMetrics.heightPixels
+        val candidates = mutableListOf<AccessibilityNodeInfo>()
+
+        fun collect(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 14 || candidates.size >= 25) return
+            if (!node.isVisibleToUser) return
+            val desc = node.contentDescription?.toString().orEmpty()
+            val lower = desc.lowercase()
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
+            val looksLikeVideo = bounds.width() > resources.displayMetrics.widthPixels * 0.45 &&
+                bounds.height() > 140 &&
+                bounds.top > (screenH * 0.14f).toInt() &&
+                bounds.bottom < (screenH * 0.90f).toInt() &&
+                (desc.contains("minute", true) || desc.contains("second", true) ||
+                    desc.contains("views", true) || desc.contains("ago", true) ||
+                    desc.contains("play", true) || desc.contains("मिनट", true) ||
+                    desc.contains("व्यू", true) || node.isClickable) &&
+                !listOf("search", "voice search", "navigate up", "more options", "filters", "subscribe").any { it == lower.trim() }
+            if (looksLikeVideo && desc.length >= 12) {
+                candidates += node
+            }
+            for (i in 0 until node.childCount) collect(node.getChild(i), depth + 1)
+        }
+        runCatching { collect(root, 0) }
+        val first = candidates.minByOrNull { n ->
+            val r = Rect(); n.getBoundsInScreen(r); r.top
+        } ?: return false
+        return clickNodeOrParent(first)
+    }
+
+    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
         var target: AccessibilityNodeInfo? = node
-        while (target != null && !target.isClickable) target = target.parent
-        return target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        var hops = 0
+        while (target != null && !target.isClickable && hops < 8) {
+            target = target.parent
+            hops++
+        }
+        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
+        // Fallback: tap center of node bounds with a quick gesture.
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) return false
+        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        return runCatching {
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        }.getOrDefault(false)
+    }
+
+    /** Smoothly scrolls the active screen down or up. */
+    fun scrollScreen(down: Boolean): Boolean {
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val h = resources.displayMetrics.heightPixels.toFloat()
+        val startY = if (down) h * 0.72f else h * 0.28f
+        val endY = if (down) h * 0.25f else h * 0.75f
+        val path = Path().apply {
+            moveTo(w * 0.5f, startY)
+            lineTo(w * 0.5f, endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 320L)
+        return runCatching {
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        }.getOrDefault(false)
     }
 
     fun typeText(text: String): Boolean {
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        val args = android.os.Bundle().putCharSequenceArgs(text)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    private fun android.os.Bundle.putCharSequenceArgs(text: String) = apply {
-        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+    companion object {
+        @Volatile var instance: KayAiAccessibilityService? = null
+        const val SCREEN_AWARE_PREFS = "kayai_overlay_prefs"
+        const val KEY_SCREEN_AWARE = "screen_awareness_enabled"
     }
-
-    companion object { @Volatile var instance: KayAiAccessibilityService? = null }
 }

@@ -52,14 +52,68 @@ internal object PhoneControl {
         }
     }
 
-    private fun play(context: Context, query: String): String {
-        val search = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-            .putExtra(android.app.SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(Intent(search).setPackage("com.google.android.apps.youtube.music")) }.isSuccess) return "$query chala rahi hoon."
-        return runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "YouTube par $query khol diya, video tap karo."
-        }.getOrElse { "Gaana play nahi ho paya." }
+    private fun play(context: Context, query: String, preferYouTube: Boolean = false): String {
+        val cleanQuery = query.trim().ifBlank { "hindi songs" }
+        val playSearch = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(android.app.SearchManager.QUERY, cleanQuery)
+            .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ytResults = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(cleanQuery)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        if (preferYouTube) {
+            // Open YouTube search results in the app, then auto-tap the first video result.
+            // This is more reliable than MEDIA_PLAY_FROM_SEARCH across YouTube versions.
+            val opened = runCatching {
+                context.startActivity(Intent(ytResults).setPackage("com.google.android.youtube"))
+            }.isSuccess || runCatching {
+                context.startActivity(Intent(playSearch).setPackage("com.google.android.youtube"))
+            }.isSuccess || runCatching { context.startActivity(ytResults) }.isSuccess
+
+            if (!opened) return "YouTube nahi khul paya."
+            val hasA11y = KayAiAccessibilityService.instance != null
+            if (hasA11y) {
+                autoTapFirstYouTubeVideo()
+                return "YouTube par $cleanQuery play kar rahi hoon."
+            }
+            // Best-effort fallback without accessibility.
+            runCatching { context.startActivity(Intent(playSearch).setPackage("com.google.android.youtube")) }
+            return "YouTube par $cleanQuery khol diya. Video auto-play ke liye Settings > Accessibility me KayAI ON karo."
+        } else {
+            // Prefer YouTube Music when the user just asks for a song/gaana.
+            if (runCatching { context.startActivity(Intent(playSearch).setPackage("com.google.android.apps.youtube.music")) }.isSuccess) {
+                return "$cleanQuery chala rahi hoon."
+            }
+            if (runCatching { context.startActivity(Intent(playSearch).setPackage("com.google.android.youtube")) }.isSuccess) {
+                autoTapFirstYouTubeVideo()
+                return "YouTube par $cleanQuery play kar rahi hoon."
+            }
+        }
+
+        val opened = runCatching {
+            context.startActivity(Intent(ytResults).setPackage("com.google.android.youtube"))
+        }.isSuccess || runCatching { context.startActivity(ytResults) }.isSuccess
+
+        if (!opened) return "Gaana play nahi ho paya."
+        val willAutoTap = KayAiAccessibilityService.instance != null
+        if (willAutoTap) autoTapFirstYouTubeVideo()
+        return if (willAutoTap) "YouTube par $cleanQuery play kar rahi hoon."
+        else "YouTube par $cleanQuery khol diya. Automatic video tap karne ke liye Accessibility ON kar do."
+    }
+
+    private fun autoTapFirstYouTubeVideo() {
+        if (KayAiAccessibilityService.instance == null) return
+        val handler = Handler(Looper.getMainLooper())
+        var tries = 0
+        lateinit var attempt: Runnable
+        attempt = Runnable {
+            val service = KayAiAccessibilityService.instance ?: return@Runnable
+            if (service.clickFirstYouTubeVideo()) return@Runnable
+            // Scroll a bit to bring results into view, then retry.
+            if (tries == 4 || tries == 8) runCatching { service.scrollScreen(true) }
+            if (++tries < 14) handler.postDelayed(attempt, 700L)
+        }
+        handler.postDelayed(attempt, 1_600L)
     }
 
     fun run(context: Context, text: String): String? {
@@ -87,10 +141,15 @@ internal object PhoneControl {
             "call kaat do", "call cut karo", "phone kaato", "कॉल काटो", "फोन काटो" -> return answer(context, false)
         }
         hindiWa.matchEntire(text.trim())?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
-        playRe.matchEntire(text.trim())?.let { m ->
-            val words = text.lowercase()
-            val song = listOf("youtube", "यूट्यूब", "गाना", "सॉन्ग", "song", "gana", "gaana").any { it in words }
-            if (song) return play(context, m.groupValues[1].ifBlank { "hindi songs" })
+        val trimmed = text.trim().trimEnd('.', '!', '?', '।')
+        val lowerTrimmed = trimmed.lowercase()
+        val hasYouTubeWord = listOf("youtube", "यूट्यूब", "युट्यूब").any { it in lowerTrimmed }
+        // Support English "play X on youtube" too.
+        Regex("^(?:play|search|chalao)\\s+(.+?)\\s+(?:on|in)\\s+(?:youtube|यूट्यूब)$", RegexOption.IGNORE_CASE)
+            .matchEntire(trimmed)?.let { return play(context, it.groupValues[1], preferYouTube = true) }
+        playRe.matchEntire(trimmed)?.let { m ->
+            val song = hasYouTubeWord || listOf("गाना", "सॉन्ग", "song", "gana", "gaana", "video", "वीडियो").any { it in lowerTrimmed }
+            if (song) return play(context, m.groupValues[1].ifBlank { "hindi songs" }, preferYouTube = hasYouTubeWord)
         }
         callRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return call(context, it.groupValues[1]) }
         smsRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "SMS", ::sendSms) }
