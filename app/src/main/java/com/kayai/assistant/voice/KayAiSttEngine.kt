@@ -106,8 +106,10 @@ internal object KayAiPcmWavReader {
             require(readAscii(4) == "RIFF") { "Unsupported WAV container; expected RIFF." }
             val riffSize = readU32()
             require(readAscii(4) == "WAVE") { "Unsupported audio container; expected WAVE." }
-            val riffEnd = minOf(8L + riffSize, raf.length())
-            require(riffEnd >= 12L) { "WAV container size is invalid." }
+            val riffEnd = 8L + riffSize
+            require(riffEnd >= 12L && riffEnd <= raf.length()) {
+                "WAV container size is invalid or the file is truncated."
+            }
 
             var formatFound = false
             var audioFormat = -1
