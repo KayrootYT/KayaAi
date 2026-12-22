@@ -7,11 +7,10 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import java.io.File
-import java.io.RandomAccessFile
 
 /**
  * On-device, offline inference using sherpa-onnx. Audio never leaves the device.
- * Input currently accepts the PCM16 WAV format produced by SttSampleRecorder.
+ * Input accepts mono 16 kHz PCM16 WAV, including files with extra RIFF chunks.
  */
 class KayAiSttEngine(
     private val modelManager: KayAiSttModelManager,
@@ -19,7 +18,7 @@ class KayAiSttEngine(
 ) {
     fun transcribeWav(wavFile: File): String {
         check(modelManager.isInstalled(model)) { "Download the selected STT model first." }
-        val samples = readPcm16MonoWav(wavFile)
+        val samples = KayAiPcmWavReader.read(wavFile)
         require(samples.size >= 1_600) { "Speak for at least 100 ms before transcribing." }
         val dir = modelManager.modelDirectory(model)
         val config = when (model.family) {
@@ -71,37 +70,99 @@ class KayAiSttEngine(
             recognizer.release()
         }
     }
+}
 
-    private fun readPcm16MonoWav(file: File): FloatArray {
-        require(file.isFile && file.length() >= 44L) { "Recorded WAV file is missing or invalid." }
-        require(file.length() <= MAX_WAV_BYTES) { "Recording is too long for this on-device transcription pass." }
-        RandomAccessFile(file, "r").use { raf ->
-            val header = ByteArray(44)
-            raf.readFully(header)
-            fun u16(offset: Int) = (header[offset].toInt() and 0xff) or ((header[offset + 1].toInt() and 0xff) shl 8)
-            fun u32(offset: Int) = u16(offset).toLong() or (u16(offset + 2).toLong() shl 16)
-            require(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-                String(header, 8, 4, Charsets.US_ASCII) == "WAVE" &&
-                String(header, 12, 4, Charsets.US_ASCII) == "fmt " &&
-                String(header, 36, 4, Charsets.US_ASCII) == "data"
-            ) { "Unsupported WAV header. Record audio inside KayAI Voice Studio." }
-            require(u16(20) == 1 && u16(22) == 1 && u32(24) == 16_000L && u16(34) == 16) {
+/**
+ * RIFF/WAVE reader that walks chunk headers instead of assuming a fixed 44-byte
+ * header. This handles optional LIST/JUNK chunks and odd-sized chunks with padding.
+ */
+internal object KayAiPcmWavReader {
+    private const val MAX_WAV_BYTES = 28_800_000L // 15 minutes at 16 kHz mono PCM16
+
+    fun read(file: File): FloatArray {
+        require(file.isFile && file.length() >= 12L) { "Recorded WAV file is missing or invalid." }
+        require(file.length() <= MAX_WAV_BYTES + 65_536L) {
+            "Recording is too long for this on-device transcription pass."
+        }
+
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            fun readAscii(count: Int): String {
+                val bytes = ByteArray(count)
+                raf.readFully(bytes)
+                return String(bytes, Charsets.US_ASCII)
+            }
+            fun readU16(): Int {
+                val low = raf.read()
+                val high = raf.read()
+                require(low >= 0 && high >= 0) { "WAV header is truncated." }
+                return low or (high shl 8)
+            }
+            fun readU32(): Long {
+                val low = readU16().toLong()
+                val high = readU16().toLong()
+                return low or (high shl 16)
+            }
+
+            require(readAscii(4) == "RIFF") { "Unsupported WAV container; expected RIFF." }
+            val riffSize = readU32()
+            require(readAscii(4) == "WAVE") { "Unsupported audio container; expected WAVE." }
+            val riffEnd = minOf(8L + riffSize, raf.length())
+            require(riffEnd >= 12L) { "WAV container size is invalid." }
+
+            var formatFound = false
+            var audioFormat = -1
+            var channels = -1
+            var sampleRate = -1L
+            var bitsPerSample = -1
+            var dataOffset = -1L
+            var dataSize = -1L
+
+            while (raf.filePointer + 8L <= riffEnd) {
+                val chunkId = readAscii(4)
+                val chunkSize = readU32()
+                val chunkStart = raf.filePointer
+                val chunkEnd = chunkStart + chunkSize
+                require(chunkEnd <= riffEnd && chunkEnd <= raf.length()) { "WAV chunk is truncated." }
+
+                when (chunkId) {
+                    "fmt " -> {
+                        require(chunkSize >= 16L) { "WAV format chunk is too short." }
+                        audioFormat = readU16()
+                        channels = readU16()
+                        sampleRate = readU32()
+                        readU32() // byte rate
+                        readU16() // block alignment
+                        bitsPerSample = readU16()
+                        formatFound = true
+                    }
+                    "data" -> {
+                        dataOffset = chunkStart
+                        dataSize = chunkSize
+                    }
+                }
+
+                // RIFF chunks are word-aligned; odd chunk sizes include one pad byte.
+                raf.seek(chunkEnd + (chunkSize and 1L))
+                if (formatFound && dataOffset >= 0L) break
+            }
+
+            require(formatFound && dataOffset >= 0L && dataSize > 0L) {
+                "WAV must contain both format and audio data chunks."
+            }
+            require(audioFormat == 1 && channels == 1 && sampleRate == 16_000L && bitsPerSample == 16) {
                 "STT requires 16 kHz mono PCM16 WAV audio."
             }
-            val dataBytes = u32(40).toInt()
-            require(dataBytes > 0 && dataBytes <= file.length() - 44L) { "WAV audio payload is invalid." }
-            require(dataBytes % 2 == 0) { "WAV PCM16 payload is not aligned." }
-            val bytes = ByteArray(dataBytes)
-            raf.seek(44)
+            require(dataSize <= MAX_WAV_BYTES && dataSize % 2L == 0L) {
+                "WAV PCM16 payload is invalid or too large."
+            }
+
+            raf.seek(dataOffset)
+            val bytes = ByteArray(dataSize.toInt())
             raf.readFully(bytes)
-            return FloatArray(dataBytes / 2) { index ->
+            return FloatArray(bytes.size / 2) { index ->
                 val sample = (bytes[index * 2].toInt() and 0xff) or (bytes[index * 2 + 1].toInt() shl 8)
                 sample.toShort() / 32768.0f
             }
         }
-    }
-
-    companion object {
-        private const val MAX_WAV_BYTES = 28_800_000L // 15 minutes at 16 kHz mono PCM16
     }
 }
