@@ -86,8 +86,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m pip install --disable-pip-version-check sherpa-onnx==1.13.5 sentencepiece==0.2.0 pypinyin
-          python -c "import sherpa_onnx, sentencepiece; print('Sherpa and SentencePiece tokenizer ready')"
+          python -m pip install --disable-pip-version-check sherpa-onnx==1.13.5 sentencepiece==0.2.0 pypinyin click
+          python -c "import sherpa_onnx, sentencepiece, click; print('Sherpa, SentencePiece, Click tokenizer dependencies ready')"
           mkdir -p app/src/main/assets "$RUNNER_TEMP/kayai-kws"
           cd "$RUNNER_TEMP/kayai-kws"
           curl -fsSL --retry 3 -o bpe.model "https://huggingface.co/ipsilondev/sherpa-onnx-kws-zipformer/resolve/main/en/bpe.model"
