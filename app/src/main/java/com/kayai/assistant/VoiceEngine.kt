@@ -12,7 +12,6 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -48,10 +47,17 @@ internal class VoiceEngine(private val context: Context) {
                     languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                     engine.language = Locale.getDefault()
                 }
-                val preferred = engine.voices.orEmpty()
-                    .filter { it.locale.language == "hi" && !it.isNetworkConnectionRequired }
-                    .maxWithOrNull(compareBy<Voice> { it.quality }.thenBy { it.latency })
-                if (preferred != null) engine.voice = preferred
+                val voices = engine.voices.orEmpty()
+                val preferredName = KayAiTtsVoiceSelector.select(voices.map { voice ->
+                    KayAiTtsVoiceCandidate(
+                        id = voice.name,
+                        language = voice.locale.language,
+                        quality = voice.quality,
+                        latency = voice.latency,
+                        requiresNetwork = voice.isNetworkConnectionRequired
+                    )
+                })?.id
+                voices.firstOrNull { it.name == preferredName }?.let { engine.voice = it }
                 // Slightly brisk, conversational pace; avoid the slow default cadence.
                 engine.setSpeechRate(1.12f)
                 engine.setPitch(1.02f)
