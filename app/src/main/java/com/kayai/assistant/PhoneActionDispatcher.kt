@@ -31,22 +31,37 @@ internal object PhoneActionDispatcher {
 
     private fun parseNaturalAlarm(normalized: String): Pair<Int, Int>? {
         val text = normalizeDigits(normalized)
-        val hasAlarmWord = listOf("alarm", "अलार्म", "utha dena", "utha do", "उठा देना", "उठा दो").any { it in text }
+        val hasAlarmWord = listOf(
+            "alarm", "अलार्म", "utha dena", "utha do", "उठा देना", "उठा दो", "jagana", "जगाना"
+        ).any { it in text }
         if (!hasAlarmWord) return null
-        val match = Regex("(\\d{1,2})(?::|\\s+)(\\d{2})|(\\d{1,2})\\s*(?:baje|बजे|am|pm|o'?clock)?").find(text)
+        // Match 07:30, 7.30, 7 30, or "7 baje" / "7 am" / "7 pm"
+        val match = Regex("(\\d{1,2})[:.](\\d{2})|(\\d{1,2})\\s*(?:baje|बजे|baj|am|pm|o'?clock)?").find(text)
             ?: return null
         val hasBajeOrClock = match.groupValues[2].isNotBlank() ||
-            listOf("baje", "बजे", "am", "pm", "for ", "at ", "ka ").any { it in text }
+            listOf("baje", "बजे", "baj", "am", "pm", "for ", "at ", "ka ", "subah", "सुबह", "shaam", "शाम", "raat", "रात", "savere", "सवेरे").any { it in text }
         if (!hasBajeOrClock) return null
         var hour = (match.groupValues[1].ifBlank { match.groupValues[3] }).toIntOrNull() ?: return null
         val minute = match.groupValues[2].ifBlank { "0" }.toIntOrNull() ?: return null
         if (minute !in 0..59) return null
         val isPm = listOf("pm", "shaam", "sham", "raat", "शाम", "रात", "dopahar", "दोपहर").any { it in text }
-        val isAm = listOf("am", "subah", "सुबह").any { it in text }
+        val isAm = listOf("am", "subah", "सुबह", "savere", "सवेरे").any { it in text }
         if (isPm && hour in 1..11) hour += 12
         else if (isAm && hour == 12) hour = 0
         if (hour !in 0..23) return null
         return hour to minute
+    }
+
+    private fun parseRelativeAlarmMinutes(normalized: String): Long? {
+        val text = normalizeDigits(normalized)
+        if (!listOf("alarm", "अलार्म").any { it in text }) return null
+        if ("aadhe ghante" in text || "आधे घंटे" in text) return 30L
+        val m = Regex("(\\d{1,4})\\s*(minutes?|mins?|min|मिनट|ghante|ghanta|hours?|hrs?|hr|घंटे|घंटा)\\s*(?:baad|ke baad|mein|me|ka|बाद|में|का)?").find(text)
+            ?: return null
+        val amount = m.groupValues[1].toLongOrNull() ?: return null
+        val unit = m.groupValues[2].lowercase()
+        val mins = if (unit.startsWith("h") || unit.startsWith("ghant") || unit.startsWith("घंट")) amount * 60L else amount
+        return if (mins in 1..1440) mins else null
     }
 
     private fun toggleTorch(context: Context, on: Boolean): PhoneCommandResult {
@@ -80,6 +95,36 @@ internal object PhoneActionDispatcher {
                 }
             }
         }.getOrElse { PhoneCommandResult(true, "Volume adjust nahi ho paya.") }
+    }
+
+    private fun setSystemOrFallbackAlarm(context: Context, hour: Int, minute: Int): PhoneCommandResult {
+        val formatted = String.format(Locale.US, "%02d:%02d", hour, minute)
+        val systemOk = runCatching {
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+                .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "Kaya Alarm")
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.isSuccess
+        if (systemOk) {
+            return PhoneCommandResult(true, "$formatted ka alarm set kar diya hai!", true)
+        }
+        // Fallback: schedule a local exact reminder if the device's Clock app blocks ACTION_SET_ALARM.
+        return runCatching {
+            val now = java.time.ZonedDateTime.now()
+            var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
+            if (!target.isAfter(now)) target = target.plusDays(1)
+            com.kayai.assistant.reminders.ReminderScheduler.schedule(
+                context,
+                "Alarm ($formatted)",
+                target.toInstant().toEpochMilli()
+            )
+            PhoneCommandResult(true, "Clock app ne allow nahi kiya, isliye $formatted ka Kaya alarm reminder set kar diya hai!")
+        }.getOrElse {
+            PhoneCommandResult(true, "Alarm set nahi ho paya.")
+        }
     }
 
     private fun performNav(action: Int, doneMsg: String): PhoneCommandResult {
@@ -121,20 +166,17 @@ internal object PhoneActionDispatcher {
             }.getOrElse { PhoneCommandResult(true, it.message ?: "Reminder save nahi hua.") }
         }
 
-        // Natural Hindi/Hinglish/English alarms (e.g. "subah 7 baje ka alarm laga do", "set alarm for 07:30").
+        // Relative alarms (e.g. "10 minute baad alarm laga do", "aadhe ghante ka alarm")
+        val relAlarmMins = parseRelativeAlarmMinutes(clean)
+        if (relAlarmMins != null) {
+            val target = LocalTime.now().plusMinutes(relAlarmMins)
+            return setSystemOrFallbackAlarm(context, target.hour, target.minute)
+        }
+
+        // Natural Hindi/Hinglish/English alarms (e.g. "subah 7 baje ka alarm laga do", "set alarm for 07:30", "6.30 ka alarm").
         val alarmPair = parseNaturalAlarm(clean)
         if (alarmPair != null) {
-            val (hour, minute) = alarmPair
-            return runCatching {
-                val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-                    .putExtra(AlarmClock.EXTRA_HOUR, hour)
-                    .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                    .putExtra(AlarmClock.EXTRA_MESSAGE, "KayAI alarm")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-                val formatted = String.format(Locale.US, "%02d:%02d", hour, minute)
-                PhoneCommandResult(true, "$formatted ka alarm khol diya hai, ek baar confirm kar do.", true)
-            }.getOrElse { PhoneCommandResult(true, "Alarm app nahi khul paya.") }
+            return setSystemOrFallbackAlarm(context, alarmPair.first, alarmPair.second)
         }
 
         // Flashlight / Torch.
@@ -267,15 +309,28 @@ internal object PhoneActionDispatcher {
         // Installed app launcher matching.
         val apps = runCatching {
             val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            @Suppress("DEPRECATION")
-            context.packageManager.queryIntentActivities(query, PackageManager.MATCH_ALL)
-                .mapNotNull { info ->
-                    val activity = info.activityInfo ?: return@mapNotNull null
-                    InstalledAppTarget(info.loadLabel(context.packageManager).toString(), activity.packageName)
-                }
-                .distinctBy { it.packageName }
+            val resolved = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.queryIntentActivities(
+                    query,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentActivities(query, PackageManager.MATCH_ALL)
+            }
+            resolved.mapNotNull { info ->
+                val activity = info.activityInfo ?: return@mapNotNull null
+                val label = info.loadLabel(context.packageManager).toString()
+                    .replace('\u00A0', ' ')
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (label.isBlank()) return@mapNotNull null
+                InstalledAppTarget(label, activity.packageName)
+            }.distinctBy { it.packageName }
         }.getOrDefault(emptyList())
-        val match = PhoneActionCommandRouter.resolve(command, apps)
+        val match = PhoneActionCommandRouter.resolve(clean, apps).let {
+            if (it.recognized) it else PhoneActionCommandRouter.resolve(command, apps)
+        }
         if (!match.recognized) return PhoneCommandResult(false, match.message)
         if (match.targets.isEmpty()) return PhoneCommandResult(true, match.message)
         if (match.targets.size > 1) {

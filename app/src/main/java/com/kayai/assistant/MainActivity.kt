@@ -120,8 +120,10 @@ import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LegacyVoiceModelCleanup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import java.util.Locale
 
@@ -376,8 +378,11 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     }
 
     LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            store.load().map { ChatMessage(it.id, it.text, it.fromUser) }
+        }
         messages.clear()
-        messages.addAll(store.load().map { ChatMessage(it.id, it.text, it.fromUser) })
+        messages.addAll(loaded)
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
@@ -474,8 +479,11 @@ private fun MemoryScreen(store: MemoryStore) {
     val autoLearnEnabled = remember { learningStore.isAutoLearningEnabled() }
 
     LaunchedEffect(Unit) {
-        memories.clear(); memories.addAll(store.all())
-        skills.clear(); skills.addAll(LocalSkills.listSkills(context))
+        val (loadedMemories, loadedSkills) = withContext(Dispatchers.IO) {
+            store.all() to LocalSkills.listSkills(context)
+        }
+        memories.clear(); memories.addAll(loadedMemories)
+        skills.clear(); skills.addAll(loadedSkills)
     }
 
     LazyColumn(

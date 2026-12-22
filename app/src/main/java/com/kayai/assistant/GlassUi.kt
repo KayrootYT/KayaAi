@@ -1,27 +1,32 @@
 package com.kayai.assistant
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
- * Theme-aware liquid-glass palette shared by every screen so the translucent UI stays readable
- * and consistent across Light, Dark and AMOLED themes.
+ * Theme-aware iOS Liquid Glass palette shared across all screens.
  */
 data class GlassPalette(
     val isDark: Boolean,
@@ -45,98 +50,91 @@ internal fun rememberGlassPalette(): GlassPalette {
         if (dark) {
             GlassPalette(
                 isDark = true,
-                surface = colors.surface.copy(alpha = 0.36f),
-                surfaceStrong = colors.surface.copy(alpha = 0.54f),
-                border = Color.White.copy(alpha = 0.17f),
-                innerBorder = Color.Black.copy(alpha = 0.22f),
+                surface = colors.surface.copy(alpha = 0.42f),
+                surfaceStrong = colors.surface.copy(alpha = 0.64f),
+                border = Color.White.copy(alpha = 0.18f),
+                innerBorder = Color.Black.copy(alpha = 0.24f),
                 highlight = Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.15f),
-                        Color.White.copy(alpha = 0.035f),
-                        colors.primary.copy(alpha = 0.08f)
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.03f),
+                        colors.primary.copy(alpha = 0.07f)
                     )
                 ),
                 backdrop = Brush.verticalGradient(
-                    listOf(colors.background, colors.surfaceVariant.copy(alpha = 0.55f), colors.background)
+                    listOf(colors.background, colors.surfaceVariant.copy(alpha = 0.60f), colors.background)
                 ),
-                glowPrimary = colors.primary.copy(alpha = 0.22f),
-                glowSecondary = colors.secondary.copy(alpha = 0.17f),
-                glowTertiary = colors.tertiary.copy(alpha = 0.13f),
-                shadow = Color.Black.copy(alpha = 0.35f)
+                glowPrimary = colors.primary.copy(alpha = 0.18f),
+                glowSecondary = colors.secondary.copy(alpha = 0.14f),
+                glowTertiary = colors.tertiary.copy(alpha = 0.10f),
+                shadow = Color.Black.copy(alpha = 0.32f)
             )
         } else {
             GlassPalette(
                 isDark = false,
-                surface = Color.White.copy(alpha = 0.44f),
-                surfaceStrong = Color.White.copy(alpha = 0.62f),
-                border = Color.White.copy(alpha = 0.88f),
+                surface = Color.White.copy(alpha = 0.54f),
+                surfaceStrong = Color.White.copy(alpha = 0.76f),
+                border = Color.White.copy(alpha = 0.90f),
                 innerBorder = Color(0xFF213154).copy(alpha = 0.08f),
                 highlight = Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.72f),
-                        Color.White.copy(alpha = 0.12f),
-                        colors.primary.copy(alpha = 0.05f)
+                        Color.White.copy(alpha = 0.78f),
+                        Color.White.copy(alpha = 0.16f),
+                        colors.primary.copy(alpha = 0.06f)
                     )
                 ),
                 backdrop = Brush.verticalGradient(
-                    listOf(Color(0xFFEDF3FF), Color(0xFFE3ECFF), Color(0xFFF6F2FF))
+                    listOf(Color(0xFFEEF4FF), Color(0xFFE4EDFF), Color(0xFFF5F1FF))
                 ),
-                glowPrimary = colors.primary.copy(alpha = 0.24f),
-                glowSecondary = colors.secondary.copy(alpha = 0.20f),
-                glowTertiary = colors.tertiary.copy(alpha = 0.16f),
-                shadow = Color(0xFF314268).copy(alpha = 0.10f)
+                glowPrimary = colors.primary.copy(alpha = 0.18f),
+                glowSecondary = colors.secondary.copy(alpha = 0.15f),
+                glowTertiary = colors.tertiary.copy(alpha = 0.12f),
+                shadow = Color(0xFF314268).copy(alpha = 0.08f)
             )
         }
     }
 }
 
-/** Full-screen soft gradient + ambient colour blobs behind translucent glass surfaces. */
+/**
+ * Full-screen liquid-glass ambient backdrop using drawWithCache so gradients are
+ * allocated only on size/theme change (zero per-frame allocations, 60fps smooth).
+ */
 @Composable
 internal fun GlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val palette = rememberGlassPalette()
-    Box(modifier.background(palette.backdrop)) {
-        Canvas(Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-            val r1 = w * 0.95f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(palette.glowPrimary, Color.Transparent),
-                    center = Offset(w * 0.10f, h * 0.18f),
-                    radius = r1
-                ),
-                radius = r1,
-                center = Offset(w * 0.10f, h * 0.18f)
-            )
-            val r2 = w * 0.82f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(palette.glowSecondary, Color.Transparent),
-                    center = Offset(w * 0.94f, h * 0.36f),
-                    radius = r2
-                ),
-                radius = r2,
-                center = Offset(w * 0.94f, h * 0.36f)
-            )
-            val r3 = w
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(palette.glowTertiary, Color.Transparent),
-                    center = Offset(w * 0.46f, h * 0.92f),
-                    radius = r3
-                ),
-                radius = r3,
-                center = Offset(w * 0.46f, h * 0.92f)
-            )
-        }
+    Box(
+        modifier
+            .background(palette.backdrop)
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val c1 = Offset(w * 0.12f, h * 0.16f)
+                val r1 = w * 0.85f
+                val b1 = Brush.radialGradient(listOf(palette.glowPrimary, Color.Transparent), center = c1, radius = r1)
+
+                val c2 = Offset(w * 0.90f, h * 0.38f)
+                val r2 = w * 0.75f
+                val b2 = Brush.radialGradient(listOf(palette.glowSecondary, Color.Transparent), center = c2, radius = r2)
+
+                val c3 = Offset(w * 0.48f, h * 0.90f)
+                val r3 = w * 0.90f
+                val b3 = Brush.radialGradient(listOf(palette.glowTertiary, Color.Transparent), center = c3, radius = r3)
+
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                    drawCircle(brush = b3, radius = r3, center = c3)
+                }
+            }
+    ) {
         content()
     }
 }
 
-/** Translucent frosted card used across Home, Settings, Chat, Memory, Voice and Voice Studio. */
+/** Translucent frosted liquid-glass card with specular highlight rim. */
 @Composable
 internal fun GlassCard(
     modifier: Modifier = Modifier,
@@ -157,5 +155,34 @@ internal fun GlassCard(
         border = if (borderBrush != null) BorderStroke(1.dp, borderBrush) else BorderStroke(1.dp, palette.border)
     ) {
         Box(Modifier.background(palette.highlight)) { content() }
+    }
+}
+
+@Composable
+internal fun GlassPill(
+    label: String,
+    modifier: Modifier = Modifier,
+    accent: Color = MaterialTheme.colorScheme.onSurface,
+    active: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val palette = rememberGlassPalette()
+    val shape = RoundedCornerShape(999.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
+        shape = shape,
+        color = if (active) accent.copy(alpha = if (palette.isDark) 0.20f else 0.14f) else palette.surface,
+        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.45f) else palette.border)
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+            color = accent,
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }

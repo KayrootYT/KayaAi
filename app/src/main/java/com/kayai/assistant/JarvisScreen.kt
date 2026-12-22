@@ -225,7 +225,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     )
 
     val spinState = rememberInfiniteTransition(label = "orb").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin"
+        0f, 360f, infiniteRepeatable(tween(18000, easing = LinearEasing)), label = "spin"
     )
     val accent = when (state) {
         "THINKING" -> Color(0xFFFFC46B)

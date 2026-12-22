@@ -52,4 +52,17 @@ class PhoneActionCommandRouterTest {
         assertEquals("com.whatsapp", PhoneActionCommandRouter.resolve("WhatsApp", apps).targets.single().packageName)
         assertEquals("com.google.android.youtube", PhoneActionCommandRouter.resolve("Hey Kaya zara YouTube chala do yaar", apps).targets.single().packageName)
     }
+
+    @Test fun resolvesVendorPrefixedAndAliasedApps() {
+        val richApps = apps + listOf(
+            InstalledAppTarget("Google Chrome", "com.android.chrome"),
+            InstalledAppTarget("Google Photos", "com.google.android.apps.photos"),
+            InstalledAppTarget("Google Pay", "com.google.android.apps.nbu.paisa.user"),
+            InstalledAppTarget("Google Play Store", "com.android.vending")
+        )
+        assertEquals("com.android.chrome", PhoneActionCommandRouter.resolve("open chrome", richApps).targets.single().packageName)
+        assertEquals("com.google.android.apps.photos", PhoneActionCommandRouter.resolve("gallery khol do", richApps).targets.single().packageName)
+        assertEquals("com.google.android.apps.nbu.paisa.user", PhoneActionCommandRouter.resolve("gpay open karo", richApps).targets.single().packageName)
+        assertEquals("com.android.vending", PhoneActionCommandRouter.resolve("प्ले स्टोर खोलो", richApps).targets.single().packageName)
+    }
 }
