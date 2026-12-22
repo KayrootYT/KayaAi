@@ -28,6 +28,7 @@ internal class VoiceEngine(private val context: Context) {
     @Volatile private var generation = 0
     @Volatile private var monitoring = false
     private var monitor: Thread? = null
+    @Volatile private var monitorRecord: AudioRecord? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<Int, String, KayAiSpeechStyle>? = null
@@ -147,8 +148,11 @@ internal class VoiceEngine(private val context: Context) {
                 max(minBuffer, frame * 4))
         }.getOrNull() ?: return
         if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return }
-        if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId)?.enabled = true
-        if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(record.audioSessionId)?.enabled = true
+        val echoCanceler = if (AcousticEchoCanceler.isAvailable())
+            runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+        val noiseSuppressor = if (NoiseSuppressor.isAvailable())
+            runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+        monitorRecord = record
         monitoring = true
         val id = generation
         monitor = Thread {
@@ -160,7 +164,10 @@ internal class VoiceEngine(private val context: Context) {
                 record.startRecording()
                 while (monitoring && id == generation) {
                     val n = record.read(buffer, 0, frame)
-                    if (n <= 0) continue
+                    if (n <= 0) {
+                        if (!monitoring || id != generation) break
+                        continue
+                    }
                     var sum = 0L
                     for (i in 0 until n) sum += abs(buffer[i].toInt())
                     val level = sum.toDouble() / n
@@ -172,13 +179,27 @@ internal class VoiceEngine(private val context: Context) {
                     }
                 }
             } finally {
-                runCatching { record.stop() }
-                record.release()
+                runCatching { if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop() }
+                runCatching { echoCanceler?.enabled = false }
+                runCatching { echoCanceler?.release() }
+                runCatching { noiseSuppressor?.enabled = false }
+                runCatching { noiseSuppressor?.release() }
+                runCatching { record.release() }
+                if (monitorRecord === record) monitorRecord = null
             }
         }.apply { isDaemon = true; start() }
     }
 
     private fun stopMonitor() {
         monitoring = false
+        val activeRecord = monitorRecord
+        if (activeRecord != null) {
+            runCatching { if (activeRecord.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecord.stop() }
+        }
+        val activeThread = monitor
+        if (activeThread != null && activeThread !== Thread.currentThread()) {
+            runCatching { activeThread.join(500) }
+        }
+        if (activeThread?.isAlive != true) monitor = null
     }
 }
