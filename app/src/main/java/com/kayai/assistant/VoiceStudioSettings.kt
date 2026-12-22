@@ -66,6 +66,7 @@ internal fun VoiceStudioSettings() {
     var menuOpen by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val learningStore = remember { LocalVoiceLearningStore(context) }
+    var autoLearning by remember { mutableStateOf(learningStore.isAutoLearningEnabled()) }
     val sttModelManager = remember { KayAiSttModelManager(context) }
     val sttRecorder = remember { SttSampleRecorder(context) }
     val sttScope = rememberCoroutineScope()
@@ -132,7 +133,6 @@ internal fun VoiceStudioSettings() {
     androidx.compose.runtime.DisposableEffect(sttRecorder) {
         onDispose { sttRecorder.cancel() }
     }
-    var autoLearning by remember { mutableStateOf(learningStore.isAutoLearningEnabled()) }
     var trainingSamples by remember { mutableStateOf(learningStore.listSamples()) }
     var sampleTranscript by remember { mutableStateOf("") }
     var speakerId by remember { mutableStateOf("speaker_01") }
