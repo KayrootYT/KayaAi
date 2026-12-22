@@ -20,8 +20,11 @@ import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiVoiceProfile
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.voice.KayAiConversationTurnController
+import com.kayai.assistant.voice.KayAiLiveAudioVad
+import com.kayai.assistant.voice.KayAiSttEngine
+import com.kayai.assistant.voice.KayAiSttModel
+import com.kayai.assistant.voice.KayAiSttModelManager
 import kotlinx.coroutines.*
-import java.util.Locale
 
 /** Floating character + edge glow + "Hey Kay" wake word over other apps. */
 class MayaOverlayService : Service() {
@@ -30,6 +33,12 @@ class MayaOverlayService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var recognizer: SpeechRecognizer? = null
     private var voiceEngine: VoiceEngine? = null
+    private val sttModelManager by lazy { KayAiSttModelManager(this) }
+    private var offlineVad: KayAiLiveAudioVad? = null
+    private var offlineModel: KayAiSttModel? = null
+    private var offlineModelChecked = false
+    private var offlineModelCheckInFlight = false
+    private var offlineSttJob: Job? = null
     private var character: ImageView? = null
     private var glow: GlowView? = null
     private var armedUntil = 0L // until then, the next sentence is a command
@@ -148,7 +157,82 @@ class MayaOverlayService : Service() {
 
     private fun listen() {
         if (busy || recognizer == null) return
+        // Validate the selected model once off the main thread; its integrity check
+        // hashes large model files and must not block the overlay UI.
+        if (!offlineModelChecked) {
+            if (offlineModelCheckInFlight) return
+            offlineModelCheckInFlight = true
+            scope.launch {
+                val selected = getSharedPreferences("kayai_voice_studio", MODE_PRIVATE)
+                    .getString("active_stt_model", KayAiSttModel.HINGLISH_SWIFT.id)
+                    ?.let { id -> KayAiSttModel.values().firstOrNull { it.id == id } }
+                    ?: KayAiSttModel.HINGLISH_SWIFT
+                val installed = withContext(Dispatchers.IO) {
+                    runCatching { sttModelManager.isInstalled(selected) }.getOrDefault(false)
+                }
+                offlineModel = selected.takeIf { installed }
+                offlineModelChecked = true
+                offlineModelCheckInFlight = false
+                listen()
+            }
+            return
+        }
+
         listeningTurn = turnController.beginListening()
+        val model = offlineModel
+        if (model != null) {
+            try {
+                if (offlineVad == null) {
+                    offlineVad = KayAiLiveAudioVad(
+                        context = this,
+                        onUtterance = { wav ->
+                            main.post {
+                                if (busy || turnController.currentState() != KayAiConversationTurnController.State.LISTENING) {
+                                    wav.delete()
+                                    return@post
+                                }
+                                runCatching { offlineVad?.stop() }
+                                offlineSttJob?.cancel()
+                                offlineSttJob = scope.launch {
+                                    try {
+                                        val transcript = withContext(Dispatchers.IO) {
+                                            KayAiSttEngine(sttModelManager, model).transcribeWav(wav)
+                                        }
+                                        if (transcript.isNotBlank()) heard(transcript) else later(250)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        offlineModel = null
+                                        later(250) // fall back to Android speech recognition
+                                    } finally {
+                                        wav.delete()
+                                    }
+                                }
+                            }
+                        },
+                        onError = {
+                            main.post {
+                                offlineModel = null
+                                runCatching { offlineVad?.stop() }
+                                offlineVad = null
+                                startPlatformListening()
+                            }
+                        }
+                    )
+                }
+                offlineVad?.start()
+                return
+            } catch (_: Exception) {
+                offlineModel = null
+                runCatching { offlineVad?.close() }
+                offlineVad = null
+            }
+        }
+        startPlatformListening()
+    }
+
+    private fun startPlatformListening() {
+        if (busy) return
         recognizer?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
@@ -257,6 +341,10 @@ class MayaOverlayService : Service() {
         turnController.stop()
         responseJob?.cancel()
         responseJob = null
+        offlineSttJob?.cancel()
+        offlineSttJob = null
+        runCatching { offlineVad?.close() }
+        offlineVad = null
         voiceEngine?.release()
         voiceEngine = null
         scope.cancel()
