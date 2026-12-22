@@ -53,7 +53,17 @@ class MayaOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 30) startForeground(7, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(7, note)
         showOverlay()
-        tts = TextToSpeech(this) { status ->\n            if (status == TextToSpeech.SUCCESS) {\n                tts?.setLanguage(Locale("hi", "IN"))\n                val preferred = tts?.voices.orEmpty()\n                    .filter { it.locale.language == "hi" && !it.isNetworkConnectionRequired }\n                    .maxWithOrNull(compareBy<android.speech.tts.Voice> { it.quality }.thenBy { it.latency })\n                if (preferred != null) tts?.voice = preferred\n                tts?.setSpeechRate(1.12f)\n                tts?.setPitch(1.02f)\n            }\n        }.apply {
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts?.setLanguage(Locale("hi", "IN"))
+                val preferred = tts?.voices.orEmpty()
+                    .filter { it.locale.language == "hi" && !it.isNetworkConnectionRequired }
+                    .maxWithOrNull(compareBy<android.speech.tts.Voice> { it.quality }.thenBy { it.latency })
+                if (preferred != null) tts?.voice = preferred
+                tts?.setSpeechRate(1.12f)
+                tts?.setPitch(1.02f)
+            }
+        }.apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) { main.post { done() } }
