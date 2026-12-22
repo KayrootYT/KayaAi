@@ -15,5 +15,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "KayAI"
+rootProject.name = "KayaAi"
 include(":app")
