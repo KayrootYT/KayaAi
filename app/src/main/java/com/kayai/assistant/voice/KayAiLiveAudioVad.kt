@@ -39,6 +39,7 @@ class KayAiLiveAudioVad(
 
     private val running = AtomicBoolean(false)
     @Volatile private var audioRecord: AudioRecord? = null
+    @Volatile private var echoCanceler: KayAiAcousticEchoCanceler? = null
     @Volatile private var worker: Thread? = null
     private val preRoll = ArrayDeque<ShortArray>()
     private val utterance = ArrayList<ShortArray>()
@@ -72,6 +73,8 @@ class KayAiLiveAudioVad(
         try {
             audio.startRecording()
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state." }
+            // Attach Android AEC to this exact AudioRecord session. Device support is optional.
+            echoCanceler = KayAiAcousticEchoCanceler.attach(audio.audioSessionId)
             running.set(true)
             onState(State.LISTENING)
             worker = Thread({ captureLoop(audio) }, "KayaAi-Live-VAD").apply {
@@ -81,6 +84,8 @@ class KayAiLiveAudioVad(
         } catch (t: Throwable) {
             running.set(false)
             audioRecord = null
+            echoCanceler?.close()
+            echoCanceler = null
             runCatching { audio.stop() }
             audio.release()
             throw t
@@ -112,6 +117,8 @@ class KayAiLiveAudioVad(
             running.set(false)
             runCatching { if (audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) audio.stop() }
             runCatching { audio.release() }
+            echoCanceler?.close()
+            echoCanceler = null
             if (audioRecord === audio) audioRecord = null
             onState(State.IDLE)
         }
