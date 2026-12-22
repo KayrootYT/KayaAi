@@ -42,6 +42,7 @@ import com.kayai.assistant.voice.SttSampleRecorder
 import com.kayai.assistant.voice.KayAiSttEngine
 import com.kayai.assistant.voice.KayAiSttModel
 import com.kayai.assistant.voice.KayAiSttModelManager
+import com.kayai.assistant.voice.KayAiLiveAudioVad
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,6 +76,51 @@ internal fun VoiceStudioSettings() {
     var sttProgress by remember { mutableStateOf<String?>(null) }
     var sttStatus by remember { mutableStateOf<String?>(null) }
     var sttTranscript by remember { mutableStateOf("") }
+    var liveVadState by remember { mutableStateOf(KayAiLiveAudioVad.State.IDLE) }
+    var liveVadTranscript by remember { mutableStateOf("") }
+    var liveVadStatus by remember { mutableStateOf("Live VAD is stopped.") }
+    val liveVad = remember(context, sttScope, sttModelManager, selectedSttModel) {
+        KayAiLiveAudioVad(
+            context = context,
+            onUtterance = { wav ->
+                sttScope.launch {
+                    liveVadState = KayAiLiveAudioVad.State.PROCESSING
+                    liveVadStatus = "Speech detected • transcribing offline…"
+                    try {
+                        val transcript = withContext(Dispatchers.IO) {
+                            KayAiSttEngine(sttModelManager, selectedSttModel).transcribeWav(wav)
+                        }
+                        if (transcript.isNotBlank()) {
+                            liveVadTranscript = if (liveVadTranscript.isBlank()) transcript else "$liveVadTranscript\\n$transcript"
+                            if (autoLearning) learningStore.recordApprovedTranscript(transcript)
+                            liveVadStatus = "Utterance transcribed • listening for next sentence."
+                        } else {
+                            liveVadStatus = "Speech segment detected, but no words were recognized."
+                        }
+                    } catch (failure: Exception) {
+                        liveVadStatus = failure.message ?: "Live STT failed."
+                    } finally {
+                        wav.delete()
+                        if (liveVadState != KayAiLiveAudioVad.State.IDLE) {
+                            liveVadState = KayAiLiveAudioVad.State.LISTENING
+                        }
+                    }
+                }
+            },
+            onState = { state -> sttScope.launch { liveVadState = state } },
+            onError = { message -> sttScope.launch { liveVadStatus = message; liveVadState = KayAiLiveAudioVad.State.IDLE } }
+        )
+    }
+    val liveVadPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) runCatching {
+            liveVad.start()
+            liveVadStatus = "Listening continuously • speak, then pause for automatic transcription."
+        }.onFailure { liveVadStatus = it.message ?: "Could not start live VAD." }
+        else liveVadStatus = "Microphone permission is required for live VAD."
+    }
+    androidx.compose.runtime.DisposableEffect(liveVad) {
+        onDispose { runCatching { liveVad.close() } }
+    }
     val sttPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) runCatching {
             sttRecorder.start()
@@ -221,6 +267,40 @@ internal fun VoiceStudioSettings() {
                 Text(it, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
             }
             sttStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+            androidx.compose.material3.HorizontalDivider()
+            Text("Live speech detection (Phase 2)", fontWeight = FontWeight.SemiBold)
+            Text("Continuous 16 kHz microphone capture with 20 ms audio frames, adaptive energy threshold, 200 ms pre-roll and 700 ms trailing-silence segmentation. Each detected utterance is sent to the selected offline STT model automatically.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        liveVadTranscript = ""
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching {
+                                liveVad.start()
+                                liveVadStatus = "Listening continuously • pause after each sentence."
+                            }.onFailure { liveVadStatus = it.message ?: "Could not start live VAD." }
+                        } else liveVadPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = sttInstalled && liveVadState == KayAiLiveAudioVad.State.IDLE && !sttRecording && !sttWorking,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Start live VAD") }
+                OutlinedButton(
+                    onClick = {
+                        runCatching { liveVad.stop() }
+                            .onSuccess { liveVadStatus = "Live microphone stopped." }
+                            .onFailure { liveVadStatus = it.message ?: "Could not stop live VAD." }
+                        liveVadState = KayAiLiveAudioVad.State.IDLE
+                    },
+                    enabled = liveVadState != KayAiLiveAudioVad.State.IDLE,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Stop") }
+            }
+            Text("State: ${liveVadState.name}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            Text(liveVadStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            if (liveVadTranscript.isNotBlank()) {
+                Text("Live detected transcript", fontWeight = FontWeight.Medium)
+                Text(liveVadTranscript, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            }
             androidx.compose.material3.HorizontalDivider()
             Text("KayAI STT dataset", fontWeight = FontWeight.SemiBold)
             Text("Apne Hindi, Hinglish aur English speech recordings import karein. Files app-private no-backup storage mein rehti hain. Import karna dataset preparation hai — isse model weights automatically train ya update nahi hote.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
