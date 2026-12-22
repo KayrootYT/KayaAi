@@ -39,7 +39,7 @@
         android:usesCleartextTraffic="false">
         <service
             android:name=".notifications.KayAiNotificationListener"
-            android:label="KayAI notification assistant"
+            android:label="KayaAi notification assistant"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:exported="true">
             <intent-filter>
@@ -48,7 +48,7 @@
         </service>
         <service
             android:name=".KayAiAccessibilityService"
-            android:label="KayAI"
+            android:label="KayaAi"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>
