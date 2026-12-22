@@ -31,6 +31,7 @@ jobs:
           persist-credentials: true
 
       - name: Extract and merge ZIP source into repository
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.modified, 'KayAI-fixed.zip'))
         shell: bash
         run: |
           set -euo pipefail
@@ -48,6 +49,7 @@ jobs:
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
 
       - name: Commit extracted source into repository
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.modified, 'KayAI-fixed.zip'))
         shell: bash
         run: |
           set -euo pipefail
