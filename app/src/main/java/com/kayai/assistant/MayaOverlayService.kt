@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
 import com.kayai.assistant.ai.KayAiEmotionEngine
+import com.kayai.assistant.ai.KayAiVoiceProfile
 import kotlinx.coroutines.*
 import java.util.Locale
 
@@ -172,8 +173,9 @@ class MayaOverlayService : Service() {
             try {
                 val raw = FeatureAiService.generateConversationResponse(this@MayaOverlayService, listOf(GeminiTurn("user", command)))
                 val emotion = KayAiEmotionEngine.interpret(raw)
-                tts?.setSpeechRate(emotion.style.rate)
-                tts?.setPitch(emotion.style.pitch)
+                val style = KayAiVoiceProfile.speechStyle(this@MayaOverlayService, emotion.style)
+                tts?.setSpeechRate(style.rate)
+                tts?.setPitch(style.pitch)
                 say(emotion.text)
             } catch (c: CancellationException) {
                 throw c
