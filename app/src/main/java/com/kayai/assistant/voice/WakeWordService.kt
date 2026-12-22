@@ -145,11 +145,10 @@ class WakeWordService : Service() {
                     }
                 }
             } catch (error: Throwable) {
-                handler.post {
-                    if (running) {
-                        stopKeywordSpotterResources()
-                        listenWithSpeechRecognizer()
-                    }
+                val shouldFallback = running && kwsRunning
+                kwsRunning = false
+                if (shouldFallback) {
+                    handler.postDelayed({ if (running) listenWithSpeechRecognizer() }, 500)
                 }
             } finally {
                 runCatching { recorder?.stop() }
