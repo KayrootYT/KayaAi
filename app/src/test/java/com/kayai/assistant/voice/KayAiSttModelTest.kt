@@ -2,6 +2,7 @@ package com.kayai.assistant.voice
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import java.io.File
 import org.junit.Test
 
 class KayAiSttModelTest {
