@@ -138,7 +138,8 @@ class MayaOverlayService : Service() {
                 }
                 MotionEvent.ACTION_UP -> if (kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) < 20) {
                     tappedAt = SystemClock.elapsedRealtime()
-                    if (busy) {
+                    val interruptedSpeech = busy
+                    if (interruptedSpeech) {
                         responseJob?.cancel()
                         responseJob = null
                         turnController.interruptAndListen()
@@ -146,7 +147,13 @@ class MayaOverlayService : Service() {
                         voiceEngine?.stop()
                     }
                     armedUntil = tappedAt + 10_000
-                    glow?.on(true); recognizer?.cancel(); later(400)
+                    glow?.on(true)
+                    // When local VAD is already listening, keep that capture session;
+                    // restarting it would race its AudioRecord worker.
+                    if (offlineModel == null || interruptedSpeech) {
+                        recognizer?.cancel()
+                        later(400)
+                    }
                 }
             }
             true
