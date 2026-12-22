@@ -15,6 +15,12 @@ val hasReleaseSigning = listOf(
     releaseKeyPassword
 ).all { !it.isNullOrBlank() }
 
+// Stable debug key committed to the repo so every CI/local build has the same signature.
+// Without this, each fresh CI runner generates a new ~/.android/debug.keystore and Android
+// refuses to install the new APK over the old one ("App not installed" / signature mismatch).
+val debugKeystoreFile = rootProject.file("signing/kayai-debug.jks")
+val hasBundledDebugSigning = debugKeystoreFile.exists()
+
 android {
     namespace = "com.kayai.assistant"
     compileSdk = 35
@@ -23,7 +29,8 @@ android {
         applicationId = "com.kayai.assistant"
         minSdk = 28
         targetSdk = 35
-        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        // CI run number increases monotonically, so each build is a proper upgrade over the previous one.
+        versionCode = (System.getenv("VERSION_CODE") ?: System.getenv("GITHUB_RUN_NUMBER") ?: "1").toIntOrNull() ?: 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -40,9 +47,17 @@ android {
     }
 
     signingConfigs {
+        if (hasBundledDebugSigning) {
+            create("persistentDebug") {
+                storeFile = debugKeystoreFile
+                storePassword = "kayai-debug-store"
+                keyAlias = "kayai-debug"
+                keyPassword = "kayai-debug-store"
+            }
+        }
         if (hasReleaseSigning) {
             create("persistent") {
-                storeFile = file(releaseKeystorePath!!)
+                storeFile = rootProject.file(releaseKeystorePath!!)
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
@@ -56,12 +71,16 @@ android {
             versionNameSuffix = "-debug"
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("persistent")
+            } else if (hasBundledDebugSigning) {
+                signingConfig = signingConfigs.getByName("persistentDebug")
             }
         }
         release {
             isMinifyEnabled = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("persistent")
+            } else if (hasBundledDebugSigning) {
+                signingConfig = signingConfigs.getByName("persistentDebug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

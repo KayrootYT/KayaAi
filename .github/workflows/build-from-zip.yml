@@ -9,6 +9,7 @@ on:
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle.properties"
+      - "signing/**"
       - "README.md"
       - ".github/workflows/build-from-zip.yml"
   workflow_dispatch:

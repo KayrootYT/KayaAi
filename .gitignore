@@ -9,3 +9,5 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+# Shared debug signing key for reproducible CI builds (not for Play Store release).
+!signing/kayai-debug.jks
