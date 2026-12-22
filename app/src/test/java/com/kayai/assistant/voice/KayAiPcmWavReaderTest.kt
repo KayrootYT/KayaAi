@@ -34,6 +34,24 @@ class KayAiPcmWavReaderTest {
         }
     }
 
+
+    @Test
+    fun rejectsRiffContainerWhoseDeclaredSizeExceedsFile() {
+        val file = createWav(sampleRate = 16_000, includeJunkChunk = false)
+        try {
+            java.io.RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(4)
+                val declared = file.length().toInt() + 100
+                writeLeInt(raf, declared - 8)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                KayAiPcmWavReader.read(file)
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun createWav(sampleRate: Int, includeJunkChunk: Boolean): File {
         val body = ByteArrayOutputStream()
         val out = DataOutputStream(body)
@@ -66,6 +84,13 @@ class KayAiPcmWavReaderTest {
             wav.write(payload)
         }
         return file
+    }
+
+    private fun writeLeInt(out: java.io.RandomAccessFile, value: Int) {
+        out.write(value and 0xff)
+        out.write((value ushr 8) and 0xff)
+        out.write((value ushr 16) and 0xff)
+        out.write((value ushr 24) and 0xff)
     }
 
     private fun writeLeInt(out: DataOutputStream, value: Int) {
