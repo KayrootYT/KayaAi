@@ -10,8 +10,6 @@ import android.net.Uri
 import android.os.*
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.speech.*
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.view.*
 import android.widget.ImageView
 import androidx.core.app.NotificationCompat
@@ -20,6 +18,7 @@ import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
 import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiVoiceProfile
+import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.*
 import java.util.Locale
@@ -30,7 +29,7 @@ class MayaOverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var recognizer: SpeechRecognizer? = null
-    private var tts: TextToSpeech? = null
+    private var voiceEngine: VoiceEngine? = null
     private var character: ImageView? = null
     private var glow: GlowView? = null
     private var armedUntil = 0L // until then, the next sentence is a command
@@ -40,8 +39,6 @@ class MayaOverlayService : Service() {
     private val turnController = KayAiConversationTurnController()
     private var listeningTurn = turnController.beginListening()
     private var responseJob: Job? = null
-    private var speechGeneration = 0L
-    private var activeUtteranceId: String? = null
     private val conversationHistory = mutableListOf<GeminiTurn>()
     private val relisten = Runnable { listen() }
     private val wake = Regex("^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kay|के|काय)(?:\\s*(?:ai|एआई))?|kay ?ai|के ?एआई)(?=[\\s,]|$)[\\s,]*", RegexOption.IGNORE_CASE)
@@ -62,30 +59,20 @@ class MayaOverlayService : Service() {
         if (Build.VERSION.SDK_INT >= 30) startForeground(7, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(7, note)
         showOverlay()
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.setLanguage(Locale("hi", "IN"))
-                val voices = tts?.voices.orEmpty()
-                val preferredName = KayAiTtsVoiceSelector.select(voices.map { voice ->
-                    KayAiTtsVoiceCandidate(
-                        id = voice.name,
-                        language = voice.locale.language,
-                        quality = voice.quality,
-                        latency = voice.latency,
-                        requiresNetwork = voice.isNetworkConnectionRequired
-                    )
-                })?.id
-                voices.firstOrNull { it.name == preferredName }?.let { tts?.voice = it }
-                tts?.setSpeechRate(1.12f)
-                tts?.setPitch(1.02f)
+        voiceEngine = VoiceEngine(this).apply {
+            onBargeIn = {
+                main.post {
+                    if (busy) {
+                        responseJob?.cancel()
+                        responseJob = null
+                        turnController.interruptAndListen()
+                        busy = false
+                        armedUntil = SystemClock.elapsedRealtime() + 15_000L
+                        glow?.on(true)
+                        listen()
+                    }
+                }
             }
-        }.apply {
-            setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { main.post { if (id != null && id == activeUtteranceId) done() } }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { main.post { if (id != null && id == activeUtteranceId) done() } }
-            })
         }
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -147,8 +134,7 @@ class MayaOverlayService : Service() {
                         responseJob = null
                         turnController.interruptAndListen()
                         busy = false
-                        activeUtteranceId = null
-                        runCatching { tts?.stop() }
+                        voiceEngine?.stop()
                     }
                     armedUntil = tappedAt + 10_000
                     glow?.on(true); recognizer?.cancel(); later(400)
@@ -170,17 +156,15 @@ class MayaOverlayService : Service() {
     }
     private fun later(ms: Long) { main.removeCallbacks(relisten); main.postDelayed(relisten, ms) }
     private fun done() {
-        activeUtteranceId = null
         turnController.finishSpeaking()
         busy = false
         glow?.on(false)
         later(400)
     }
-    private fun say(text: String) {
+    private fun say(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
         if (!turnController.beginSpeaking()) return
-        val utteranceId = "maya-${++speechGeneration}"
-        activeUtteranceId = utteranceId
-        if (tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS) done()
+        val started = voiceEngine?.speak(text.take(3900), style) { main.post { done() } } == true
+        if (!started) done()
     }
 
     private fun heard(text: String) {
@@ -209,11 +193,9 @@ class MayaOverlayService : Service() {
                 if (!turnController.isCurrent(turn)) return@launch
                 val emotion = KayAiEmotionEngine.interpret(raw)
                 val style = KayAiVoiceProfile.speechStyle(this@MayaOverlayService, emotion.style)
-                tts?.setSpeechRate(style.rate)
-                tts?.setPitch(style.pitch)
                 conversationHistory.add(GeminiTurn("model", emotion.text))
                 while (conversationHistory.size > 24) conversationHistory.removeAt(0)
-                say(emotion.text)
+                say(emotion.text, style)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -275,11 +257,10 @@ class MayaOverlayService : Service() {
         turnController.stop()
         responseJob?.cancel()
         responseJob = null
-        activeUtteranceId = null
-        runCatching { tts?.stop() }
+        voiceEngine?.release()
+        voiceEngine = null
         scope.cancel()
         recognizer?.destroy()
-        tts?.shutdown()
         character?.let(wm::removeView)
         glow?.let(wm::removeView)
         character = null
