@@ -154,7 +154,7 @@ internal fun GlassCard(
         color = if (strong) palette.surfaceStrong else palette.surface,
         shadowElevation = 0.dp,
         tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, borderBrush ?: palette.border)
+        border = if (borderBrush != null) BorderStroke(1.dp, borderBrush) else BorderStroke(1.dp, palette.border)
     ) {
         Box(Modifier.background(palette.highlight)) { content() }
     }

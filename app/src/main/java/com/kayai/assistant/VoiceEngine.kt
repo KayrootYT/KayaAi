@@ -184,7 +184,8 @@ internal class VoiceEngine(private val context: Context) {
                         current.append(' ').append(clause)
                     } else {
                         grouped.add(current.toString())
-                        current.setLength(0).append(clause)
+                        current.setLength(0)
+                        current.append(clause)
                     }
                 }
                 if (current.isNotEmpty()) grouped.add(current.toString())
