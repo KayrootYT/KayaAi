@@ -70,7 +70,13 @@ internal fun VoiceStudioSettings() {
     val sttModelManager = remember { KayAiSttModelManager(context) }
     val sttRecorder = remember { SttSampleRecorder(context) }
     val sttScope = rememberCoroutineScope()
-    var selectedSttModel by remember { mutableStateOf(KayAiSttModel.HINGLISH_SWIFT) }
+    var selectedSttModel by remember {
+        mutableStateOf(
+            KayAiSttModel.values().firstOrNull {
+                it.id == prefs.getString("active_stt_model", KayAiSttModel.HINGLISH_SWIFT.id)
+            } ?: KayAiSttModel.HINGLISH_SWIFT
+        )
+    }
     var sttModelMenuOpen by remember { mutableStateOf(false) }
     var sttRecording by remember { mutableStateOf(false) }
     var sttWorking by remember { mutableStateOf(false) }
@@ -173,7 +179,7 @@ internal fun VoiceStudioSettings() {
             Text("KayAI offline Hindi, Hinglish aur English STT models ko phone par chala sakta hai. Live Voice mein model download karke record aur transcribe karein. Auto-learning sirf tab recognized text save karta hai jab aap switch ON karte hain. KayAI ka apna fine-tuned model abhi alag training phase mein hai.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             androidx.compose.material3.HorizontalDivider()
             Text("Offline speech recognition", fontWeight = FontWeight.SemiBold)
-            Text("This is the actual STT test pipeline: microphone → 16 kHz mono PCM → selected on-device model → transcript. Hinglish Swift is the default; Hindi and English models are selectable. The current exported models are offline/utterance-based, so transcription appears after you stop speaking (streaming partial text is a later phase).", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("This is the actual STT test pipeline: microphone → 16 kHz mono PCM → selected on-device model → transcript. Hinglish Swift is the default; Hindi and English models are selectable. The selected installed model is also used by the floating assistant for offline utterance recognition. If no selected model is installed or local recognition fails, the assistant falls back to Android SpeechRecognizer. Offline recognition emits a transcript after a short pause; streaming partial text is a later phase.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             androidx.compose.foundation.layout.Box {
                 OutlinedButton(onClick = { sttModelMenuOpen = true }, modifier = Modifier.fillMaxWidth(), enabled = !sttWorking && !sttRecording) {
                     Text("STT model: ${selectedSttModel.title}")
@@ -182,6 +188,7 @@ internal fun VoiceStudioSettings() {
                     KayAiSttModel.values().forEach { model ->
                         DropdownMenuItem(text = { Text(model.title) }, onClick = {
                             selectedSttModel = model
+                            prefs.edit().putString("active_stt_model", model.id).apply()
                             sttModelMenuOpen = false
                             sttTranscript = ""
                             sttStatus = null
