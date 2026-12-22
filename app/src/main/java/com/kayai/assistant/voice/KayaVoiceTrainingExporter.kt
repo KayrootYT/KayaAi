@@ -2,8 +2,11 @@ package com.kayai.assistant.voice
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import java.io.OutputStream
 
@@ -34,6 +37,32 @@ object KayaVoiceTrainingExporter {
             created.forEach { uri -> runCatching { context.contentResolver.delete(uri, null, null) } }
             throw failure
         }
+    }
+
+    /** Opens the exported folder in the device Files app when a file manager supports folder URIs. */
+    fun openFolder(context: Context): Boolean {
+        val target = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:Download/KayaAI/VoiceTraining"
+        )
+        val downloads = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            "primary:Download"
+        )
+        val candidates = listOf(
+            Intent(Intent.ACTION_VIEW).setDataAndType(target, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setDataAndType(downloads, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setDataAndType(
+                Uri.parse("content://downloads/my_downloads"),
+                "vnd.android.document/directory"
+            )
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching { context.startActivity(intent) }.isSuccess
+            if (opened) return true
+        }
+        return false
     }
 
     private fun write(

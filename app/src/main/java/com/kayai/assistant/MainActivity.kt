@@ -76,6 +76,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -106,6 +107,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kayai.assistant.ai.AiProvider
 import com.kayai.assistant.ai.GeminiClient
 import com.kayai.assistant.ai.GeminiTurn
@@ -175,20 +177,30 @@ private data class ChatMessage(val id: Long, val text: String, val fromUser: Boo
 private fun KayAiTheme(mode: String, content: @Composable () -> Unit) {
     val dark = darkColorScheme(
         primary = Color(0xFF7EE7FF), onPrimary = Color(0xFF03161D),
-        secondary = Color(0xFFD0B3FF), tertiary = Color(0xFF8EF0D0),
+        secondary = Color(0xFFD0B3FF), onSecondary = Color(0xFF201436),
+        tertiary = Color(0xFF8EF0D0), onTertiary = Color(0xFF06251C),
         background = Color(0xFF070B14), surface = Color(0xFF111827), surfaceVariant = Color(0xFF1A2335),
         onBackground = Color(0xFFF5F7FF), onSurface = Color(0xFFF5F7FF), onSurfaceVariant = Color(0xFF9AA7C2),
-        outline = Color(0x33FFFFFF)
+        outline = Color(0x55FFFFFF), outlineVariant = Color(0x26FFFFFF),
+        error = Color(0xFFFF8A8A), onError = Color(0xFF3A0B0B)
     )
     val scheme = when (mode) {
         "light" -> lightColorScheme(
             primary = Color(0xFF2F7BFF), onPrimary = Color.White,
-            secondary = Color(0xFF8C7CFF), tertiary = Color(0xFF2EC9A6),
+            secondary = Color(0xFF7C5CFF), onSecondary = Color.White,
+            tertiary = Color(0xFF15A88A), onTertiary = Color.White,
             background = Color(0xFFF2F5FB), surface = Color(0xFFFFFFFF), surfaceVariant = Color(0xFFE8EEF9),
-            onBackground = Color(0xFF101828), onSurface = Color(0xFF101828), onSurfaceVariant = Color(0xFF667085),
-            outline = Color(0x1A101828)
+            onBackground = Color(0xFF101828), onSurface = Color(0xFF101828), onSurfaceVariant = Color(0xFF5A6780),
+            outline = Color(0x2E101828), outlineVariant = Color(0x1F101828),
+            error = Color(0xFFC0362C), onError = Color.White
         )
-        "amoled" -> dark.copy(background = Color.Black, surface = Color(0xFF0A0D14), surfaceVariant = Color(0xFF141925))
+        "amoled" -> dark.copy(
+            background = Color.Black,
+            surface = Color(0xFF090C13),
+            surfaceVariant = Color(0xFF121722),
+            onBackground = Color(0xFFF5F7FF),
+            onSurface = Color(0xFFF5F7FF)
+        )
         else -> dark
     }
     MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(18.dp), medium = RoundedCornerShape(24.dp), large = RoundedCornerShape(30.dp), extraLarge = RoundedCornerShape(38.dp)), content = content)
@@ -228,6 +240,7 @@ private fun KayAiApp() {
         if (!onboardingCompleted) {
             KayAiFirstRunTutorial { onboardingCompleted = true }
         } else {
+            val glassPalette = rememberGlassPalette()
             Scaffold(
                 containerColor = Color.Transparent,
                 bottomBar = {
@@ -236,48 +249,42 @@ private fun KayAiApp() {
                         Destination.MEMORY to Icons.Outlined.Memory, Destination.SETTINGS to Icons.Outlined.Settings,
                     )
                     // iOS-like floating liquid-glass dock
-                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Surface(
-                            Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(34.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                            shadowElevation = 0.dp,
-                            tonalElevation = 0.dp,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-                        ) {
-                            Box(
-                                Modifier
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                Color.White.copy(alpha = 0.28f),
-                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.10f),
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
-                                            )
-                                        )
-                                    )
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        GlassCard(Modifier.fillMaxWidth(), corner = 34.dp, strong = true) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    items.forEach { (item, icon) ->
-                                        val selected = destination == item
-                                        val bg by androidx.compose.animation.animateColorAsState(
-                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent, label = "nav")
-                                        Column(
-                                            Modifier
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(bg)
-                                                .clickable { destination = item }
-                                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Icon(icon, item.label, tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(
-                                                item.label,
-                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                            )
-                                        }
+                                items.forEach { (item, icon) ->
+                                    val selected = destination == item
+                                    val bg by androidx.compose.animation.animateColorAsState(
+                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (glassPalette.isDark) 0.20f else 0.14f) else Color.Transparent,
+                                        label = "nav"
+                                    )
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(bg)
+                                            .clickable { destination = item }
+                                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Icon(
+                                            icon,
+                                            item.label,
+                                            modifier = Modifier.size(22.dp),
+                                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            item.label,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
@@ -285,20 +292,7 @@ private fun KayAiApp() {
                     }
                 }
             ) { padding ->
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.background,
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                    MaterialTheme.colorScheme.background
-                                )
-                            )
-                        )
-                        .padding(padding)
-                ) {
+                GlassBackdrop(Modifier.fillMaxSize().padding(padding)) {
                     when (destination) {
                         Destination.HOME -> HomeScreen(
                             openVoice = { destination = Destination.VOICE },
@@ -409,21 +403,32 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 }
             }
         }
-        error?.let { Text(it, color = Color(0xFFFF8F8F), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp)) }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
-                placeholder = { Text("Message KayAI") }, maxLines = 4, enabled = !busy
-            )
-            if (busy) {
-                OutlinedButton(onClick = { activeJob?.cancel() }, modifier = Modifier.padding(start = 6.dp)) {
-                    Text("Stop")
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp)) }
+        GlassCard(Modifier.fillMaxWidth().padding(vertical = 8.dp), corner = 26.dp, strong = true) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message KayAI") }, maxLines = 4, enabled = !busy,
+                    shape = RoundedCornerShape(22.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedBorderColor = Color.Transparent,
+                        unfocusedBorderColor = Color.Transparent,
+                        disabledBorderColor = Color.Transparent,
+                    )
+                )
+                if (busy) {
+                    OutlinedButton(onClick = { activeJob?.cancel() }, modifier = Modifier.padding(start = 4.dp)) {
+                        Text("Stop")
+                    }
+                } else {
+                    Button(
+                        onClick = { sendPrompt(draft) },
+                        enabled = draft.isNotBlank(), modifier = Modifier.padding(start = 4.dp)
+                    ) { Icon(Icons.Outlined.Send, contentDescription = "Send message") }
                 }
-            } else {
-                Button(
-                    onClick = { sendPrompt(draft) },
-                    enabled = draft.isNotBlank(), modifier = Modifier.padding(start = 6.dp)
-                ) { Icon(Icons.Outlined.Send, contentDescription = "Send message") }
             }
         }
     }
@@ -431,13 +436,26 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
 
 @Composable
 private fun MessageBubble(message: ChatMessage) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
-        Surface(
-            color = if (message.fromUser) Color(0xFF342D52) else MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(18.dp)
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(0.86f),
+            corner = 20.dp,
+            strong = message.fromUser,
+            borderBrush = if (message.fromUser) {
+                Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.65f), colors.secondary.copy(alpha = 0.45f)))
+            } else null
         ) {
-            Text(message.text, Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                message.text,
+                Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 12.dp),
+                color = if (message.fromUser) colors.onSurface else colors.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+                lineHeight = 21.sp
+            )
         }
     }
 }
@@ -474,8 +492,8 @@ private fun MemoryScreen(store: MemoryStore) {
             )
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(20.dp)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 22.dp, strong = true) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${memories.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("Yaadein", style = MaterialTheme.typography.labelSmall)
@@ -507,7 +525,7 @@ private fun MemoryScreen(store: MemoryStore) {
             }
         }
         items(memories) { memory ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 18.dp) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(memory, Modifier.weight(1f))
                     TextButton(onClick = { store.remove(memory); memories.remove(memory) }) {
@@ -543,7 +561,7 @@ private fun MemoryScreen(store: MemoryStore) {
             ) { Text("Save skill") }
         }
         items(skills, key = { "skill_${it.first}" }) { (name, instruction) ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 18.dp) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(name, fontWeight = FontWeight.SemiBold)
@@ -614,21 +632,47 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("iOS-inspired appearance", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Liquid glass theme", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("light" to "Light", "dark" to "Dark", "amoled" to "AMOLED").forEach { (mode, label) ->
+                    listOf(
+                        Triple("light", "Light", Color(0xFFF2F5FB)),
+                        Triple("dark", "Dark", Color(0xFF111827)),
+                        Triple("amoled", "AMOLED", Color(0xFF000000))
+                    ).forEach { (mode, label, previewColor) ->
                         val selected = themeMode == mode
+                        val onPreview = if (mode == "light") Color(0xFF101828) else Color(0xFFF5F7FF)
+                        val previewAccent = if (mode == "light") Color(0xFF2F7BFF) else Color(0xFF7EE7FF)
                         Surface(
                             modifier = Modifier.weight(1f).clickable { onThemeChanged(mode) },
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
-                            border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
+                            shape = RoundedCornerShape(18.dp),
+                            color = previewColor,
+                            border = androidx.compose.foundation.BorderStroke(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
                         ) {
-                            Column(Modifier.padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-                                Text(if (selected) "Selected" else "Tap to apply", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                            Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    repeat(3) { dot ->
+                                        Box(
+                                            Modifier.size(if (dot == 0) 12.dp else 8.dp)
+                                                .align(Alignment.CenterVertically)
+                                                .background(
+                                                    when (dot) {
+                                                        0 -> previewAccent
+                                                        1 -> previewAccent.copy(alpha = 0.45f)
+                                                        else -> previewAccent.copy(alpha = 0.22f)
+                                                    },
+                                                    CircleShape
+                                                )
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(label, color = onPreview, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, fontSize = 13.sp)
+                                Text(if (selected) "Selected" else "Tap to apply", color = onPreview.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -636,7 +680,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
             }
         }
         Text("AI provider", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Choose AI provider", fontWeight = FontWeight.SemiBold)
                 Box {
@@ -688,13 +732,13 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Key, contentDescription = null, tint = Accent)
+                    Icon(Icons.Outlined.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(" ${provider.title} • ${provider.defaultModel}", fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Text(if (saved) "Saved" else "Not set", color = if (saved) Color(0xFF8DD9D0) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (saved) "Saved" else "Not set", color = if (saved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Add your own API key. It is encrypted with Android Keystore and stored only on this device; provider usage may incur charges under your account.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 if (provider.keyUrl.isNotBlank()) {
@@ -743,17 +787,17 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                         .onSuccess { saved = false; onProviderChanged(false); status = "Saved API key removed from this device." }
                         .onFailure { status = it.message ?: "Could not remove API key." }
                 }) { Text("Remove saved key") }
-                status?.let { Text(it, color = if (it.startsWith("Connection successful") || it.startsWith("API key encrypted")) Color(0xFF8DD9D0) else Color(0xFFFF9B9B), style = MaterialTheme.typography.bodySmall) }
+                status?.let { Text(it, color = if (it.startsWith("Connection successful") || it.startsWith("API key encrypted")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
         VoiceStudioSettings()
-        HorizontalDivider(color = Color(0xFF292C39))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Voice assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
         var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
         val hasA11y = remember { android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains(context.packageName) == true }
 
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -771,7 +815,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (hasA11y) "Accessibility: ON" else "Accessibility: OFF",
-                        color = if (hasA11y) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        color = if (hasA11y) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -784,7 +828,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -802,13 +846,13 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (hasOverlayPermission) "Overlay: Allowed" else "Overlay: Needed",
-                        color = if (hasOverlayPermission) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        color = if (hasOverlayPermission) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         if (hasMicPermission) "Mic: Allowed" else "Mic: Needed",
-                        color = if (hasMicPermission) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        color = if (hasMicPermission) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -827,15 +871,15 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 }
             }
         }
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null, tint = Accent)
+                    Icon(Icons.Outlined.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text("Hey Kay wake word", fontWeight = FontWeight.SemiBold)
                         Text("Bolo \"Hey Kaya\" ya \"Wake up\" — screen band hone par bhi", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(if (wakeEnabled) "ON" else "OFF", color = if (wakeEnabled) Color(0xFF8DD9D0) else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (wakeEnabled) "ON" else "OFF", color = if (wakeEnabled) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text("Ye Android ki awaaz pehchaan se chalta hai. Battery optimisation band rakhein, warna phone ise rok deta hai.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -862,7 +906,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 wakeStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        HorizontalDivider(color = Color(0xFF292C39))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Chat history and manually added memory notes are stored locally. API keys use Android Keystore encryption. Wake-word listening is opt-in, uses a visible microphone foreground-service notification, and can be stopped at any time. KayAI prefers Android's on-device speech recognizer when available; otherwise the device's system speech service may process audio according to its own privacy settings. After a wake phrase, recognized commands are handled locally when supported or sent to your selected AI provider for a reply.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

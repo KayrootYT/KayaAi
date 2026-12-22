@@ -48,19 +48,20 @@ object KayAiEmotionEngine {
 
     fun styleFor(emotion: KayAiEmotion, intensity: Float): KayAiSpeechStyle {
         val amount = intensity.coerceIn(0f, 1f)
+        // Gentle, human-sounding deltas: wide enough to feel emotion, never robotic or squeaky.
         val (rateDelta, pitchDelta) = when (emotion) {
-            KayAiEmotion.JOY -> 0.10f to 0.11f
-            KayAiEmotion.SADNESS -> -0.20f to -0.13f
-            KayAiEmotion.ANGER -> 0.14f to 0.13f
-            KayAiEmotion.FRUSTRATION -> -0.07f to 0.05f
-            KayAiEmotion.EXCITEMENT -> 0.18f to 0.17f
-            KayAiEmotion.AFFECTION -> -0.08f to 0.07f
-            KayAiEmotion.PLAYFUL -> 0.11f to 0.12f
-            KayAiEmotion.JEALOUS -> -0.04f to 0.11f
-            KayAiEmotion.NARAZ -> -0.14f to -0.04f
-            KayAiEmotion.SHY -> -0.11f to 0.09f
-            KayAiEmotion.CARING -> -0.10f to 0.04f
-            KayAiEmotion.TEASING -> 0.08f to 0.13f
+            KayAiEmotion.JOY -> 0.065f to 0.065f
+            KayAiEmotion.SADNESS -> -0.125f to -0.075f
+            KayAiEmotion.ANGER -> 0.085f to 0.065f
+            KayAiEmotion.FRUSTRATION -> -0.045f to 0.03f
+            KayAiEmotion.EXCITEMENT -> 0.11f to 0.09f
+            KayAiEmotion.AFFECTION -> -0.05f to 0.045f
+            KayAiEmotion.PLAYFUL -> 0.07f to 0.07f
+            KayAiEmotion.JEALOUS -> -0.03f to 0.06f
+            KayAiEmotion.NARAZ -> -0.09f to -0.03f
+            KayAiEmotion.SHY -> -0.07f to 0.055f
+            KayAiEmotion.CARING -> -0.065f to 0.025f
+            KayAiEmotion.TEASING -> 0.055f to 0.075f
             KayAiEmotion.NEUTRAL -> 0f to 0f
         }
         return KayAiSpeechStyle(

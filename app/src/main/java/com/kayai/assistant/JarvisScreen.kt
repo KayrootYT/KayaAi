@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -242,16 +243,16 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         }
         else -> Color(0xFF6FE7FF)
     }
-    val muted = Color(0xFF93A0BD)
+    val colors = MaterialTheme.colorScheme
+    val palette = rememberGlassPalette()
+    val muted = colors.onSurfaceVariant
 
     Column(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0D1630), Color(0xFF05070F))))
-            .padding(20.dp),
+        Modifier.fillMaxSize().padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("Kaya", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("Kaya", color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = accent.copy(alpha = 0.16f),
@@ -290,20 +291,32 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (heard.isNotBlank()) Text(heard, color = muted)
-            if (reply.isNotBlank()) Surface(color = Color(0xFF151E38), shape = RoundedCornerShape(20.dp)) {
-                Text(reply, Modifier.fillMaxWidth().padding(16.dp), color = Color.White, lineHeight = 22.sp)
+            if (reply.isNotBlank()) GlassCard(Modifier.fillMaxWidth(), corner = 20.dp, strong = true) {
+                Text(reply, Modifier.fillMaxWidth().padding(16.dp), color = colors.onSurface, lineHeight = 22.sp)
             }
             if (trace.isNotBlank()) Text(trace, color = muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             presets.forEach { (label, prompt) ->
-                SuggestionChip(
-                    onClick = {
-                        if (label != "Digest") runPreset(label, prompt())
-                        else calendarPermission.launch(Manifest.permission.READ_CALENDAR)
-                    }, enabled = !busy,
-                    label = { Text(label, color = Color.White) },
-                )
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(enabled = !busy) {
+                            if (label != "Digest") runPreset(label, prompt())
+                            else calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+                        },
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                ) {
+                    Text(
+                        label,
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = colors.onSurface.copy(alpha = if (busy) 0.5f else 1f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
@@ -312,7 +325,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                     arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS) +
                         if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
                 )
-            }) { Text("Home screen mode", color = accent) }
+            }) { Text("Home screen mode", color = colors.primary) }
             TextButton(onClick = { context.stopService(Intent(context, MayaOverlayService::class.java)) }) { Text("Stop overlay", color = muted) }
         }
     }

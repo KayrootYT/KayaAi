@@ -75,39 +75,61 @@ class LocalVoiceLearningStore(context: Context) {
     fun importSample(uri: Uri, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
         val cleanSpeakerId = speakerId.trim().take(80)
         val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
+        // Transcript can be added later from the sample list, so Record/Import works immediately.
         val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
-        require(cleanTranscript.isNotBlank()) { "Enter the exact spoken words for this audio sample." }
         val resolver = app.contentResolver
         val mime = resolver.getType(uri).orEmpty().lowercase()
         val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0) else null
         } ?: "voice-sample"
+        val mimeExtension = when (mime.substringBefore(';').trim()) {
+            "audio/mpeg" -> "mp3"
+            "audio/mp4", "audio/x-m4a" -> "m4a"
+            "audio/wav", "audio/x-wav", "audio/wave" -> "wav"
+            "audio/ogg" -> "ogg"
+            "audio/opus" -> "opus"
+            "audio/flac", "audio/x-flac" -> "flac"
+            "audio/webm" -> "webm"
+            "video/mp4" -> "mp4"
+            "video/webm" -> "webm"
+            "video/3gpp" -> "3gp"
+            "video/quicktime" -> "mov"
+            else -> mime.substringAfter('/').substringBefore(';').substringAfter('+').trim()
+                .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+        }
         val extension = displayName.substringAfterLast('.', "").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
-            ?: when {
-                mime == "audio/wav" -> "wav"
-                mime == "audio/mpeg" -> "mp3"
-                mime == "audio/mp4" -> "m4a"
-                mime == "video/mp4" -> "mp4"
+            ?: mimeExtension ?: when {
+                mime.startsWith("audio/") -> "audio"
+                mime.startsWith("video/") -> "video"
                 else -> "bin"
             }
-        require(mime.startsWith("audio/") || mime.startsWith("video/") ||
-            extension in setOf("wav", "mp3", "m4a", "aac", "ogg", "flac", "mp4", "mkv", "webm", "3gp")) {
+        val allowedExtensions = setOf(
+            "wav", "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "amr", "wma",
+            "mp4", "mkv", "webm", "3gp", "3gpp", "mov", "m4v", "avi"
+        )
+        require(mime.startsWith("audio/") || mime.startsWith("video/") || extension in allowedExtensions) {
             "Choose an audio or video file."
         }
         val target = File(samples, "${UUID.randomUUID()}.$extension")
-        val input = resolver.openInputStream(uri) ?: error("Could not open the selected file.")
-        input.use { source ->
-            target.outputStream().buffered().use { sink ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                var total = 0L
-                while (true) {
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    require(total <= MAX_SAMPLE_BYTES) { "Each training sample must be 250 MB or smaller." }
-                    sink.write(buffer, 0, count)
+        try {
+            val input = resolver.openInputStream(uri) ?: error("Could not open the selected file.")
+            input.use { source ->
+                target.outputStream().buffered().use { sink ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var total = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= MAX_SAMPLE_BYTES) { "Each training sample must be 250 MB or smaller." }
+                        sink.write(buffer, 0, count)
+                    }
                 }
             }
+            require(target.length() > 0L) { "The selected file is empty." }
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
         }
         val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
         val manifest = readSamplesManifest()
@@ -121,7 +143,6 @@ class LocalVoiceLearningStore(context: Context) {
         val cleanSpeakerId = speakerId.trim().take(80)
         val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
         val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
-        require(cleanTranscript.isNotBlank()) { "Enter the exact spoken words for this recording." }
         require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) { "The recorded WAV file is missing or exceeds the sample limit." }
         source.inputStream().use { input ->
             val header = ByteArray(12)
@@ -266,6 +287,26 @@ class LocalVoiceLearningStore(context: Context) {
 
     private fun readSamplesManifest(): JSONArray =
         runCatching { JSONArray(prefs.getString(KEY_SAMPLES, "[]")) }.getOrElse { JSONArray() }
+
+    /** Adds or edits the ground-truth transcript for an already saved sample. */
+    @Synchronized
+    fun updateSampleTranscript(name: String, transcript: String) {
+        require(name.matches(Regex("[a-f0-9-]{36}\\.[a-z0-9]{1,8}"))) { "Invalid sample name." }
+        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        val old = readSamplesManifest()
+        val next = JSONArray()
+        var found = false
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("name") == name) {
+                item.put("transcript", cleanTranscript)
+                found = true
+            }
+            next.put(item)
+        }
+        require(found) { "Selected sample was not found in the local workspace." }
+        prefs.edit().putString(KEY_SAMPLES, next.toString()).apply()
+    }
 
     @Synchronized
     fun deleteSample(name: String) {

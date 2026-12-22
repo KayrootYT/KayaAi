@@ -46,6 +46,7 @@ object KayAiVoiceProfile {
             append(modeStyle)
             append(' ')
             append(languageStyle)
+            append(" Speak like a warm, real person in a phone call: short natural sentences, natural pauses, no robotic list-dumping or newsreader tone.")
             if (shouldAppendCustom) {
                 append(" Additional Voice Studio personality instructions: ")
                 append(custom)

@@ -111,26 +111,104 @@ internal class VoiceEngine(private val context: Context) {
 
     fun isReady(): Boolean = ttsReady
 
-    /** Cleans markdown, URLs, emojis, and internal directives so speech sounds human. */
+    /** Cleans markdown, URLs, emojis, symbols and internal directives so speech sounds human. */
     fun normalizeForSpeech(raw: String): String =
         KayAiEmotionEngine.interpret(raw).text
             .replace(Regex("""\[\[KAYA_[^\]]{0,200}\]\]""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("```[\\s\\S]*?```"), " code ")
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)")) { match -> match.groupValues.getOrElse(1) { "" } }
             .replace(Regex("https?://\\S+"), " ")
+            .replace(Regex("(?m)^\\s*[-*•]\\s+"), " ")
             .replace(Regex("[*_#`~>|]+"), " ")
             .replace("…", "...")
+            .replace("—", ", ")
+            .replace("–", ", ")
+            .replace("&", " aur ")
+            .replace("%", " percent ")
+            .replace("₹", " rupees ")
+            .replace("+", " plus ")
             .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ") // strip emojis
+            .replace(Regex("\\n+"), ". ")
             .replace(Regex("\\s+"), " ")
+            .replace(Regex("(?:\\s*\\.){2,}$"), "...")
             .trim()
 
     /** Splits at natural sentence and ellipsis boundaries for expressive pauses. */
     fun chunks(text: String): List<String> =
         normalizeForSpeech(text)
-            .split(Regex("(?<=[.!?।])\\s+|(?<=\\.\\.\\.)\\s+|\\n+"))
+            .split(Regex("(?<=[.!?।])\\s+|(?<=\\.\\.\\.)\\s+"))
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .flatMap { sentence -> if (sentence.length <= 360) listOf(sentence) else sentence.chunked(360) }
             .take(40)
+
+    private data class SpeechUnit(
+        val text: String,
+        val pauseAfterMs: Long,
+        val rateMultiplier: Float,
+        val pitchMultiplier: Float
+    )
+
+    /** Breaks long sentences at commas and shapes pitch/rate per phrase like natural spoken Hindi. */
+    private fun speechUnits(parts: List<String>): List<SpeechUnit> {
+        val units = mutableListOf<SpeechUnit>()
+        parts.forEachIndexed { index, part ->
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) return@forEachIndexed
+            val question = trimmed.endsWith("?") || trimmed.endsWith("؟")
+            val exclaim = trimmed.endsWith("!")
+            val trailingEllipsis = trimmed.endsWith("...")
+            val sentenceRate = when {
+                trailingEllipsis -> 0.91f
+                question -> 0.97f
+                exclaim -> 1.025f
+                else -> 1f
+            }
+            val sentencePitch = when {
+                trailingEllipsis -> 0.975f
+                question -> 1.035f
+                exclaim -> 1.02f
+                else -> 1f
+            }
+            // Tiny deterministic variation avoids the flat monotone TTS sound.
+            val wave = ((index % 4) - 1.5f)
+            val clausePitch = sentencePitch * (1f + wave * 0.006f)
+            val clauses = if (trimmed.length > 110) {
+                val split = trimmed.split(Regex("(?<=[,;:])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+                val grouped = mutableListOf<String>()
+                val current = StringBuilder()
+                split.forEach { clause ->
+                    if (current.isEmpty()) {
+                        current.append(clause)
+                    } else if (current.length + clause.length < 95) {
+                        current.append(' ').append(clause)
+                    } else {
+                        grouped.add(current.toString())
+                        current.setLength(0).append(clause)
+                    }
+                }
+                if (current.isNotEmpty()) grouped.add(current.toString())
+                grouped.ifEmpty { listOf(trimmed) }
+            } else listOf(trimmed)
+            clauses.forEachIndexed { clauseIndex, clause ->
+                val isLastClause = clauseIndex == clauses.lastIndex
+                val pause = when {
+                    !isLastClause -> 85L
+                    index == parts.lastIndex -> 0L
+                    trailingEllipsis -> 420L
+                    question || exclaim -> 270L
+                    else -> 190L
+                }
+                units += SpeechUnit(
+                    text = clause,
+                    pauseAfterMs = pause,
+                    rateMultiplier = sentenceRate * (1f + wave * 0.004f) * if (!isLastClause) 1.012f else 1f,
+                    pitchMultiplier = clausePitch * if (!isLastClause) 1.012f else 1f
+                )
+            }
+        }
+        return units.take(60)
+    }
 
     private fun detectPreferHindi(text: String): Boolean {
         val devanagari = text.count { it.code in 0x0900..0x097F }
@@ -225,21 +303,20 @@ internal class VoiceEngine(private val context: Context) {
                 override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
             })
             startMonitor()
-            // Apply base emotion rate & pitch once so every TTS engine honors them across all queued sentences.
-            engine.setSpeechRate(rate)
-            engine.setPitch(pitch)
-            parts.forEachIndexed { index, part ->
-                val isLast = index == parts.lastIndex
+            val units = speechUnits(parts)
+            if (units.isEmpty()) {
+                stopMonitor()
+                return false
+            }
+            units.forEachIndexed { index, unit ->
+                val isLast = index == units.lastIndex
                 val utteranceId = if (isLast) "kaya-$id-last" else "kaya-$id-$index"
                 val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                engine.speak(part, queueMode, Bundle(), utteranceId)
-                if (!isLast) {
-                    val pauseMs = when {
-                        part.endsWith("...") -> 340L
-                        part.endsWith("?") || part.endsWith("!") -> 230L
-                        else -> 170L
-                    }
-                    engine.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "kaya-$id-pause-$index")
+                engine.setSpeechRate((rate * unit.rateMultiplier).coerceIn(0.72f, 1.38f))
+                engine.setPitch((pitch * unit.pitchMultiplier).coerceIn(0.78f, 1.30f))
+                engine.speak(unit.text, queueMode, Bundle(), utteranceId)
+                if (!isLast && unit.pauseAfterMs > 0L) {
+                    engine.playSilentUtterance(unit.pauseAfterMs, TextToSpeech.QUEUE_ADD, "kaya-$id-pause-$index")
                 }
             }
             true
@@ -368,7 +445,7 @@ internal class VoiceEngine(private val context: Context) {
         const val KEY_ALLOW_NETWORK_VOICE = "tts_allow_network"
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
-        const val DEFAULT_BASE_RATE = 0.95f
-        const val DEFAULT_BASE_PITCH = 1.06f
+        const val DEFAULT_BASE_RATE = 0.94f
+        const val DEFAULT_BASE_PITCH = 1.03f
     }
 }
