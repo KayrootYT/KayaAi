@@ -40,6 +40,8 @@ class MayaOverlayService : Service() {
     private val turnController = KayAiConversationTurnController()
     private var listeningTurn = turnController.beginListening()
     private var responseJob: Job? = null
+    private var speechGeneration = 0L
+    private var activeUtteranceId: String? = null
     private val conversationHistory = mutableListOf<GeminiTurn>()
     private val relisten = Runnable { listen() }
     private val wake = Regex("^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kay|के|काय)(?:\\s*(?:ai|एआई))?|kay ?ai|के ?एआई)(?=[\\s,]|$)[\\s,]*", RegexOption.IGNORE_CASE)
@@ -80,9 +82,9 @@ class MayaOverlayService : Service() {
         }.apply {
             setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { main.post { done() } }
+                override fun onDone(id: String?) { main.post { if (id != null && id == activeUtteranceId) done() } }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { main.post { done() } }
+                override fun onError(id: String?) { main.post { if (id != null && id == activeUtteranceId) done() } }
             })
         }
         recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
@@ -145,6 +147,7 @@ class MayaOverlayService : Service() {
                         responseJob = null
                         turnController.interruptAndListen()
                         busy = false
+                        activeUtteranceId = null
                         runCatching { tts?.stop() }
                     }
                     armedUntil = tappedAt + 10_000
@@ -167,6 +170,7 @@ class MayaOverlayService : Service() {
     }
     private fun later(ms: Long) { main.removeCallbacks(relisten); main.postDelayed(relisten, ms) }
     private fun done() {
+        activeUtteranceId = null
         turnController.finishSpeaking()
         busy = false
         glow?.on(false)
@@ -174,7 +178,9 @@ class MayaOverlayService : Service() {
     }
     private fun say(text: String) {
         if (!turnController.beginSpeaking()) return
-        if (tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "m") != TextToSpeech.SUCCESS) done()
+        val utteranceId = "maya-${++speechGeneration}"
+        activeUtteranceId = utteranceId
+        if (tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS) done()
     }
 
     private fun heard(text: String) {
@@ -269,6 +275,8 @@ class MayaOverlayService : Service() {
         turnController.stop()
         responseJob?.cancel()
         responseJob = null
+        activeUtteranceId = null
+        runCatching { tts?.stop() }
         scope.cancel()
         recognizer?.destroy()
         tts?.shutdown()
