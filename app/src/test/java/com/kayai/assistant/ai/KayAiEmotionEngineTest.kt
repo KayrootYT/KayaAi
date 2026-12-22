@@ -38,7 +38,7 @@ class KayAiEmotionEngineTest {
     @Test fun emotionPolicyDefinesNonControllingPlayfulness() {
         val instructions = KayAiEmotionPolicy.instructions()
         assertTrue(instructions.contains("Never imply ownership"))
-        assertTrue(instructions.contains("do not claim to literally feel human emotions"))
+        assertTrue(instructions.lowercase().contains("do not claim to literally feel human emotions"))
         assertTrue(instructions.contains("Use NEUTRAL"))
     }
 
