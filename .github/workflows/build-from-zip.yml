@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - "KayAI.zip"
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - "README.md"
       - ".github/workflows/build-from-zip.yml"
   workflow_dispatch:
 
@@ -25,36 +30,25 @@ jobs:
         with:
           persist-credentials: true
 
-      - name: Verify and extract project ZIP
+      - name: Prepare Android project at repository root
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="KayAI.zip"
-          test -f "$ZIP_FILE" || { echo "::error::KayAI.zip was not found."; exit 1; }
-          unzip -t "$ZIP_FILE"
-          mkdir -p "$RUNNER_TEMP/kayai-extract"
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/kayai-extract"
-
-          mapfile -t PROJECT_FILES < <(find "$RUNNER_TEMP/kayai-extract" -type f -name settings.gradle.kts -not -path '*/.gradle/*')
-          if [[ "${#PROJECT_FILES[@]}" -ne 1 ]]; then
-            echo "::error::Expected exactly one settings.gradle.kts, found ${#PROJECT_FILES[@]}."
-            printf '%s\n' "${PROJECT_FILES[@]}"
-            exit 1
+          if [[ -f "$GITHUB_WORKSPACE/settings.gradle.kts" && -f "$GITHUB_WORKSPACE/app/build.gradle.kts" ]]; then
+            echo "Tracked Android source already exists at repository root; keeping it."
+          else
+            ZIP_FILE="KayAI.zip"
+            test -f "$ZIP_FILE" || { echo "::error::KayAI.zip was not found."; exit 1; }
+            unzip -t "$ZIP_FILE"
+            mkdir -p "$RUNNER_TEMP/kayai-extract"
+            unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/kayai-extract"
+            mapfile -t PROJECT_FILES < <(find "$RUNNER_TEMP/kayai-extract" -type f -name settings.gradle.kts -not -path '*/.gradle/*')
+            if [[ "${#PROJECT_FILES[@]}" -ne 1 ]]; then echo "::error::Expected exactly one settings.gradle.kts."; exit 1; fi
+            PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
+            test -f "$PROJECT_DIR/app/build.gradle.kts"
+            rsync -a --delete --exclude='/.git/' --exclude='/.github/' --exclude='/KayAI.zip' --exclude='/.gradle/' --exclude='**/build/' "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
           fi
-          PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
-          test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::Android app module build.gradle.kts is missing."; exit 1; }
-
-          # Extract the Android project directly into the repository root.
-          # Preserve Git metadata, this workflow, and the original ZIP.
-          rsync -a --delete \
-            --exclude='/.git/' \
-            --exclude='/.github/' \
-            --exclude='/KayAI.zip' \
-            --exclude='/.gradle/' \
-            --exclude='**/build/' \
-            "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
           echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "Project source synchronized to repository root."
 
       - name: Commit extracted source into repository
         shell: bash
@@ -64,12 +58,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
-            echo "Repository-root source is already up to date."
+            echo "Repository source is already up to date."
           else
-            git commit -m "Extract KayAI source into repository root"
+            git commit -m "Extract KayaAi source into repository root"
             git push origin "HEAD:main"
           fi
-
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
