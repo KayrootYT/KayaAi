@@ -177,7 +177,8 @@ class KayAiLiveAudioVad(
         worker = null
         audioRecord = null
         synchronized(this) {
-            utterance.clear()
+            // Preserve the user's final phrase if they press Stop before the silence timer fires.
+            if (inSpeech) finishUtterance()
             preRoll.clear()
             resetDetector()
         }
