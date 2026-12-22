@@ -89,16 +89,22 @@ class KayAiLiveAudioVad(
 
     private fun captureLoop(audio: AudioRecord) {
         val frame = ShortArray(FRAME_SAMPLES)
+        var frameFill = 0
         try {
             while (running.get()) {
-                val count = audio.read(frame, 0, frame.size, AudioRecord.READ_BLOCKING)
+                // AudioRecord may return fewer samples than requested. Accumulate them
+                // so VAD timing and RMS thresholds always operate on true 20 ms frames.
+                val count = audio.read(frame, frameFill, frame.size - frameFill, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
                     if (running.get()) throw IllegalStateException("Microphone read failed: $count")
                     break
                 }
                 if (count == 0) continue
-                val complete = if (count == FRAME_SAMPLES) frame.copyOf() else frame.copyOf(count)
-                processFrame(complete)
+                frameFill += count
+                if (frameFill == FRAME_SAMPLES) {
+                    processFrame(frame.copyOf())
+                    frameFill = 0
+                }
             }
         } catch (t: Throwable) {
             if (running.get()) onError(t.message ?: "Live microphone capture failed.")
