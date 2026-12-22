@@ -44,7 +44,7 @@ class SttSampleRecorder(private val context: Context) {
         check(minBuffer > 0) { "This device cannot initialize 16 kHz audio capture." }
         // VOICE_COMMUNICATION exposes the session to Android's communication audio effects.
         val audio = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
@@ -59,9 +59,8 @@ class SttSampleRecorder(private val context: Context) {
         failure = null
         captureFile = file
         recorder = audio
-        echoCanceler = KayAiAcousticEchoCanceler.attach(audio.audioSessionId).also {
-            echoCancellationStatus = it.status
-        }
+        echoCanceler = null
+        echoCancellationStatus = "Android speech-recognition audio profile active"
         running.set(true)
         try {
             audio.startRecording()
