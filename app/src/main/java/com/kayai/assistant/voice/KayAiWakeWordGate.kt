@@ -16,7 +16,7 @@ internal class KayAiWakeWordGate(
     fun shouldActivate(transcript: String, nowMs: Long): Boolean {
         val tokens = transcript
             .lowercase()
-            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
             .filter(String::isNotBlank)
         if (!containsWakePhrase(tokens)) return false
         if (lastActivationMs != Long.MIN_VALUE &&
