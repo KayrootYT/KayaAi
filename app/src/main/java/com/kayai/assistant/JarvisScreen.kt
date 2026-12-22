@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
+import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -78,11 +79,13 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         state = message
     }
     fun speak(text: String) {
-        reply = text
+        val emotion = KayAiEmotionEngine.interpret(text)
+        val cleanText = emotion.text
+        reply = cleanText
         if (!active) return
         turnController.beginSpeaking()
         state = "SPEAKING"
-        if (!engine.speak(text.take(3900)) { scope.launch { listen() } }) listen()
+        if (!engine.speak(cleanText.take(3900), emotion.style) { scope.launch { listen() } }) listen()
     }
     fun handle(text: String, label: String? = null) {
         if (busy) return
@@ -102,7 +105,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         scope.launch {
             try {
                 val answer = FeatureAiService.generateConversationResponse(context, history.takeLast(11))
-                history.add(GeminiTurn("model", answer))
+                history.add(GeminiTurn("model", KayAiEmotionEngine.interpret(answer).text))
                 val seconds = (System.currentTimeMillis() - started) / 1000.0
                 trace = "${plan.intent.replace('_', ' ')}, ${plan.complexity} effort, ${"%.1f".format(seconds)}s"
                 speak(answer)
