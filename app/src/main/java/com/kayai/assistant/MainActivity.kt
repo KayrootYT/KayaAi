@@ -603,7 +603,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                     Icon(Icons.Outlined.Mic, contentDescription = null, tint = Accent)
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                         Text("Hey Kay wake word", fontWeight = FontWeight.SemiBold)
-                        Text("Bolo "Hey Kaya" ya "Wake up" — screen band hone par bhi", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        Text("Bolo \"Hey Kaya\" ya \"Wake up\" — screen band hone par bhi", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                     Text(if (wakeEnabled) "ON" else "OFF", color = if (wakeEnabled) Color(0xFF8DD9D0) else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
