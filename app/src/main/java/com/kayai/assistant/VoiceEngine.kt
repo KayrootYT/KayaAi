@@ -13,6 +13,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
+import com.kayai.assistant.ai.KayAiSpeechStyle
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -28,7 +29,7 @@ internal class VoiceEngine(private val context: Context) {
     private var monitor: Thread? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var pending: Pair<Int, String>? = null
+    private var pending: Triple<Int, String, KayAiSpeechStyle>? = null
     var onBargeIn: () -> Unit = {}
     private var onFinished: () -> Unit = {}
 
@@ -75,9 +76,9 @@ internal class VoiceEngine(private val context: Context) {
                     override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
                 })
                 ttsReady = true
-                pending?.let { (id, text) ->
+                pending?.let { (id, text, style) ->
                     pending = null
-                    if (id == generation) speakNow(id, text)
+                    if (id == generation) speakNow(id, text, style)
                 }
             }
         }
@@ -89,19 +90,21 @@ internal class VoiceEngine(private val context: Context) {
             .filter { it.isNotBlank() }.flatMap { it.chunked(350) }.take(12)
 
     /** Returns false only when there is no speech text to play. */
-    fun speak(text: String, finished: () -> Unit): Boolean {
+    fun speak(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL, finished: () -> Unit): Boolean {
         val clean = text.replace(Regex("[*_#`]+"), "").trim().take(3900)
         if (clean.isBlank()) return false
         stop()
         val id = generation
         onFinished = finished
         startMonitor()
-        if (ttsReady) speakNow(id, clean) else pending = id to clean
+        if (ttsReady) speakNow(id, clean, style) else pending = Triple(id, clean, style)
         return true
     }
 
-    private fun speakNow(id: Int, text: String) {
+    private fun speakNow(id: Int, text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
         if (id != generation) return
+        tts?.setSpeechRate(style.rate)
+        tts?.setPitch(style.pitch)
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id.toString())
             ?: TextToSpeech.ERROR
         if (result != TextToSpeech.SUCCESS) finish(id)
