@@ -225,10 +225,14 @@ class WakeWordService : Service() {
     }
 
     private fun stopKeywordSpotterResources() {
+        // The capture worker owns AudioRecord and the KWS engine. Stop the blocking
+        // read here, but let that worker release both resources in its finally block.
         kwsRunning = false
-        runCatching { kwsRecorder?.stop() }
-        runCatching { kwsRecorder?.release() }
-        kwsRecorder = null
+        runCatching {
+            val recorder = kwsRecorder
+            if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+        }
+        kwsThread?.interrupt()
     }
 
     private fun shutDown() {
