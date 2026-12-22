@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
+import com.kayai.assistant.ai.KayAiEmotionEngine
 import kotlinx.coroutines.*
 import java.util.Locale
 
@@ -169,7 +170,11 @@ class MayaOverlayService : Service() {
         if (action.handled) { say(action.message); return }
         scope.launch {
             try {
-                say(FeatureAiService.generateConversationResponse(this@MayaOverlayService, listOf(GeminiTurn("user", command))))
+                val raw = FeatureAiService.generateConversationResponse(this@MayaOverlayService, listOf(GeminiTurn("user", command)))
+                val emotion = KayAiEmotionEngine.interpret(raw)
+                tts?.setSpeechRate(emotion.style.rate)
+                tts?.setPitch(emotion.style.pitch)
+                say(emotion.text)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
