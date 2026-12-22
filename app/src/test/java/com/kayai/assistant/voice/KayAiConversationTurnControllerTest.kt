@@ -73,4 +73,24 @@ class KayAiConversationTurnControllerTest {
         assertFalse(controller.beginSpeaking())
         assertEquals(KayAiConversationTurnController.State.IDLE, controller.currentState())
     }
+    @Test
+    fun currentTurnCheckRejectsInterruptedAndFinishedTurns() {
+        val controller = KayAiConversationTurnController()
+        val turn = controller.beginListening()
+        assertTrue(controller.isCurrent(turn))
+        assertTrue(controller.acceptFinalResult(turn, "hello"))
+        assertTrue(controller.isCurrent(turn))
+        assertTrue(controller.beginSpeaking())
+        assertTrue(controller.finishSpeaking())
+        assertFalse(controller.isCurrent(turn))
+    }
+
+    @Test
+    fun interruptionMakesPreviousTurnStale() {
+        val controller = KayAiConversationTurnController()
+        val turn = controller.beginListening()
+        controller.interruptAndListen()
+        assertFalse(controller.isCurrent(turn))
+    }
+
 }
