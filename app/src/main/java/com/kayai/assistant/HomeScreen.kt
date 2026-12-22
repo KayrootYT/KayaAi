@@ -143,7 +143,9 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
                         // Cached static glass sphere
                         Box(
                             Modifier.fillMaxSize().drawWithCache {
-                                val r = size.minDimension / 2
+                                val cx = size.width / 2f
+                                val cy = size.height / 2f
+                                val r = size.minDimension / 2f
                                 val core = r * 0.58f
                                 val halo = Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.28f), Color.Transparent), radius = r)
                                 val sphere = Brush.radialGradient(
@@ -152,7 +154,7 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
                                         colors.primary.copy(alpha = 0.82f),
                                         colors.secondary.copy(alpha = 0.36f)
                                     ),
-                                    center = Offset(center.x - core * 0.26f, center.y - core * 0.28f),
+                                    center = Offset(cx - core * 0.26f, cy - core * 0.28f),
                                     radius = core * 1.45f
                                 )
                                 onDrawBehind {
@@ -162,7 +164,7 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
                                     drawCircle(
                                         Color.White.copy(alpha = 0.58f),
                                         radius = core * 0.20f,
-                                        center = Offset(center.x - core * 0.32f, center.y - core * 0.34f)
+                                        center = Offset(cx - core * 0.32f, cy - core * 0.34f)
                                     )
                                 }
                             }
