@@ -55,16 +55,22 @@ internal object KayAiTtsVoiceSelector {
         ).firstOrNull()
     }
 
-    /** Heuristic boost for modern Android/Google neural & high-quality Hindi/Indian voice IDs. */
+    /** Heuristic boost for natural female Indian neural/HD TTS voice IDs on Android. */
     private fun voiceNaturalnessScore(id: String): Int {
         val lower = id.lowercase()
         var score = 0
-        if ("neural" in lower || "wavenet" in lower || "natural" in lower) score += 40
-        if ("hi-in-x-hia" in lower || "hi-in-x-hid" in lower || "hi-in-x-hie" in lower) score += 25
-        if ("hi-in-x-cfn" in lower || "hi-in-x-hif" in lower) score += 18
-        if ("en-in-x-ena" in lower || "en-in-x-end" in lower || "en-in-x-ene" in lower) score += 20
-        if ("network" in lower) score += 10
-        if ("compact" in lower || "low" in lower) score -= 20
+        if ("neural" in lower || "wavenet" in lower || "natural" in lower) score += 45
+        // Google TTS female Indian Hindi voices typically use hia/hie/hid; male often hic/hif.
+        if ("hi-in-x-hia" in lower || "hi-in-x-hie" in lower) score += 35
+        if ("hi-in-x-hid" in lower) score += 28
+        if ("hi-in-x-cfn" in lower) score += 16
+        if ("hi-in-x-hic" in lower) score -= 8
+        // Google TTS female Indian English voices.
+        if ("en-in-x-ena" in lower || "en-in-x-ene" in lower || "en-in-x-enc" in lower) score += 30
+        if ("female" in lower || "woman" in lower || "girl" in lower) score += 20
+        if ("male" in lower && "female" !in lower) score -= 25
+        if ("network" in lower) score += 15
+        if ("compact" in lower || "low" in lower || "espeak" in lower || "pico" in lower) score -= 40
         return score
     }
 }

@@ -5,7 +5,8 @@ package com.kayai.assistant.ai
  * The directive is metadata only; it is always removed before UI/TTS output.
  */
 enum class KayAiEmotion {
-    NEUTRAL, JOY, SADNESS, ANGER, FRUSTRATION, EXCITEMENT, AFFECTION, PLAYFUL, JEALOUS
+    NEUTRAL, JOY, SADNESS, ANGER, FRUSTRATION, EXCITEMENT, AFFECTION, PLAYFUL, JEALOUS,
+    NARAZ, SHY, CARING, TEASING
 }
 
 data class KayAiSpeechStyle(
@@ -48,14 +49,18 @@ object KayAiEmotionEngine {
     fun styleFor(emotion: KayAiEmotion, intensity: Float): KayAiSpeechStyle {
         val amount = intensity.coerceIn(0f, 1f)
         val (rateDelta, pitchDelta) = when (emotion) {
-            KayAiEmotion.JOY -> 0.08f to 0.08f
-            KayAiEmotion.SADNESS -> -0.16f to -0.12f
-            KayAiEmotion.ANGER -> 0.10f to 0.12f
-            KayAiEmotion.FRUSTRATION -> -0.04f to 0.04f
-            KayAiEmotion.EXCITEMENT -> 0.16f to 0.16f
-            KayAiEmotion.AFFECTION -> -0.04f to 0.06f
-            KayAiEmotion.PLAYFUL -> 0.10f to 0.10f
-            KayAiEmotion.JEALOUS -> -0.02f to 0.08f
+            KayAiEmotion.JOY -> 0.10f to 0.11f
+            KayAiEmotion.SADNESS -> -0.20f to -0.13f
+            KayAiEmotion.ANGER -> 0.14f to 0.13f
+            KayAiEmotion.FRUSTRATION -> -0.07f to 0.05f
+            KayAiEmotion.EXCITEMENT -> 0.18f to 0.17f
+            KayAiEmotion.AFFECTION -> -0.08f to 0.07f
+            KayAiEmotion.PLAYFUL -> 0.11f to 0.12f
+            KayAiEmotion.JEALOUS -> -0.04f to 0.11f
+            KayAiEmotion.NARAZ -> -0.14f to -0.04f
+            KayAiEmotion.SHY -> -0.11f to 0.09f
+            KayAiEmotion.CARING -> -0.10f to 0.04f
+            KayAiEmotion.TEASING -> 0.08f to 0.13f
             KayAiEmotion.NEUTRAL -> 0f to 0f
         }
         return KayAiSpeechStyle(
@@ -64,5 +69,22 @@ object KayAiEmotionEngine {
             rate = (1.12f + rateDelta * amount).coerceIn(0.82f, 1.35f),
             pitch = (1.02f + pitchDelta * amount).coerceIn(0.82f, 1.30f)
         )
+    }
+
+    /** Human-readable Hindi/English mood badge for UI & overlay glow. */
+    fun displayLabel(emotion: KayAiEmotion): String = when (emotion) {
+        KayAiEmotion.JOY -> "Happy"
+        KayAiEmotion.SADNESS -> "Sad"
+        KayAiEmotion.ANGER -> "Gussa"
+        KayAiEmotion.FRUSTRATION -> "Irritated"
+        KayAiEmotion.EXCITEMENT -> "Excited"
+        KayAiEmotion.AFFECTION -> "Sweet"
+        KayAiEmotion.PLAYFUL -> "Chulbuli"
+        KayAiEmotion.JEALOUS -> "Jealous"
+        KayAiEmotion.NARAZ -> "Naraz"
+        KayAiEmotion.SHY -> "Shy"
+        KayAiEmotion.CARING -> "Caring"
+        KayAiEmotion.TEASING -> "Teasing"
+        KayAiEmotion.NEUTRAL -> "Normal"
     }
 }

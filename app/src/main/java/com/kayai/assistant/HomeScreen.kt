@@ -52,9 +52,34 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
             .background(Brush.verticalGradient(listOf(colors.surfaceVariant, colors.background)))
             .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(20.dp))
-        Text(greeting, color = colors.onSurfaceVariant, fontSize = 15.sp)
-        Text("Kya karna hai aaj?", color = colors.onBackground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(greeting, color = colors.onSurfaceVariant, fontSize = 14.sp)
+                Text("Kya karna hai aaj?", color = colors.onBackground, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+            val autoOverlayOn = remember {
+                context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE)
+                    .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (autoOverlayOn) colors.primary.copy(alpha = 0.16f) else colors.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    if (autoOverlayOn) "BG Voice ON" else "BG Voice OFF",
+                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    color = colors.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
 
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (brief.isBlank()) {

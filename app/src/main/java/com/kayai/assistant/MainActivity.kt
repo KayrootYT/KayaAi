@@ -78,6 +78,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -190,6 +191,27 @@ private fun KayAiApp() {
     var pendingPrompt by remember { mutableStateOf<String?>(null) }
     var destination by remember { mutableStateOf(Destination.HOME) }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) destination = Destination.VOICE }
+
+    // Automatically activate floating Kaya overlay when leaving the app (if enabled & permitted),
+    // and cleanly stop it when returning so the in-app mic never clashes with the overlay mic.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        val activity = context as? android.app.Activity
+        if (activity?.isChangingConfigurations == true) return@LifecycleEventEffect
+        val autoOverlay = context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE)
+            .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
+        val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasOverlay = android.provider.Settings.canDrawOverlays(context)
+        if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !MayaOverlayService.isRunning) {
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, MayaOverlayService::class.java))
+            }
+        }
+    }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
+        if (MayaOverlayService.isRunning) {
+            runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }
+        }
+    }
     KayAiTheme(themeMode) {
         if (!onboardingCompleted) {
             KayAiFirstRunTutorial { onboardingCompleted = true }
@@ -522,6 +544,10 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
     val scope = rememberCoroutineScope()
     var wakeEnabled by remember { mutableStateOf(context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE).getBoolean("enabled", false)) }
     var wakeStatus by remember { mutableStateOf<String?>(null) }
+    val overlayPrefs = remember { context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE) }
+    var autoOverlay by remember { mutableStateOf(overlayPrefs.getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)) }
+    val hasOverlayPermission = android.provider.Settings.canDrawOverlays(context)
+    val hasMicPermission = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val wakePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val audioGranted = grants[android.Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -673,6 +699,49 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
         VoiceStudioSettings()
         HorizontalDivider(color = Color(0xFF292C39))
         Text("Voice assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Auto overlay in background", fontWeight = FontWeight.SemiBold)
+                        Text("App minimize karte hi floating Kaya orb ON ho jayega aur background mein sunega", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = autoOverlay,
+                        onCheckedChange = { enabled ->
+                            autoOverlay = enabled
+                            overlayPrefs.edit().putBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, enabled).apply()
+                        }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (hasOverlayPermission) "Overlay: Allowed" else "Overlay: Needed",
+                        color = if (hasOverlayPermission) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (hasMicPermission) "Mic: Allowed" else "Mic: Needed",
+                        color = if (hasMicPermission) Color(0xFF4ADE80) else Color(0xFFFF9B9B),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                if (!hasOverlayPermission) {
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    android.net.Uri.parse("package:" + context.packageName)
+                                )
+                            )
+                        }
+                    }) { Text("Allow overlay permission") }
+                }
+            }
+        }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -42,4 +42,14 @@ class KayAiEmotionEngineTest {
         assertTrue(instructions.contains("Use NEUTRAL"))
     }
 
+    @Test fun parsesNewIndianGirlEmotions() {
+        val naraz = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:NARAZ:0.7]]Hmm, ab baat nahi kar rahi.")
+        assertEquals(KayAiEmotion.NARAZ, naraz.style.emotion)
+        assertEquals("Naraz", KayAiEmotionEngine.displayLabel(naraz.style.emotion))
+
+        val shy = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:SHY:0.5]]Arre itna bhi mat bolo na.")
+        assertEquals(KayAiEmotion.SHY, shy.style.emotion)
+        assertEquals("Shy", KayAiEmotionEngine.displayLabel(shy.style.emotion))
+    }
+
 }

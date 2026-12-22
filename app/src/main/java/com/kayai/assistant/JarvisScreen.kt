@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
+import com.kayai.assistant.ai.KayAiEmotion
+import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.StoredMessage
@@ -47,6 +49,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     var state by remember { mutableStateOf("TAP TO START") }
     var heard by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
+    var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var active by remember { mutableStateOf(false) }
     var level by remember { mutableStateOf(0f) }
     var misses by remember { mutableStateOf(0) }
@@ -83,6 +86,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     }
     fun speak(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
         reply = text
+        activeEmotion = style.emotion
         if (!active) return
         turnController.beginSpeaking()
         state = "SPEAKING"
@@ -224,8 +228,18 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     )
     val accent = when (state) {
         "THINKING" -> Color(0xFFFFC46B)
-        "SPEAKING" -> Color(0xFFC59BFF)
         "ERROR" -> Color(0xFFFF7A85)
+        "SPEAKING" -> when (activeEmotion) {
+            KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT -> Color(0xFFFFD166)
+            KayAiEmotion.ANGER -> Color(0xFFFF5C6C)
+            KayAiEmotion.FRUSTRATION -> Color(0xFFFF8C5A)
+            KayAiEmotion.JEALOUS -> Color(0xFFFF4FA3)
+            KayAiEmotion.NARAZ -> Color(0xFFB07CFF)
+            KayAiEmotion.SADNESS -> Color(0xFF5DA9FF)
+            KayAiEmotion.AFFECTION, KayAiEmotion.CARING, KayAiEmotion.SHY -> Color(0xFFFF8FB1)
+            KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING -> Color(0xFFC59BFF)
+            KayAiEmotion.NEUTRAL -> Color(0xFFC59BFF)
+        }
         else -> Color(0xFF6FE7FF)
     }
     val muted = Color(0xFF93A0BD)
@@ -237,7 +251,20 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("KayAI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("Kaya", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = accent.copy(alpha = 0.16f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    "Mood: ${KayAiEmotionEngine.displayLabel(activeEmotion)}",
+                    Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
         Canvas(Modifier.padding(vertical = 12.dp).size(220.dp).clickable(onClickLabel = "Start or stop listening") { toggleMic() }) {
             val spin = spinState.value

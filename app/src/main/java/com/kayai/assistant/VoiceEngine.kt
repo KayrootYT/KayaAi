@@ -118,14 +118,15 @@ internal class VoiceEngine(private val context: Context) {
             .replace(Regex("```[\\s\\S]*?```"), " code ")
             .replace(Regex("https?://\\S+"), " ")
             .replace(Regex("[*_#`~>|]+"), " ")
+            .replace("…", "...")
             .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ") // strip emojis
             .replace(Regex("\\s+"), " ")
             .trim()
 
-    /** Splits at natural sentence boundaries rather than interrupting on every comma. */
+    /** Splits at natural sentence and ellipsis boundaries for expressive pauses. */
     fun chunks(text: String): List<String> =
         normalizeForSpeech(text)
-            .split(Regex("(?<=[.!?।])\\s+|\\n+"))
+            .split(Regex("(?<=[.!?।])\\s+|(?<=\\.\\.\\.)\\s+|\\n+"))
             .map { it.trim() }
             .filter { it.isNotBlank() }
             .flatMap { sentence -> if (sentence.length <= 360) listOf(sentence) else sentence.chunked(360) }
@@ -224,13 +225,21 @@ internal class VoiceEngine(private val context: Context) {
                 override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
             })
             startMonitor()
+            // Apply base emotion rate & pitch once so every TTS engine honors them across all queued sentences.
+            engine.setSpeechRate(rate)
+            engine.setPitch(pitch)
             parts.forEachIndexed { index, part ->
                 val isLast = index == parts.lastIndex
                 val utteranceId = if (isLast) "kaya-$id-last" else "kaya-$id-$index"
                 val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                 engine.speak(part, queueMode, Bundle(), utteranceId)
                 if (!isLast) {
-                    engine.playSilentUtterance(140L, TextToSpeech.QUEUE_ADD, "kaya-$id-pause-$index")
+                    val pauseMs = when {
+                        part.endsWith("...") -> 340L
+                        part.endsWith("?") || part.endsWith("!") -> 230L
+                        else -> 170L
+                    }
+                    engine.playSilentUtterance(pauseMs, TextToSpeech.QUEUE_ADD, "kaya-$id-pause-$index")
                 }
             }
             true
@@ -359,7 +368,7 @@ internal class VoiceEngine(private val context: Context) {
         const val KEY_ALLOW_NETWORK_VOICE = "tts_allow_network"
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
-        const val DEFAULT_BASE_RATE = 0.96f
-        const val DEFAULT_BASE_PITCH = 1.00f
+        const val DEFAULT_BASE_RATE = 0.95f
+        const val DEFAULT_BASE_PITCH = 1.06f
     }
 }
