@@ -116,6 +116,9 @@ class KayAiSttModelManager(context: Context) {
                     "Model download failed (HTTP ${connection.responseCode})."
                 }
                 val contentLength = connection.contentLengthLong
+                check(contentLength <= MAX_FILE_BYTES) {
+                    "Model file exceeds the 512 MB safety limit."
+                }
                 if (contentLength > 0) expected[file.localName] = contentLength
                 val totalBytes = maxOf(model.estimatedTotalBytes, expected.values.filter { it > 0 }.sum())
                 var lastReportedBytes = 0L
@@ -140,6 +143,11 @@ class KayAiSttModelManager(context: Context) {
                 }
                 check(temporary.length() >= file.minimumBytes) {
                     "Downloaded model file is incomplete: ${file.localName}."
+                }
+                if (contentLength > 0) {
+                    check(temporary.length() == contentLength) {
+                        "Downloaded model file size does not match the server response: ${file.localName}."
+                    }
                 }
                 check(temporary.renameTo(target)) { "Could not finalize model file: ${file.localName}." }
                 completedBefore += target.length()
