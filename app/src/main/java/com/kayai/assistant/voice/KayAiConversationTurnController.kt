@@ -43,6 +43,22 @@ internal class KayAiConversationTurnController {
         return true
     }
 
+    /** Completes the active speech output without invalidating the completed turn. */
+    @Synchronized
+    fun finishSpeaking(): Boolean {
+        if (state != State.SPEAKING) return false
+        state = State.IDLE
+        return true
+    }
+
+    /** Interrupts any in-flight work and starts a fresh listening generation. */
+    @Synchronized
+    fun interruptAndListen(): ListeningTurn {
+        generation += 1
+        state = State.LISTENING
+        return ListeningTurn(generation)
+    }
+
     @Synchronized
     fun stop() {
         generation += 1
