@@ -35,6 +35,7 @@ class MayaOverlayService : Service() {
     private var voiceEngine: VoiceEngine? = null
     private val sttModelManager by lazy { KayAiSttModelManager(this) }
     private var offlineVad: KayAiLiveAudioVad? = null
+    private var offlineCaptureActive = false
     private var offlineModel: KayAiSttModel? = null
     private var offlineModelChecked = false
     private var offlineModelCheckInFlight = false
@@ -150,7 +151,7 @@ class MayaOverlayService : Service() {
                     glow?.on(true)
                     // When local VAD is already listening, keep that capture session;
                     // restarting it would race its AudioRecord worker.
-                    if (offlineModel == null || interruptedSpeech) {
+                    if (!offlineCaptureActive || interruptedSpeech) {
                         recognizer?.cancel()
                         later(400)
                     }
@@ -198,6 +199,7 @@ class MayaOverlayService : Service() {
                                     wav.delete()
                                     return@post
                                 }
+                                offlineCaptureActive = false
                                 runCatching { offlineVad?.stop() }
                                 offlineSttJob?.cancel()
                                 offlineSttJob = scope.launch {
@@ -219,6 +221,7 @@ class MayaOverlayService : Service() {
                         },
                         onError = {
                             main.post {
+                                offlineCaptureActive = false
                                 offlineModel = null
                                 runCatching { offlineVad?.stop() }
                                 offlineVad = null
@@ -228,8 +231,10 @@ class MayaOverlayService : Service() {
                     )
                 }
                 offlineVad?.start()
+                offlineCaptureActive = true
                 return
             } catch (_: Exception) {
+                offlineCaptureActive = false
                 offlineModel = null
                 runCatching { offlineVad?.close() }
                 offlineVad = null
@@ -350,6 +355,7 @@ class MayaOverlayService : Service() {
         responseJob = null
         offlineSttJob?.cancel()
         offlineSttJob = null
+        offlineCaptureActive = false
         runCatching { offlineVad?.close() }
         offlineVad = null
         voiceEngine?.release()
