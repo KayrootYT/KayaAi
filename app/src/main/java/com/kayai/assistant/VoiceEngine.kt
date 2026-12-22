@@ -16,11 +16,13 @@ import android.os.Looper
 import android.widget.Toast
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
-import com.kayai.assistant.voice.KayAiNeuralVoice
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Speaks with KayAI's own on-device neural voice, sentence by sentence, with barge-in. */
+/** Uses the Android-installed system TTS voice; KayaAI does not download a third-party voice model. */
 internal class VoiceEngine(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var generation = 0
@@ -30,38 +32,58 @@ internal class VoiceEngine(private val context: Context) {
     @Volatile private var track: AudioTrack? = null
     var onBargeIn: () -> Unit = {}
     private var onFinished: () -> Unit = {}
+    @Volatile private var ttsReady = false
+    private val systemTts = TextToSpeech(context.applicationContext) { result ->
+        ttsReady = result == TextToSpeech.SUCCESS
+        if (ttsReady) {
+            runCatching { systemTtsRef?.language = Locale("hi", "IN") }
+        }
+    }
+    @Volatile private var systemTtsRef: TextToSpeech? = null
+    init { systemTtsRef = systemTts }
 
     fun chunks(text: String): List<String> =
         text.replace(Regex("[*_#`]+"), "").trim()
             .split(Regex("(?<=[.!?।,])\\s+|\\n+"))
             .filter { it.isNotBlank() }.flatMap { it.chunked(350) }.take(40)
 
-    /** Returns false when nothing can be spoken. */
+    /** Returns false when the Android system voice is unavailable or still initializing. */
     fun speak(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL, finished: () -> Unit): Boolean {
         val parts = chunks(text)
-        if (parts.isEmpty()) return false
-        stop()
-        if (!KayAiNeuralVoice.isInstalled(context)) {
-            Toast.makeText(context, "Voice Studio me KayAI voice download karein", Toast.LENGTH_LONG).show()
+        val engine = systemTtsRef
+        if (parts.isEmpty() || engine == null || !ttsReady) {
+            Toast.makeText(context, "Android system voice is still starting. Try again shortly.", Toast.LENGTH_SHORT).show()
             return false
         }
+        stop()
         val id = generation
         onFinished = finished
         val speed = KayAiVoiceProfile.speechStyle(context, style).rate
-        startMonitor()
-        Thread {
-            runCatching {
-                val tts = KayAiNeuralVoice.engine(context)
-                for (part in parts) {
-                    if (id != generation) break
-                    val audio = tts.generate(text = part, sid = 0, speed = speed)
-                    if (id != generation) break
-                    play(id, audio.samples, audio.sampleRate)
+        runCatching {
+            engine.language = Locale("hi", "IN")
+            engine.setSpeechRate(speed.coerceIn(0.75f, 1.35f))
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == "kaya-$id-last") main.post { finish(id) }
                 }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    if (utteranceId == "kaya-$id-last") main.post { finish(id) }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
+            })
+            startMonitor()
+            parts.forEachIndexed { index, part ->
+                val utteranceId = if (index == parts.lastIndex) "kaya-$id-last" else "kaya-$id-$index"
+                engine.speak(part, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                    android.os.Bundle(), utteranceId)
             }
-            main.post { finish(id) }
-        }.start()
-        return true
+            true
+        }.getOrElse {
+            stopMonitor()
+            false
+        }
     }
 
     private fun play(id: Int, samples: FloatArray, rate: Int) {
@@ -98,10 +120,16 @@ internal class VoiceEngine(private val context: Context) {
     fun stop() {
         generation++
         runCatching { track?.pause(); track?.flush() }
+        runCatching { systemTtsRef?.stop() }
         stopMonitor()
     }
 
-    fun release() = stop()
+    fun release() {
+        stop()
+        runCatching { systemTtsRef?.shutdown() }
+        systemTtsRef = null
+        ttsReady = false
+    }
 
     @SuppressLint("MissingPermission")
     private fun startMonitor() {
