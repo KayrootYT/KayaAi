@@ -44,10 +44,17 @@ jobs:
           PROJECT_DIR="$(dirname "${PROJECT_FILES[0]}")"
           test -f "$PROJECT_DIR/app/build.gradle.kts" || { echo "::error::Android app module build.gradle.kts is missing."; exit 1; }
 
-          mkdir -p KayAI-source
-          rsync -a --delete --exclude='.git/' --exclude='.gradle/' --exclude='**/build/' "$PROJECT_DIR/" KayAI-source/
-          echo "PROJECT_DIR=$GITHUB_WORKSPACE/KayAI-source" >> "$GITHUB_ENV"
-          echo "Project source synchronized to KayAI-source/"
+          # Extract the Android project directly into the repository root.
+          # Preserve Git metadata, this workflow, and the original ZIP.
+          rsync -a --delete \
+            --exclude='/.git/' \
+            --exclude='/.github/' \
+            --exclude='/KayAI.zip' \
+            --exclude='/.gradle/' \
+            --exclude='**/build/' \
+            "$PROJECT_DIR/" "$GITHUB_WORKSPACE/"
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "Project source synchronized to repository root."
 
       - name: Commit extracted source into repository
         shell: bash
@@ -55,11 +62,11 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A KayAI-source
+          git add -A
           if git diff --cached --quiet; then
-            echo "KayAI-source is already up to date."
+            echo "Repository-root source is already up to date."
           else
-            git commit -m "Extract KayAI source from KayAI.zip"
+            git commit -m "Extract KayAI source into repository root"
             git push origin "HEAD:main"
           fi
 
