@@ -183,7 +183,7 @@ class LocalVoiceLearningStore(context: Context) {
                 if (transcript.isBlank()) continue
                 entries.put(
                     JSONObject()
-                        .put("file", "audio/" + file.name)
+                        .put("file", "media/" + file.name)
                         .put("transcript", transcript)
                         .put("speakerId", item.optString("speakerId", ""))
                         .put("language", item.optString("language", "other"))
@@ -197,7 +197,7 @@ class LocalVoiceLearningStore(context: Context) {
             require(entries.length() > 0) { "Add at least one labeled audio sample before exporting." }
             val metadata = JSONObject()
                 .put("schemaVersion", 1)
-                .put("dataset", "KayAI Hindi-English STT")
+                .put("dataset", "KayaAI Hindi-Hinglish speech corpus")
                 .put("languages", JSONArray().put("Hindi").put("Hinglish").put("English"))
                 .put("recordedAudioProfile", "16000 Hz mono PCM16 little-endian")
                 .put("importedAudioNote", "Imported source files retain their original encoding and may require preprocessing.")
@@ -218,6 +218,48 @@ class LocalVoiceLearningStore(context: Context) {
             }
             archive.finish()
         }
+    }
+
+
+    /**
+     * Writes a transparent, human-readable language adaptation artifact.
+     * This is a phrase/word lexicon derived from approved labels, not acoustic
+     * model weights and not a trained speech recognizer.
+     */
+    @Synchronized
+    fun exportLexicon(output: OutputStream) {
+        val manifest = readSamplesManifest()
+        val examples = JSONArray()
+        val wordCounts = linkedMapOf<String, Int>()
+        for (i in 0 until manifest.length()) {
+            val item = manifest.optJSONObject(i) ?: continue
+            val text = item.optString("transcript").trim()
+            if (text.isBlank()) continue
+            examples.put(
+                JSONObject()
+                    .put("text", text)
+                    .put("speakerId", item.optString("speakerId", ""))
+                    .put("language", item.optString("language", "other"))
+            )
+            Regex("[\\p{L}\\p{M}']+").findAll(text.lowercase())
+                .forEach { match -> wordCounts[match.value] = (wordCounts[match.value] ?: 0) + 1 }
+        }
+        require(examples.length() > 0) { "Add at least one labeled sample before exporting the Kaya voice lexicon." }
+        val words = JSONArray()
+        wordCounts.entries.sortedByDescending { it.value }.forEach { (word, count) ->
+            words.put(JSONObject().put("word", word).put("count", count))
+        }
+        val artifact = JSONObject()
+            .put("format", "kaya-voice-lexicon")
+            .put("schemaVersion", 1)
+            .put("artifactType", "labeled-language-adaptation-data")
+            .put("trainedAcousticWeights", false)
+            .put("note", "This file contains approved speech transcripts and word frequencies. It is not an acoustic ASR model.")
+            .put("createdAt", System.currentTimeMillis())
+            .put("sampleCount", examples.length())
+            .put("wordVocabulary", words)
+            .put("examples", examples)
+        output.bufferedWriter(Charsets.UTF_8).use { writer -> writer.write(artifact.toString(2)) }
     }
 
     private fun readSamplesManifest(): JSONArray =
