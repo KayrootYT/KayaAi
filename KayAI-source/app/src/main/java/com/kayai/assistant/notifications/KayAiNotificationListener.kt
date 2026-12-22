@@ -1,0 +1,70 @@
+package com.kayai.assistant.notifications
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.content.Context
+import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class NotificationEvent(val appLabel: String, val packageName: String, val postedAt: Long, val category: String)
+
+object NotificationEventStore {
+    private const val PREFS = "kayai_notification_activity"
+    private const val KEY = "events"
+    private const val MAX_EVENTS = 50
+
+    @Synchronized
+    fun record(context: Context, packageName: String, category: String, postedAt: Long) {
+        val current = allRaw(context).toMutableList()
+        current.add(0, JSONObject().put("package", packageName.take(180))
+            .put("category", category.take(40)).put("at", postedAt))
+        val array = JSONArray()
+        current.take(MAX_EVENTS).forEach(array::put)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+    }
+
+    fun all(context: Context): List<NotificationEvent> = allRaw(context).mapNotNull { item ->
+        val packageName = item.optString("package").takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val label = runCatching {
+            val info = context.packageManager.getApplicationInfo(packageName, 0)
+            context.packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(packageName)
+        NotificationEvent(label, packageName, item.optLong("at"), item.optString("category", "notification"))
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
+
+    fun isAccessEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
+        return enabled.split(':').any { it.equals(context.packageName + "/" + KayAiNotificationListener::class.java.name, true) }
+    }
+
+    private fun allRaw(context: Context): List<JSONObject> = runCatching {
+        val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]"))
+        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }.getOrDefault(emptyList())
+}
+
+/**
+ * Privacy-first notification observer inspired by Maya's notification-listener module.
+ * It deliberately stores metadata only: never notification text, OTPs, images or actions.
+ */
+class KayAiNotificationListener : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) return
+        val notification = sbn.notification ?: return
+        val category = when (notification.category) {
+            Notification.CATEGORY_CALL -> "call"
+            Notification.CATEGORY_MESSAGE -> "message"
+            Notification.CATEGORY_EMAIL -> "email"
+            Notification.CATEGORY_ALARM -> "alarm"
+            Notification.CATEGORY_EVENT -> "event"
+            else -> "notification"
+        }
+        NotificationEventStore.record(applicationContext, sbn.packageName, category, sbn.postTime)
+    }
+}

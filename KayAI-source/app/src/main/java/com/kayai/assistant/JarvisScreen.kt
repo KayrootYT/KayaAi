@@ -1,0 +1,263 @@
+package com.kayai.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import com.kayai.assistant.ai.KayAiAgentPlanner
+import com.kayai.assistant.data.MemoryStore
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.kayai.assistant.ai.FeatureAiService
+import com.kayai.assistant.ai.GeminiTurn
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/** Hands-free loop: listen -> phone action or AI -> speak -> listen. */
+@Composable
+internal fun JarvisScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf("TAP TO START") }
+    var heard by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("") }
+    var active by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf(0f) }
+    var misses by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var trace by remember { mutableStateOf("") }
+    val history = remember { mutableListOf<GeminiTurn>() }
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    val engine = remember { VoiceEngine(context) }
+
+    fun listen() {
+        if (!active) return
+        state = "LISTENING"
+        recognizer?.startListening(
+            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        )
+    }
+    fun stop(message: String = "TAP TO START") {
+        active = false
+        recognizer?.cancel()
+        engine.stop()
+        level = 0f
+        state = message
+    }
+    fun speak(text: String) {
+        reply = text
+        if (!active) return
+        state = "SPEAKING"
+        if (!engine.speak(text.take(3900)) { scope.launch { listen() } }) listen()
+    }
+    fun handle(text: String, label: String? = null) {
+        if (busy) return
+        heard = label ?: text
+        reply = ""
+        trace = ""
+        state = "THINKING"
+        if (label == null || text == "usage report" || text == "digest") {
+            val action = PhoneActionDispatcher.execute(context, text)
+            if (action.handled) { trace = "Phone action"; speak(action.message); return }
+        }
+        val plan = KayAiAgentPlanner.plan(text)
+        val started = System.currentTimeMillis()
+        busy = true
+        history.add(GeminiTurn("user", text))
+        scope.launch {
+            try {
+                val answer = FeatureAiService.generateConversationResponse(context, history.takeLast(11))
+                history.add(GeminiTurn("model", answer))
+                val seconds = (System.currentTimeMillis() - started) / 1000.0
+                trace = "${plan.intent.replace('_', ' ')}, ${plan.complexity} effort, ${"%.1f".format(seconds)}s"
+                speak(answer)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                history.removeAt(history.lastIndex)
+                reply = e.message ?: "AI reply failed. API key aur internet check karo."
+                stop("ERROR")
+            } finally {
+                busy = false
+            }
+        }
+    }
+    fun start() {
+        if (recognizer == null) { state = "NO SPEECH SERVICE"; return }
+        context.stopService(Intent(context, MayaOverlayService::class.java))
+        active = true
+        misses = 0
+        listen()
+    }
+
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) start() else state = "MIC PERMISSION NEEDED"
+    }
+
+    fun startOverlay() {
+        if (!android.provider.Settings.canDrawOverlays(context)) {
+            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:" + context.packageName)))
+            return
+        }
+        stop()
+        ContextCompat.startForegroundService(context, Intent(context, MayaOverlayService::class.java))
+        onClose()
+    }
+    val overlayPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startOverlay()
+    }
+
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { if (active) stop() }
+
+    DisposableEffect(Unit) {
+        engine.onBargeIn = { scope.launch { listen() } }
+        recognizer?.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle?) {
+                misses = 0
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (text.isNullOrBlank()) listen() else handle(text)
+            }
+            override fun onPartialResults(partial: Bundle?) {
+                partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { heard = it }
+            }
+            override fun onError(error: Int) {
+                if (!active) return
+                val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (silent && ++misses < 3) listen() else stop(if (silent) "TAP TO START" else "MIC ERROR $error")
+            }
+            override fun onRmsChanged(rms: Float) { level = (rms / 10f).coerceIn(0f, 1f) }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { level = 0f }
+            override fun onEvent(type: Int, params: Bundle?) {}
+        })
+        onDispose { active = false; recognizer?.destroy(); engine.release() }
+    }
+
+    fun runPreset(label: String, prompt: String) {
+        if (busy) return
+        recognizer?.cancel()
+        engine.stop()
+        handle(prompt, label)
+    }
+    fun toggleMic() {
+        if (active) stop()
+        else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+        else permission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    LaunchedEffect(Unit) { if (WakeSignal.consume() && !active) toggleMic() }
+    val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        runPreset("Digest", "digest")
+    }
+    val presets = listOf(
+        "Daily brief" to {
+            val notes = MemoryStore(context).all().takeLast(8).joinToString("\n") { "- " + it.take(200) }
+            "Aaj ${java.time.LocalDate.now()} hai. In saved notes se mera chhota daily brief banao. " +
+                "Live news, email ya calendar ka data nahi hai, unhe invent mat karo.\n$notes"
+        },
+        "Digest" to { "digest" },
+        "Usage report" to { "usage report" },
+        "Deep think" to { "Meri pichli baat ko step by step deeply analyze karo. Agar koi baat nahi hui to topic poochho." },
+        "Code help" to { "Mujhe code debug karne mein help chahiye. Pehle poochho kaunsa error hai." },
+    )
+
+    val spinState = rememberInfiniteTransition(label = "orb").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin"
+    )
+    val accent = when (state) {
+        "THINKING" -> Color(0xFFFFC46B)
+        "SPEAKING" -> Color(0xFFC59BFF)
+        "ERROR" -> Color(0xFFFF7A85)
+        else -> Color(0xFF6FE7FF)
+    }
+    val muted = Color(0xFF93A0BD)
+
+    Column(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0D1630), Color(0xFF05070F))))
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text("KayAI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Canvas(Modifier.padding(vertical = 12.dp).size(220.dp).clickable(onClickLabel = "Start or stop listening") { toggleMic() }) {
+            val spin = spinState.value
+            val r = size.minDimension / 2
+            val core = r * (0.46f + 0.16f * level)
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), radius = r), r)
+            drawCircle(Brush.radialGradient(listOf(Color.White, accent, accent.copy(alpha = 0.15f)), radius = core), core)
+            listOf(0.72f, 0.9f).forEachIndexed { i, f ->
+                val d = r * f
+                drawArc(
+                    accent.copy(alpha = 0.8f - i * 0.35f), spin * (if (i == 0) 1 else -1), 250f, false,
+                    topLeft = Offset(center.x - d, center.y - d), size = Size(d * 2, d * 2),
+                    style = Stroke(2.dp.toPx()),
+                )
+            }
+        }
+        Text(
+            if (state == "TAP TO START") "Orb dabakar boliye" else state.lowercase().replaceFirstChar { it.uppercase() },
+            color = accent, fontSize = 16.sp,
+        )
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (heard.isNotBlank()) Text(heard, color = muted)
+            if (reply.isNotBlank()) Surface(color = Color(0xFF151E38), shape = RoundedCornerShape(20.dp)) {
+                Text(reply, Modifier.fillMaxWidth().padding(16.dp), color = Color.White, lineHeight = 22.sp)
+            }
+            if (trace.isNotBlank()) Text(trace, color = muted, fontSize = 12.sp)
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            presets.forEach { (label, prompt) ->
+                SuggestionChip(
+                    onClick = {
+                        if (label != "Digest") runPreset(label, prompt())
+                        else calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+                    }, enabled = !busy,
+                    label = { Text(label, color = Color.White) },
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+            TextButton(onClick = {
+                overlayPermissions.launch(
+                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS) +
+                        if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+                )
+            }) { Text("Home screen mode", color = accent) }
+            TextButton(onClick = { context.stopService(Intent(context, MayaOverlayService::class.java)) }) { Text("Stop overlay", color = muted) }
+        }
+    }
+}

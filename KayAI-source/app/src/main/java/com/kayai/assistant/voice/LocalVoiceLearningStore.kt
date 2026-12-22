@@ -1,0 +1,253 @@
+package com.kayai.assistant.voice
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+import java.io.OutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Private, opt-in voice-learning workspace.
+ *
+ * Opt-in local dataset workspace for KayAI's own Hindi/Hinglish/English STT model.
+ * Each imported audio sample is paired with a user-supplied ground-truth transcript.
+ * This prepares supervised training data; it does not itself train or update model weights.
+ */
+class LocalVoiceLearningStore(context: Context) {
+    private val app = context.applicationContext
+    private val root = File(app.noBackupFilesDir, "kayai_voice_learning")
+    private val samples = File(root, "samples")
+    private val prefs = app.getSharedPreferences("kayai_voice_learning", Context.MODE_PRIVATE)
+
+    data class Sample(val name: String, val sizeBytes: Long, val addedAt: Long, val transcript: String = "")
+
+    init {
+        check(samples.exists() || samples.mkdirs()) { "Could not create the private voice-learning folder." }
+    }
+
+    fun isAutoLearningEnabled(): Boolean = prefs.getBoolean(KEY_AUTO, false)
+
+    fun setAutoLearningEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO, enabled).apply()
+    }
+
+    @Synchronized
+    fun recordApprovedTranscript(text: String) {
+        if (!isAutoLearningEnabled()) return
+        val clean = text.trim().replace(Regex("\\s+"), " ").take(1_000)
+        if (clean.isBlank()) return
+        val current = runCatching { JSONArray(prefs.getString(KEY_TRANSCRIPTS, "[]")) }.getOrElse { JSONArray() }
+        current.put(JSONObject().put("text", clean).put("at", System.currentTimeMillis()))
+        while (current.length() > MAX_TRANSCRIPTS) current.remove(0)
+        prefs.edit().putString(KEY_TRANSCRIPTS, current.toString()).apply()
+    }
+
+    fun learnedTranscriptCount(): Int =
+        runCatching { JSONArray(prefs.getString(KEY_TRANSCRIPTS, "[]")).length() }.getOrDefault(0)
+
+    fun speakingStyleHints(): String {
+        val data = runCatching { JSONArray(prefs.getString(KEY_TRANSCRIPTS, "[]")) }.getOrElse { JSONArray() }
+        if (data.length() == 0) return ""
+        val examples = buildList {
+            for (i in maxOf(0, data.length() - 12) until data.length()) {
+                data.optJSONObject(i)?.optString("text")?.takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }
+        if (examples.isEmpty()) return ""
+        val devanagari = examples.sumOf { s -> s.count { it.code in 0x0900..0x097F } }
+        val latin = examples.sumOf { s -> s.count { it in 'A'..'Z' || it in 'a'..'z' } }
+        val languageHint = when {
+            devanagari > latin * 2 -> "The user usually speaks Hindi; respond naturally in Hindi."
+            latin > devanagari * 2 -> "The user usually speaks in Latin-script English/Hinglish; mirror that naturally."
+            else -> "The user naturally code-switches Hindi and English; mirror their Hindi-English mix."
+        }
+        return "$languageHint Learn conversational rhythm and wording preferences from these user-provided examples, " +
+            "but do not quote them or imitate sensitive/private content: " +
+            examples.joinToString(" | ").take(1_600)
+    }
+
+    @Synchronized
+    fun importSample(uri: Uri, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
+        val cleanSpeakerId = speakerId.trim().take(80)
+        val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
+        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        require(cleanTranscript.isNotBlank()) { "Enter the exact spoken words for this audio sample." }
+        val resolver = app.contentResolver
+        val mime = resolver.getType(uri).orEmpty().lowercase()
+        val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        } ?: "voice-sample"
+        val extension = displayName.substringAfterLast('.', "").lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+            ?: when {
+                mime == "audio/wav" -> "wav"
+                mime == "audio/mpeg" -> "mp3"
+                mime == "audio/mp4" -> "m4a"
+                mime == "video/mp4" -> "mp4"
+                else -> "bin"
+            }
+        require(mime.startsWith("audio/") || mime.startsWith("video/") ||
+            extension in setOf("wav", "mp3", "m4a", "aac", "ogg", "flac", "mp4", "mkv", "webm", "3gp")) {
+            "Choose an audio or video file."
+        }
+        val target = File(samples, "${UUID.randomUUID()}.$extension")
+        val input = resolver.openInputStream(uri) ?: error("Could not open the selected file.")
+        input.use { source ->
+            target.outputStream().buffered().use { sink ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_SAMPLE_BYTES) { "Each training sample must be 250 MB or smaller." }
+                    sink.write(buffer, 0, count)
+                }
+            }
+        }
+        val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
+        val manifest = readSamplesManifest()
+        manifest.put(JSONObject().put("name", sample.name).put("transcript", cleanTranscript).put("speakerId", cleanSpeakerId).put("language", cleanLanguage).put("addedAt", sample.addedAt))
+        prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
+        return sample
+    }
+
+    @Synchronized
+    fun importRecordedWav(source: File, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
+        val cleanSpeakerId = speakerId.trim().take(80)
+        val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
+        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        require(cleanTranscript.isNotBlank()) { "Enter the exact spoken words for this recording." }
+        require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) { "The recorded WAV file is missing or exceeds the sample limit." }
+        source.inputStream().use { input ->
+            val header = ByteArray(12)
+            require(input.read(header) == 12 &&
+                String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, Charsets.US_ASCII) == "WAVE"
+            ) { "Recorded sample is not a valid WAV file." }
+        }
+        val target = File(samples, "${UUID.randomUUID()}.wav")
+        source.inputStream().buffered().use { input ->
+            target.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
+        val manifest = readSamplesManifest()
+        manifest.put(
+            JSONObject()
+                .put("name", sample.name)
+                .put("transcript", cleanTranscript)
+                .put("speakerId", cleanSpeakerId)
+                .put("language", cleanLanguage)
+                .put("addedAt", sample.addedAt)
+                .put("sampleRateHz", SttSampleRecorder.SAMPLE_RATE)
+                .put("channels", 1)
+                .put("encoding", "pcm_s16le")
+        )
+        prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
+        source.delete()
+        return sample
+    }
+
+    fun listSamples(): List<Sample> {
+        val manifest = readSamplesManifest()
+        val labels = buildMap {
+            for (i in 0 until manifest.length()) {
+                val item = manifest.optJSONObject(i) ?: continue
+                put(item.optString("name"), item.optString("transcript"))
+            }
+        }
+        return samples.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
+            ?.map { Sample(it.name, it.length(), it.lastModified(), labels[it.name].orEmpty()) }.orEmpty()
+    }
+
+    /**
+     * Exports a portable supervised-STT dataset archive.
+     * The caller owns the destination URI; this method writes a manifest plus original media.
+     */
+    @Synchronized
+    fun exportDataset(output: OutputStream) {
+        val entries = JSONArray()
+        val manifest = readSamplesManifest()
+        val available = samples.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
+        val zip = ZipOutputStream(output.buffered())
+        zip.use { archive ->
+            for (i in 0 until manifest.length()) {
+                val item = manifest.optJSONObject(i) ?: continue
+                val name = item.optString("name")
+                val file = available[name] ?: continue
+                val transcript = item.optString("transcript").trim()
+                if (transcript.isBlank()) continue
+                entries.put(
+                    JSONObject()
+                        .put("file", "audio/" + file.name)
+                        .put("transcript", transcript)
+                        .put("speakerId", item.optString("speakerId", ""))
+                        .put("language", item.optString("language", "other"))
+                        .put("sizeBytes", file.length())
+                        .put("addedAt", item.optLong("addedAt"))
+                        .put("sampleRateHz", item.optInt("sampleRateHz", 0))
+                        .put("channels", item.optInt("channels", 0))
+                        .put("encoding", item.optString("encoding", "source_format_unknown"))
+                )
+            }
+            require(entries.length() > 0) { "Add at least one labeled audio sample before exporting." }
+            val metadata = JSONObject()
+                .put("schemaVersion", 1)
+                .put("dataset", "KayAI Hindi-English STT")
+                .put("languages", JSONArray().put("Hindi").put("Hinglish").put("English"))
+                .put("recordedAudioProfile", "16000 Hz mono PCM16 little-endian")
+                .put("importedAudioNote", "Imported source files retain their original encoding and may require preprocessing.")
+                .put("createdAt", System.currentTimeMillis())
+                .put("sampleCount", entries.length())
+                .put("samples", entries)
+            archive.putNextEntry(ZipEntry("manifest.json"))
+            archive.write(metadata.toString(2).toByteArray(Charsets.UTF_8))
+            archive.closeEntry()
+            for (i in 0 until entries.length()) {
+                val item = entries.getJSONObject(i)
+                val entryName = item.getString("file")
+                val fileName = entryName.substringAfterLast('/')
+                val file = available[fileName] ?: continue
+                archive.putNextEntry(ZipEntry(entryName))
+                file.inputStream().buffered().use { it.copyTo(archive) }
+                archive.closeEntry()
+            }
+            archive.finish()
+        }
+    }
+
+    private fun readSamplesManifest(): JSONArray =
+        runCatching { JSONArray(prefs.getString(KEY_SAMPLES, "[]")) }.getOrElse { JSONArray() }
+
+    @Synchronized
+    fun deleteSample(name: String) {
+        require(name.matches(Regex("[a-f0-9-]{36}\\.[a-z0-9]{1,8}"))) { "Invalid sample name." }
+        val file = File(samples, name)
+        if (file.exists()) check(file.delete()) { "Could not delete the selected sample." }
+        val old = readSamplesManifest()
+        val next = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("name") != name) next.put(item)
+        }
+        prefs.edit().putString(KEY_SAMPLES, next.toString()).apply()
+    }
+
+    @Synchronized
+    fun clearAll() {
+        samples.listFiles()?.forEach { it.delete() }
+        prefs.edit().remove(KEY_TRANSCRIPTS).remove(KEY_SAMPLES).apply()
+    }
+
+    companion object {
+        private const val KEY_AUTO = "auto_learning"
+        private const val KEY_TRANSCRIPTS = "approved_transcripts"
+        private const val KEY_SAMPLES = "stt_labeled_samples"
+        private const val MAX_TRANSCRIPTS = 300
+        private const val MAX_SAMPLE_BYTES = 250L * 1024L * 1024L
+    }
+}

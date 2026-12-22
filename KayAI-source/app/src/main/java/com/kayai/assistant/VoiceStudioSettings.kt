@@ -1,0 +1,236 @@
+package com.kayai.assistant
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.kayai.assistant.voice.LocalVoiceLearningStore
+import com.kayai.assistant.voice.SttSampleRecorder
+
+private object KayAiVoiceProfile {
+    const val PREFS = "kayai_voice_studio"
+    const val MODE = "mode"
+    const val LANGUAGE = "language"
+    const val PERSONALITY = "personality"
+    const val DEFAULT_PERSONALITY = "Pyaari, chulbuli, thodi shararti aur natural raho. Kabhi-kabhi halki masti karo, lekin serious ya sensitive baaton par samajhdaar, respectful aur shaant raho. User ki baat dhyan se suno; overacting ya forced jokes mat karo."
+}
+private val voiceModes = listOf("CHULBULI" to "Chulbuli", "SWEET" to "Sweet", "CALM" to "Calm", "ENERGETIC" to "Energetic", "PROFESSIONAL" to "Professional", "CUSTOM" to "Custom")
+
+@Composable
+internal fun VoiceStudioSettings() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(KayAiVoiceProfile.PREFS, android.content.Context.MODE_PRIVATE) }
+    var mode by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.MODE, "CHULBULI") ?: "CHULBULI") }
+    var language by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.LANGUAGE, "hinglish") ?: "hinglish") }
+    var personality by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.PERSONALITY, KayAiVoiceProfile.DEFAULT_PERSONALITY) ?: KayAiVoiceProfile.DEFAULT_PERSONALITY) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val learningStore = remember { LocalVoiceLearningStore(context) }
+    var autoLearning by remember { mutableStateOf(learningStore.isAutoLearningEnabled()) }
+    var trainingSamples by remember { mutableStateOf(learningStore.listSamples()) }
+    var sampleTranscript by remember { mutableStateOf("") }
+    var speakerId by remember { mutableStateOf("speaker_01") }
+    var sampleLanguage by remember { mutableStateOf("hinglish") }
+    var sampleLanguageMenuOpen by remember { mutableStateOf(false) }
+    var learningStatus by remember { mutableStateOf<String?>(null) }
+    var isRecording by remember { mutableStateOf(false) }
+    val sampleRecorder = remember { SttSampleRecorder(context) }
+    val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) runCatching { sampleRecorder.start(); isRecording = true; learningStatus = "Recording 16 kHz mono audio. ${sampleRecorder.echoCancellationStatus}. Speak naturally, then stop and save." }
+            .onFailure { learningStatus = it.message ?: "Could not start microphone recording." }
+        else learningStatus = "Microphone permission is required to record STT samples."
+    }
+    androidx.compose.runtime.DisposableEffect(sampleRecorder) {
+        onDispose { sampleRecorder.cancel() }
+    }
+    val samplePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching { learningStore.importSample(uri, sampleTranscript, speakerId, sampleLanguage) }
+            .onSuccess { trainingSamples = learningStore.listSamples(); sampleTranscript = ""; learningStatus = "Labeled STT sample saved privately." }
+            .onFailure { learningStatus = it.message ?: "Could not import this sample." }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) runCatching {
+            val output = context.contentResolver.openOutputStream(uri) ?: error("Could not open the selected export location.")
+            output.use { learningStore.exportDataset(it) }
+        }.onSuccess {
+            learningStatus = "Labeled STT dataset ZIP exported. This is training data, not a trained model."
+        }.onFailure {
+            learningStatus = it.message ?: "Could not export the STT dataset."
+        }
+    }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row {
+                Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text(" KayAI Voice Studio · STT Lab", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Text("KayAI offline Hindi, Hinglish aur English STT models ko phone par chala sakta hai. Live Voice mein model download karke record aur transcribe karein. Auto-learning sirf tab recognized text save karta hai jab aap switch ON karte hain. KayAI ka apna fine-tuned model abhi alag training phase mein hai.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.HorizontalDivider()
+            Text("KayAI STT dataset", fontWeight = FontWeight.SemiBold)
+            Text("Apne Hindi, Hinglish aur English speech recordings import karein. Files app-private no-backup storage mein rehti hain. Import karna dataset preparation hai — isse model weights automatically train ya update nahi hote.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("Labeled audio samples: " + trainingSamples.count { it.transcript.isNotBlank() } + " / " + trainingSamples.size, style = MaterialTheme.typography.bodyMedium)
+            OutlinedTextField(
+                value = sampleTranscript, onValueChange = { sampleTranscript = it.take(2_000) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Exact words spoken in next audio") },
+                supportingText = { Text("Required ground-truth transcript for supervised STT dataset preparation.") },
+                minLines = 2, maxLines = 4
+            )
+            OutlinedTextField(
+                value = speakerId, onValueChange = { speakerId = it.trim().take(80) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Speaker ID") },
+                supportingText = { Text("Keep the same ID for one speaker across samples; use a different ID for each speaker. Needed for leakage-safe dataset splits.") },
+                singleLine = true
+            )
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { sampleLanguageMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Sample language: " + when (sampleLanguage) {
+                        "hindi" -> "Hindi"
+                        "english" -> "English"
+                        "other" -> "Other / mixed"
+                        else -> "Hinglish"
+                    })
+                }
+                DropdownMenu(expanded = sampleLanguageMenuOpen, onDismissRequest = { sampleLanguageMenuOpen = false }) {
+                    listOf("hindi" to "Hindi", "hinglish" to "Hinglish", "english" to "English", "other" to "Other / mixed").forEach { item ->
+                        DropdownMenuItem(text = { Text(item.second) }, onClick = {
+                            sampleLanguage = item.first
+                            sampleLanguageMenuOpen = false
+                        })
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { samplePicker.launch(arrayOf("audio/*", "video/*")) }, enabled = sampleTranscript.isNotBlank() && speakerId.isNotBlank()) { Text("Import labeled sample") }
+                TextButton(onClick = {
+                    learningStore.clearAll()
+                    trainingSamples = emptyList()
+                    learningStatus = "Local STT dataset samples and transcript examples cleared."
+                }, enabled = trainingSamples.isNotEmpty() || learningStore.learnedTranscriptCount() > 0) { Text("Clear data") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching { sampleRecorder.start(); isRecording = true; learningStatus = "Recording 16 kHz mono audio. ${sampleRecorder.echoCancellationStatus}. Speak naturally, then stop and save." }
+                                .onFailure { learningStatus = it.message ?: "Could not start microphone recording." }
+                        } else recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = !isRecording && sampleTranscript.isNotBlank() && speakerId.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) { Text("Record sample") }
+                Button(
+                    onClick = {
+                        runCatching {
+                            val wav = sampleRecorder.stop()
+                            learningStore.importRecordedWav(wav, sampleTranscript, speakerId, sampleLanguage)
+                        }.onSuccess {
+                            isRecording = false
+                            trainingSamples = learningStore.listSamples()
+                            sampleTranscript = ""
+                            learningStatus = "Recorded WAV saved with transcript. Audio is 16 kHz mono PCM16."
+                        }.onFailure {
+                            isRecording = false
+                            learningStatus = it.message ?: "Could not save the recording."
+                        }
+                    },
+                    enabled = isRecording,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Stop & save") }
+            }
+            if (isRecording) {
+                Text("Recording in progress • 16 kHz mono • private on-device capture", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(
+                onClick = { exportPicker.launch("kayai-stt-dataset.zip") },
+                enabled = trainingSamples.any { it.transcript.isNotBlank() },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Export labeled STT dataset (.zip)") }
+            trainingSamples.take(6).forEach { item ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                        Text("${item.sizeBytes / (1024 * 1024)} MB", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(item.transcript.ifBlank { "No transcript label" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                    TextButton(onClick = {
+                        runCatching { learningStore.deleteSample(item.name) }
+                            .onSuccess { trainingSamples = learningStore.listSamples(); learningStatus = "Sample deleted." }
+                            .onFailure { learningStatus = it.message ?: "Could not delete sample." }
+                    }) { Text("Remove") }
+                }
+            }
+            learningStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+            androidx.compose.material3.HorizontalDivider()
+            Text("Automatic transcript learning", fontWeight = FontWeight.SemiBold)
+            Text("When enabled, each successful Live Voice transcript is automatically saved locally for later dataset annotation. Only recognized text is saved — not the audio. This does not train or update model weights yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-save recognized transcripts", fontWeight = FontWeight.Medium)
+                    Text(if (autoLearning) "On • Live Voice transcripts saved locally" else "Off • nothing collected automatically", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(checked = autoLearning, onCheckedChange = {
+                    autoLearning = it
+                    learningStore.setAutoLearningEnabled(it)
+                    learningStatus = if (it) "Local transcript example collection enabled." else "Transcript example collection paused."
+                })
+            }
+            Text("Saved transcript examples: " + learningStore.learnedTranscriptCount(), style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.HorizontalDivider()
+            Text("Voice & conversation style", fontWeight = FontWeight.SemiBold)
+            androidx.compose.foundation.layout.Box {
+                OutlinedButton(onClick = { menuOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(voiceModes.firstOrNull { it.first == mode }?.second ?: "Chulbuli") }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    voiceModes.forEach { item -> DropdownMenuItem(text = { Text(item.second) }, onClick = { mode = item.first; menuOpen = false }) }
+                }
+            }
+            Text("Conversation language", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto").forEach { item ->
+                    OutlinedButton(onClick = { language = item.first }) { Text(if (language == item.first) "✓ " + item.second else item.second) }
+                }
+            }
+            OutlinedTextField(value = personality, onValueChange = { personality = it.take(2000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Voice character instructions") }, supportingText = { Text("Applied to Chat replies and Live Voice transcript handoff. Spoken TTS will use this profile when KayAI voice output is implemented.") }, minLines = 3, maxLines = 6)
+            Button(onClick = {
+                prefs.edit().putString(KayAiVoiceProfile.MODE, mode).putString(KayAiVoiceProfile.LANGUAGE, language).putString(KayAiVoiceProfile.PERSONALITY, personality.trim()).apply()
+                status = "KayAI voice character saved on this phone."
+            }, enabled = personality.isNotBlank()) {
+                Icon(Icons.Outlined.Save, contentDescription = null)
+                Spacer(Modifier.size(6.dp))
+                Text("Save character")
+            }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
