@@ -111,7 +111,7 @@ class LocalVoiceLearningStore(context: Context) {
         }
         val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
         val manifest = readSamplesManifest()
-        manifest.put(JSONObject().put("name", sample.name).put("transcript", cleanTranscript).put("speakerId", cleanSpeakerId).put("language", cleanLanguage).put("addedAt", sample.addedAt))
+        manifest.put(JSONObject().put("name", sample.name).put("transcript", cleanTranscript).put("speakerId", cleanSpeakerId).put("language", cleanLanguage).put("mediaType", if (mime.startsWith("video/")) "video" else "audio").put("mimeType", mime).put("addedAt", sample.addedAt))
         prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
         return sample
     }
@@ -187,6 +187,8 @@ class LocalVoiceLearningStore(context: Context) {
                         .put("transcript", transcript)
                         .put("speakerId", item.optString("speakerId", ""))
                         .put("language", item.optString("language", "other"))
+                        .put("mediaType", item.optString("mediaType", "audio"))
+                        .put("mimeType", item.optString("mimeType", ""))
                         .put("sizeBytes", file.length())
                         .put("addedAt", item.optLong("addedAt"))
                         .put("sampleRateHz", item.optInt("sampleRateHz", 0))
