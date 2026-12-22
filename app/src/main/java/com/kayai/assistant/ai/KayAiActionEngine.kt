@@ -1,0 +1,156 @@
+package com.kayai.assistant.ai
+
+import android.content.Context
+import com.kayai.assistant.LocalSkills
+import com.kayai.assistant.PhoneActionDispatcher
+import com.kayai.assistant.PhoneControl
+import com.kayai.assistant.data.MemoryStore
+import com.kayai.assistant.reminders.ReminderScheduler
+
+/**
+ * Parses and executes optional, model-authored Kaya action directives.
+ * Directives are stripped from visible UI and TTS output just like emotion tags.
+ */
+data class KayAiActionCommand(val type: String, val payload: String)
+
+data class KayAiActionParseResult(
+    val text: String,
+    val actions: List<KayAiActionCommand>
+)
+
+object KayAiActionEngine {
+    private val directive = Regex(
+        """\[\[KAYA_ACTION:([A-Z_]+):([^\]\r\n]{1,400})\]\]""",
+        RegexOption.IGNORE_CASE
+    )
+    private val directiveLike = Regex("""\[\[KAYA_ACTION:[^\]\r\n]{0,420}\]\]""", RegexOption.IGNORE_CASE)
+
+    fun instructions(): String = """
+        Phone control & self-learning action tags (use ONLY when the user genuinely asks for an action or shares a lasting personal fact/preference):
+        - Open any app: [[KAYA_ACTION:OPEN_APP:WhatsApp]]
+        - Set alarm (24h HH:mm): [[KAYA_ACTION:SET_ALARM:07:30:Wake up]]
+        - Save reminder (minutes from now): [[KAYA_ACTION:REMINDER:15:Drink water]]
+        - Dial/call contact or number: [[KAYA_ACTION:CALL:Mummy]]
+        - Prepare WhatsApp message (always asks user confirmation before sending): [[KAYA_ACTION:SEND_WHATSAPP:Ravi|Main 10 min mein aa raha hoon]]
+        - Prepare SMS (always asks user confirmation before sending): [[KAYA_ACTION:SEND_SMS:Mummy|Main theek hoon]]
+        - Play/search song or video on YouTube: [[KAYA_ACTION:YOUTUBE_PLAY:Arijit Singh]]
+        - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
+        - Volume: [[KAYA_ACTION:VOLUME:UP]], [[KAYA_ACTION:VOLUME:DOWN]], or [[KAYA_ACTION:VOLUME:MUTE]]
+        - Settings screen: [[KAYA_ACTION:SETTINGS:WIFI]] (WIFI, BLUETOOTH, GENERAL, ALARMS, ACCESSIBILITY)
+        - Save a lasting fact about the user to Memory: [[KAYA_ACTION:REMEMBER:User's name is Aman]]
+        - Save a new reusable skill when user teaches one: [[KAYA_ACTION:LEARN_SKILL:morning brief|Aaj ke reminders aur notes batao]]
+        Rules:
+        - Emit action tags at the END of your reply; never mention or explain the tags to the user.
+        - Never pretend an action succeeded if you did not emit the matching tag.
+        - For SEND_WHATSAPP / SEND_SMS / CALL, briefly confirm in natural speech that you are opening or asking confirmation before sending.
+        - Save only genuinely useful, lasting facts with REMEMBER; do not save transient chat noise or secrets/passwords.
+    """.trimIndent()
+
+    fun parse(response: String): KayAiActionParseResult {
+        val actions = directive.findAll(response).mapNotNull { match ->
+            val type = match.groupValues[1].uppercase().trim()
+            val payload = match.groupValues[2].trim()
+            if (type.isBlank() || payload.isBlank()) null else KayAiActionCommand(type, payload)
+        }.take(4).toList()
+        val clean = response.replace(directiveLike, "").replace(Regex("\\s{2,}"), " ").trim()
+        return KayAiActionParseResult(clean, actions)
+    }
+
+    /** Executes parsed actions on-device and returns human-friendly status lines. */
+    fun executeAll(context: Context, actions: List<KayAiActionCommand>): List<String> {
+        if (actions.isEmpty()) return emptyList()
+        val notes = mutableListOf<String>()
+        for (action in actions) {
+            runCatching {
+                when (action.type) {
+                    "OPEN_APP" -> {
+                        val res = PhoneActionDispatcher.execute(context, "open ${action.payload}")
+                        if (res.message.isNotBlank()) notes += res.message
+                    }
+                    "SET_ALARM" -> {
+                        val parts = action.payload.split(":", limit = 3)
+                        if (parts.size >= 2) {
+                            val hh = parts[0].trim().padStart(2, '0')
+                            val mm = parts[1].trim().padStart(2, '0')
+                            val res = PhoneActionDispatcher.execute(context, "set alarm for $hh:$mm")
+                            if (res.message.isNotBlank()) notes += res.message
+                        }
+                    }
+                    "REMINDER" -> {
+                        val mins = action.payload.substringBefore("|").substringBefore(":").trim().toLongOrNull()
+                        val title = action.payload.substringAfter("|", action.payload.substringAfter(":", "")).trim()
+                        if (mins != null && mins in 1..10080 && title.isNotBlank()) {
+                            ReminderScheduler.schedule(context, title, System.currentTimeMillis() + mins * 60_000L)
+                            notes += "Reminder set: $title"
+                        }
+                    }
+                    "CALL" -> {
+                        val msg = PhoneControl.run(context, "call ${action.payload}")
+                        if (!msg.isNullOrBlank()) notes += msg
+                    }
+                    "SEND_WHATSAPP" -> {
+                        val name = action.payload.substringBefore("|").trim()
+                        val message = action.payload.substringAfter("|", "").trim()
+                        if (name.isNotBlank() && message.isNotBlank()) {
+                            val msg = PhoneControl.run(context, "whatsapp bhejo $name ko $message")
+                            if (!msg.isNullOrBlank()) notes += msg
+                        }
+                    }
+                    "SEND_SMS" -> {
+                        val name = action.payload.substringBefore("|").trim()
+                        val message = action.payload.substringAfter("|", "").trim()
+                        if (name.isNotBlank() && message.isNotBlank()) {
+                            val msg = PhoneControl.run(context, "sms bhejo $name ko $message")
+                            if (!msg.isNullOrBlank()) notes += msg
+                        }
+                    }
+                    "YOUTUBE_PLAY" -> {
+                        val msg = PhoneControl.run(context, "youtube pe ${action.payload} play karo")
+                        if (!msg.isNullOrBlank()) notes += msg
+                    }
+                    "TORCH" -> {
+                        val cmd = if (action.payload.equals("OFF", true)) "torch band karo" else "torch on karo"
+                        val res = PhoneActionDispatcher.execute(context, cmd)
+                        if (res.message.isNotBlank()) notes += res.message
+                    }
+                    "VOLUME" -> {
+                        val cmd = when (action.payload.uppercase()) {
+                            "DOWN" -> "volume kam karo"
+                            "MUTE" -> "mute karo"
+                            else -> "volume badhao"
+                        }
+                        val res = PhoneActionDispatcher.execute(context, cmd)
+                        if (res.message.isNotBlank()) notes += res.message
+                    }
+                    "SETTINGS" -> {
+                        val cmd = when (action.payload.uppercase()) {
+                            "WIFI" -> "open wifi settings"
+                            "BLUETOOTH" -> "open bluetooth settings"
+                            "ALARMS" -> "show alarms"
+                            "ACCESSIBILITY" -> "accessibility settings"
+                            else -> "open settings"
+                        }
+                        val res = PhoneActionDispatcher.execute(context, cmd)
+                        if (res.message.isNotBlank()) notes += res.message
+                    }
+                    "REMEMBER" -> {
+                        val fact = action.payload.trim().take(400)
+                        if (fact.length >= 3) {
+                            MemoryStore(context).add(fact)
+                            notes += "Yaad rakh liya: $fact"
+                        }
+                    }
+                    "LEARN_SKILL" -> {
+                        val name = action.payload.substringBefore("|").trim()
+                        val instruction = action.payload.substringAfter("|", "").trim()
+                        if (name.isNotBlank() && instruction.isNotBlank()) {
+                            LocalSkills.saveSkill(context, name, instruction)
+                            notes += "Naya skill seekh liya: $name"
+                        }
+                    }
+                }
+            }
+        }
+        return notes
+    }
+}

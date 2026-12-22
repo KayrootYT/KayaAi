@@ -31,17 +31,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
-import com.kayai.assistant.ai.GeminiTurn
-import com.kayai.assistant.ai.KayAiEmotionEngine
+import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.data.ChatStore
+import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** Hands-free loop: listen -> phone action or AI -> speak -> listen. */
+/** Hands-free loop: listen -> phone action or unified AI brain -> natural voice -> listen. */
 @Composable
 internal fun JarvisScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val chatStore = remember { ChatStore(context) }
     var state by remember { mutableStateOf("TAP TO START") }
     var heard by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
@@ -52,7 +54,6 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     var trace by remember { mutableStateOf("") }
     var listeningTurn by remember { mutableStateOf<KayAiConversationTurnController.ListeningTurn?>(null) }
     val turnController = remember { KayAiConversationTurnController() }
-    val history = remember { mutableListOf<GeminiTurn>() }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
@@ -62,12 +63,14 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         if (!active) return
         listeningTurn = turnController.beginListening()
         state = "LISTENING"
-        recognizer?.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        )
+        runCatching {
+            recognizer?.startListening(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            )
+        }
     }
     fun stop(message: String = "TAP TO START") {
         active = false
@@ -78,14 +81,12 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         level = 0f
         state = message
     }
-    fun speak(text: String) {
-        val emotion = KayAiEmotionEngine.interpret(text)
-        val cleanText = emotion.text
-        reply = cleanText
+    fun speak(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
+        reply = text
         if (!active) return
         turnController.beginSpeaking()
         state = "SPEAKING"
-        if (!engine.speak(cleanText.take(3900), emotion.style) { scope.launch { listen() } }) listen()
+        if (!engine.speak(text.take(3900), style, applyProfileOffset = true) { scope.launch { listen() } }) listen()
     }
     fun handle(text: String, label: String? = null) {
         if (busy) return
@@ -96,23 +97,28 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         state = "THINKING"
         if (label == null || text == "usage report" || text == "digest") {
             val action = PhoneActionDispatcher.execute(context, text)
-            if (action.handled) { trace = "Phone action"; speak(action.message); return }
+            if (action.handled) {
+                trace = "Phone action"
+                val now = System.currentTimeMillis()
+                runCatching {
+                    chatStore.append(StoredMessage(now, text, true, now))
+                    chatStore.append(StoredMessage(now + 1, action.message, false, now + 1))
+                }
+                speak(action.message)
+                return
+            }
         }
-        val plan = KayAiAgentPlanner.plan(text)
-        val started = System.currentTimeMillis()
         busy = true
-        history.add(GeminiTurn("user", text))
         scope.launch {
             try {
-                val answer = FeatureAiService.generateConversationResponse(context, history.takeLast(11))
-                history.add(GeminiTurn("model", KayAiEmotionEngine.interpret(answer).text))
-                val seconds = (System.currentTimeMillis() - started) / 1000.0
-                trace = "${plan.intent.replace('_', ' ')}, ${plan.complexity} effort, ${"%.1f".format(seconds)}s"
-                speak(answer)
+                val result = FeatureAiService.converse(context, text, persistToChatStore = true)
+                val seconds = result.durationMs / 1000.0
+                val actionSummary = if (result.actionNotes.isNotEmpty()) " • " + result.actionNotes.joinToString(" | ") else ""
+                trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary"
+                speak(result.text, result.style)
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (e: Exception) {
-                history.removeAt(history.lastIndex)
                 reply = e.message ?: "AI reply failed. API key aur internet check karo."
                 stop("ERROR")
             } finally {
@@ -170,7 +176,11 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             override fun onError(error: Int) {
                 if (!active || turnController.currentState() != KayAiConversationTurnController.State.LISTENING) return
                 val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                if (silent && ++misses < 3) listen() else stop(if (silent) "TAP TO START" else "MIC ERROR $error")
+                if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                    recognizer?.cancel()
+                    scope.launch { kotlinx.coroutines.delay(500); listen() }
+                } else if (silent && ++misses < 4) listen()
+                else stop(if (silent) "TAP TO START" else "MIC ERROR $error")
             }
             override fun onRmsChanged(rms: Float) { level = (rms / 10f).coerceIn(0f, 1f) }
             override fun onReadyForSpeech(params: Bundle?) {}

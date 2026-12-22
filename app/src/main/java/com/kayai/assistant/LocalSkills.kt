@@ -18,6 +18,22 @@ internal object LocalSkills {
 
     private fun skills(context: Context) = context.getSharedPreferences("kayai_skills", Context.MODE_PRIVATE)
 
+    fun listSkills(context: Context): List<Pair<String, String>> =
+        skills(context).all.entries
+            .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
+            .sortedBy { it.first }
+
+    fun saveSkill(context: Context, name: String, instruction: String) {
+        val cleanName = name.trim().lowercase().take(60)
+        val cleanInstruction = instruction.trim().take(1_000)
+        require(cleanName.isNotBlank() && cleanInstruction.isNotBlank()) { "Skill name and instruction required." }
+        skills(context).edit().putString(cleanName, cleanInstruction).apply()
+    }
+
+    fun deleteSkill(context: Context, name: String) {
+        skills(context).edit().remove(name.trim().lowercase()).apply()
+    }
+
     /** Turns "skill <name>" and "research <topic>" into the full AI request. */
     fun expand(context: Context, text: String): String {
         val clean = text.trim().trimEnd('.', '!', '?', '।')

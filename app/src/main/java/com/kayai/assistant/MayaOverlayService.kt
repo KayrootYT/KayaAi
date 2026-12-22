@@ -15,14 +15,13 @@ import android.widget.ImageView
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
-import com.kayai.assistant.ai.GeminiTurn
-import com.kayai.assistant.ai.KayAiEmotionEngine
-import com.kayai.assistant.ai.KayAiVoiceProfile
 import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.data.ChatStore
+import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.*
 
-/** Floating character + edge glow + "Hey Kay" wake word over other apps. */
+/** Floating character + edge glow + "Hey Kaya" wake word over other apps. */
 class MayaOverlayService : Service() {
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val main = Handler(Looper.getMainLooper())
@@ -38,9 +37,8 @@ class MayaOverlayService : Service() {
     private val turnController = KayAiConversationTurnController()
     private var listeningTurn = turnController.beginListening()
     private var responseJob: Job? = null
-    private val conversationHistory = mutableListOf<GeminiTurn>()
     private val relisten = Runnable { listen() }
-    private val wake = Regex("^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kay|के|काय)(?:\\s*(?:ai|एआई))?|kay ?ai|के ?एआई)(?=[\\s,]|$)[\\s,]*", RegexOption.IGNORE_CASE)
+    private val wake = Regex("^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kaya|kay|काया|के|काय)(?:\\s*(?:ai|एआई))?|kaya ?ai|kay ?ai|काया ?एआई|के ?एआई|काया)(?=[\\s,]|$)[\\s,]*", RegexOption.IGNORE_CASE)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -170,7 +168,7 @@ class MayaOverlayService : Service() {
     }
     private fun say(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
         if (!turnController.beginSpeaking()) return
-        val started = voiceEngine?.speak(text.take(3900), style) { main.post { done() } } == true
+        val started = voiceEngine?.speak(text.take(3900), style, applyProfileOffset = true) { main.post { done() } } == true
         if (!started) done()
     }
 
@@ -185,24 +183,24 @@ class MayaOverlayService : Service() {
         busy = true
         if (command.isEmpty()) { armedUntil = SystemClock.elapsedRealtime() + 15_000; say("Haan, boliye"); return }
         armedUntil = 0L
-        conversationHistory.add(GeminiTurn("user", command))
-        while (conversationHistory.size > 24) conversationHistory.removeAt(0)
         val action = PhoneActionDispatcher.execute(this, command)
         if (action.handled) {
-            conversationHistory.add(GeminiTurn("model", action.message))
-            if (action.message.contains("\"haan\" boliye")) armedUntil = SystemClock.elapsedRealtime() + 25_000
+            val now = System.currentTimeMillis()
+            runCatching {
+                val store = ChatStore(this)
+                store.append(StoredMessage(now, command, true, now))
+                store.append(StoredMessage(now + 1, action.message, false, now + 1))
+            }
+            if (PhoneControl.hasPendingConfirmation()) armedUntil = SystemClock.elapsedRealtime() + 25_000
             say(action.message)
             return
         }
         responseJob = scope.launch {
             try {
-                val raw = FeatureAiService.generateConversationResponse(this@MayaOverlayService, conversationHistory.toList())
+                val result = FeatureAiService.converse(this@MayaOverlayService, command, persistToChatStore = true)
                 if (!turnController.isCurrent(turn)) return@launch
-                val emotion = KayAiEmotionEngine.interpret(raw)
-                val style = KayAiVoiceProfile.speechStyle(this@MayaOverlayService, emotion.style)
-                conversationHistory.add(GeminiTurn("model", emotion.text))
-                while (conversationHistory.size > 24) conversationHistory.removeAt(0)
-                say(emotion.text, style)
+                if (PhoneControl.hasPendingConfirmation()) armedUntil = SystemClock.elapsedRealtime() + 25_000
+                say(result.text, result.style)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {

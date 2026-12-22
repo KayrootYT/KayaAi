@@ -1,10 +1,21 @@
 package com.kayai.assistant.ai
 
 import android.content.Context
+import com.kayai.assistant.LocalSkills
+import com.kayai.assistant.data.ChatStore
+import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 
-/** Shared BYOK entry point for non-chat AI tools. */
+internal data class KayaConversationReply(
+    val text: String,
+    val style: KayAiSpeechStyle,
+    val actionNotes: List<String> = emptyList(),
+    val plan: KayAiAgentPlanner.Plan,
+    val durationMs: Long
+)
+
+/** Shared BYOK entry point uniting Mind, Memory, Skills, Style Learning, Emotions, and Phone Actions. */
 object FeatureAiService {
     suspend fun generateResponse(context: Context, prompt: String): String {
         require(prompt.isNotBlank()) { "Enter a request first." }
@@ -20,13 +31,7 @@ object FeatureAiService {
         val startedAt = System.currentTimeMillis()
         return try {
             val turns = listOf(GeminiTurn("user", enrichedPrompt))
-            val result = if (provider == AiProvider.GEMINI) {
-                GeminiClient(key, preferences.getString("model_id.${provider.id}", provider.defaultModel)
-                ?.takeIf { it.isNotBlank() } ?: provider.defaultModel).generate(turns)
-            } else {
-                ProviderApiClient(provider, key, preferences.getString("model_id.${provider.id}", provider.defaultModel)
-                ?.takeIf { it.isNotBlank() } ?: provider.defaultModel).generate(turns)
-            }
+            val result = callProvider(provider, key, preferences, turns, webSearch = false)
             val answer = result.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
@@ -35,6 +40,59 @@ object FeatureAiService {
             runtime.record(provider.id, plan, startedAt, success = false)
             throw error
         }
+    }
+
+    /**
+     * Unified conversation pipeline used by Chat, Voice (JarvisScreen), and Overlay.
+     * - Loads shared history, memories, skills, soul, and learned speaking style.
+     * - Parses & executes [[KAYA_ACTION:...]] tags safely (always stripped from text).
+     * - Parses & strips [[KAYA_EMOTION:...]] tags into speech style.
+     * - Records user phrasing for opt-in self-learning when enabled.
+     * - Persists turns to shared [ChatStore] so Chat & Voice remember each other.
+     */
+    internal suspend fun converse(
+        context: Context,
+        userText: String,
+        persistToChatStore: Boolean = true
+    ): KayaConversationReply {
+        val cleanInput = userText.trim()
+        require(cleanInput.isNotEmpty()) { "Message cannot be empty." }
+        val appContext = context.applicationContext
+        val chatStore = ChatStore(appContext)
+        val priorHistory = chatStore.load().takeLast(20).map { msg ->
+            GeminiTurn(if (msg.fromUser) "user" else "model", msg.text)
+        }
+        val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(22)
+        val startedAt = System.currentTimeMillis()
+        val plan = KayAiAgentPlanner.plan(cleanInput)
+
+        val rawResponse = generateConversationResponse(appContext, requestHistory)
+        val actionParsed = KayAiActionEngine.parse(rawResponse)
+        val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
+        val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions)
+        val finalText = emotionParsed.text.ifBlank {
+            actionNotes.firstOrNull() ?: "Theek hai."
+        }
+
+        // Self-learning: save user phrasing when auto-learning is turned on.
+        runCatching { LocalVoiceLearningStore(appContext).recordApprovedTranscript(cleanInput) }
+
+        // Keep Chat, Voice, and Overlay sharing one continuous conversation memory.
+        if (persistToChatStore) {
+            val now = System.currentTimeMillis()
+            runCatching {
+                chatStore.append(StoredMessage(now, cleanInput, true, now))
+                chatStore.append(StoredMessage(now + 1, finalText, false, now + 1))
+            }
+        }
+
+        return KayaConversationReply(
+            text = finalText,
+            style = emotionParsed.style,
+            actionNotes = actionNotes,
+            plan = plan,
+            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0)
+        )
     }
 
     suspend fun generateConversationResponse(context: Context, history: List<GeminiTurn>): String {
@@ -47,9 +105,6 @@ object FeatureAiService {
         val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
         val key = SecureSecretStore(appContext).get(secretName)
             ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
-        val selectedModel = preferences.getString("model_id.${provider.id}", provider.defaultModel)
-            ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
-        val voiceProfile = KayAiVoiceProfile.instructions(appContext)
         val boundedHistory = history.takeLast(24).map { turn ->
             if (turn.role == "user") turn.copy(text = turn.text.take(8_000))
             else turn.copy(text = turn.text.take(4_000))
@@ -57,27 +112,19 @@ object FeatureAiService {
         val latestUserIndex = boundedHistory.indexOfLast { it.role == "user" }
         val runtime = KayAiAgentRuntime(appContext)
         val spokenText = if (latestUserIndex >= 0) boundedHistory[latestUserIndex].text else ""
-        val latestUserText = com.kayai.assistant.LocalSkills.expand(appContext, spokenText)
+        val latestUserText = LocalSkills.expand(appContext, spokenText)
         val research = spokenText.trim().startsWith("research ", true)
         if (research && provider != AiProvider.GEMINI) return "Web research ke liye Settings me Gemini chuniye."
         val plan = KayAiAgentPlanner.plan(latestUserText)
-        val memoryAwareRequest = runtime.prepareUserText(latestUserText, plan)
+        val brainContext = runtime.buildSystemContext(latestUserText)
         if (latestUserIndex >= 0) {
             boundedHistory[latestUserIndex] = boundedHistory[latestUserIndex].copy(
-                text = "You are KayAI, a consistent assistant with this voice character: $voiceProfile " +
-                    "Listen to the user's latest request and answer it directly. Never repeat or read the user's message back. " +
-                    "Keep ordinary replies to 1-3 short sentences; use more detail only when the user explicitly asks. " +
-                    KayAiEmotionPolicy.instructions() + "\n\n" +
-                    "Do not narrate that you are an AI or list unrelated capabilities.\n\nUser said: " + memoryAwareRequest
+                text = "$brainContext\n\nUser said: $latestUserText"
             )
         }
         val startedAt = System.currentTimeMillis()
         return try {
-            val result = if (provider == AiProvider.GEMINI) {
-                GeminiClient(key, selectedModel, research).generate(boundedHistory)
-            } else {
-                ProviderApiClient(provider, key, selectedModel).generate(boundedHistory)
-            }
+            val result = callProvider(provider, key, preferences, boundedHistory, webSearch = research)
             val answer = result.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
@@ -98,14 +145,24 @@ object FeatureAiService {
             ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
         val prompt = "You are KayAI's marketing assistant. Create useful, accurate, non-deceptive marketing material. Do not invent product claims, prices, testimonials, guarantees or statistics. Ask for missing facts instead of making them up.\n\nUser request:\n${instruction.trim().take(8_000)}"
         val turns = listOf(GeminiTurn("user", prompt))
-        val result = if (provider == AiProvider.GEMINI) {
-            GeminiClient(key, preferences.getString("model_id.${provider.id}", provider.defaultModel)
-                ?.takeIf { it.isNotBlank() } ?: provider.defaultModel).generate(turns)
-        } else {
-            ProviderApiClient(provider, key, preferences.getString("model_id.${provider.id}", provider.defaultModel)
-                ?.takeIf { it.isNotBlank() } ?: provider.defaultModel).generate(turns)
-        }
+        val result = callProvider(provider, key, preferences, turns, webSearch = false)
         return result.trim().takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("The selected AI provider returned an empty response.")
+    }
+
+    private suspend fun callProvider(
+        provider: AiProvider,
+        key: String,
+        preferences: android.content.SharedPreferences,
+        turns: List<GeminiTurn>,
+        webSearch: Boolean
+    ): String {
+        val model = preferences.getString("model_id.${provider.id}", provider.defaultModel)
+            ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
+        return if (provider == AiProvider.GEMINI) {
+            GeminiClient(key, model, webSearch).generate(turns)
+        } else {
+            ProviderApiClient(provider, key, model).generate(turns)
+        }
     }
 }

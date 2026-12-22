@@ -1,41 +1,128 @@
 package com.kayai.assistant
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.BatteryManager
 import android.provider.AlarmClock
 import android.provider.ContactsContract
-import android.net.Uri
-import android.content.pm.PackageManager
+import android.provider.MediaStore
+import android.provider.Settings
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 internal data class PhoneCommandResult(
     val handled: Boolean,
     val message: String,
     val opened: Boolean = false
 )
 
-/** Routes explicit spoken/text commands to safe Android launch intents only. */
+/** Routes explicit spoken/text commands (Hindi, Hinglish, English) to safe Android actions. */
 internal object PhoneActionDispatcher {
+    private fun normalizeDigits(text: String): String =
+        text.map { ch -> if (ch in '०'..'९') ('0' + (ch - '०')) else ch }.joinToString("")
+
+    private fun parseNaturalAlarm(normalized: String): Pair<Int, Int>? {
+        val text = normalizeDigits(normalized)
+        val hasAlarmWord = listOf("alarm", "अलार्म", "utha dena", "utha do", "उठा देना", "उठा दो").any { it in text }
+        if (!hasAlarmWord) return null
+        val match = Regex("(\\d{1,2})(?::|\\s+)(\\d{2})|(\\d{1,2})\\s*(?:baje|बजे|am|pm|o'?clock)?").find(text)
+            ?: return null
+        val hasBajeOrClock = match.groupValues[2].isNotBlank() ||
+            listOf("baje", "बजे", "am", "pm", "for ", "at ", "ka ").any { it in text }
+        if (!hasBajeOrClock) return null
+        var hour = (match.groupValues[1].ifBlank { match.groupValues[3] }).toIntOrNull() ?: return null
+        val minute = match.groupValues[2].ifBlank { "0" }.toIntOrNull() ?: return null
+        if (minute !in 0..59) return null
+        val isPm = listOf("pm", "shaam", "sham", "raat", "शाम", "रात", "dopahar", "दोपहर").any { it in text }
+        val isAm = listOf("am", "subah", "सुबह").any { it in text }
+        if (isPm && hour in 1..11) hour += 12
+        else if (isAm && hour == 12) hour = 0
+        if (hour !in 0..23) return null
+        return hour to minute
+    }
+
+    private fun toggleTorch(context: Context, on: Boolean): PhoneCommandResult {
+        return runCatching {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = manager.cameraIdList.firstOrNull { id ->
+                manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return PhoneCommandResult(true, "Is phone mein flashlight available nahi mili.")
+            manager.setTorchMode(cameraId, on)
+            PhoneCommandResult(true, if (on) "Torch on kar di." else "Torch band kar di.", true)
+        }.getOrElse {
+            PhoneCommandResult(true, "Torch control nahi ho paya: ${it.message ?: "unavailable"}")
+        }
+    }
+
+    private fun adjustVolume(context: Context, direction: String): PhoneCommandResult {
+        return runCatching {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            when (direction) {
+                "up" -> {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                    PhoneCommandResult(true, "Volume badha diya.")
+                }
+                "down" -> {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                    PhoneCommandResult(true, "Volume kam kar diya.")
+                }
+                else -> {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                    PhoneCommandResult(true, "Sound mute kar diya.")
+                }
+            }
+        }.getOrElse { PhoneCommandResult(true, "Volume adjust nahi ho paya.") }
+    }
+
+    private fun performNav(action: Int, doneMsg: String): PhoneCommandResult {
+        val service = KayAiAccessibilityService.instance
+            ?: return PhoneCommandResult(true, "Iske liye Android Accessibility Settings mein KayAI ko ON karo.")
+        return if (service.performGlobalAction(action)) PhoneCommandResult(true, doneMsg, true)
+        else PhoneCommandResult(true, "Ye action abhi perform nahi ho paya.")
+    }
+
     fun execute(context: Context, command: String): PhoneCommandResult {
         LocalSkills.run(context, command)?.let { return PhoneCommandResult(true, it) }
-        val normalized = command.lowercase().trim().replace(Regex("[.!?,]+$"), "").replace(Regex("\\s+"), " ")
-        val relativeReminder = Regex("^(?:remind me in|reminder in)\\s+(\\d{1,4})\\s+(minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?(.+)$", RegexOption.IGNORE_CASE).matchEntire(normalized)
+        val normalized = normalizeDigits(command.lowercase().trim())
+            .replace(Regex("[.!?।,]+$"), "")
+            .replace(Regex("\\s+"), " ")
+
+        // Strip common wake/polite prefixes for direct command parsing.
+        var clean = normalized
+        listOf("hey kaya ", "ok kaya ", "hi kaya ", "kaya ", "zara ", "jara ", "please ", "bhai ", "yaar ")
+            .forEach { prefix -> if (clean.startsWith(prefix)) clean = clean.removePrefix(prefix).trim() }
+
+        // Relative reminders in English & Hindi.
+        val relativeReminder = Regex(
+            "^(?:remind me in|reminder in)\\s+(\\d{1,4})\\s+(minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?(.+)$",
+            RegexOption.IGNORE_CASE
+        ).matchEntire(clean)
         if (relativeReminder != null) {
             val amount = relativeReminder.groupValues[1].toLongOrNull() ?: 0L
             val unit = relativeReminder.groupValues[2].lowercase()
             val title = relativeReminder.groupValues[3].trim()
             val millis = if (unit.startsWith("h")) amount * 3_600_000L else amount * 60_000L
-            if (amount !in 1..10080 || title.isBlank()) return PhoneCommandResult(true, "Tell me a reminder time between 1 minute and 7 days, and what I should remind you about.")
+            if (amount !in 1..10080 || title.isBlank()) {
+                return PhoneCommandResult(true, "1 minute se 7 din ke beech ka reminder time batao.")
+            }
             return runCatching {
                 com.kayai.assistant.reminders.ReminderScheduler.schedule(context, title, System.currentTimeMillis() + millis)
-                PhoneCommandResult(true, "Reminder saved: $title.")
-            }.getOrElse { PhoneCommandResult(true, it.message ?: "Could not save reminder.") }
+                PhoneCommandResult(true, "Reminder set kar diya: $title.")
+            }.getOrElse { PhoneCommandResult(true, it.message ?: "Reminder save nahi hua.") }
         }
 
-        val alarmTime = Regex("^(?:set )?alarm (?:for|at) (\\d{1,2}):(\\d{2})$", RegexOption.IGNORE_CASE).matchEntire(normalized)
-        if (alarmTime != null) {
-            val hour = alarmTime.groupValues[1].toIntOrNull() ?: -1
-            val minute = alarmTime.groupValues[2].toIntOrNull() ?: -1
-            if (hour !in 0..23 || minute !in 0..59) return PhoneCommandResult(true, "Please say the alarm time in 24-hour HH:mm format.")
+        // Natural Hindi/Hinglish/English alarms (e.g. "subah 7 baje ka alarm laga do", "set alarm for 07:30").
+        val alarmPair = parseNaturalAlarm(clean)
+        if (alarmPair != null) {
+            val (hour, minute) = alarmPair
             return runCatching {
                 val intent = Intent(AlarmClock.ACTION_SET_ALARM)
                     .putExtra(AlarmClock.EXTRA_HOUR, hour)
@@ -43,14 +130,70 @@ internal object PhoneActionDispatcher {
                     .putExtra(AlarmClock.EXTRA_MESSAGE, "KayAI alarm")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(intent)
-                PhoneCommandResult(true, "Opening the alarm app to confirm your alarm.")
-            }.getOrElse { PhoneCommandResult(true, "Could not open the alarm app.") }
+                val formatted = String.format(Locale.US, "%02d:%02d", hour, minute)
+                PhoneCommandResult(true, "$formatted ka alarm khol diya hai, ek baar confirm kar do.", true)
+            }.getOrElse { PhoneCommandResult(true, "Alarm app nahi khul paya.") }
         }
 
-        val callTarget = Regex("^(?:call|phone|dial)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(normalized)?.groupValues?.get(1)
+        // Flashlight / Torch.
+        if (clean in setOf("torch on", "torch on karo", "flashlight on", "flashlight on karo", "torch jala do", "torch jalao", "light on karo", "टॉर्च ऑन करो", "टॉर्च चालू करो", "टॉर्च जलाओ", "फ्लैशलाइट ऑन करो")) {
+            return toggleTorch(context, true)
+        }
+        if (clean in setOf("torch off", "torch off karo", "torch band karo", "torch band", "flashlight off", "flashlight band karo", "light band karo", "टॉर्च बंद करो", "टॉर्च ऑफ करो", "फ्लैशलाइट बंद करो")) {
+            return toggleTorch(context, false)
+        }
+
+        // Volume.
+        if (clean in setOf("volume up", "volume badhao", "volume badha do", "awaz badhao", "awaz badha do", "sound badhao", "आवाज बढ़ाओ", "आवाज़ बढ़ाओ", "वॉल्यूम बढ़ाओ")) {
+            return adjustVolume(context, "up")
+        }
+        if (clean in setOf("volume down", "volume kam karo", "volume kam", "awaz kam karo", "awaz kam", "sound kam karo", "आवाज कम करो", "आवाज़ कम करो", "वॉल्यूम कम करो")) {
+            return adjustVolume(context, "down")
+        }
+        if (clean in setOf("mute", "mute karo", "sound mute", "awaz band karo", "silent karo", "म्यूट करो")) {
+            return adjustVolume(context, "mute")
+        }
+
+        // Battery, Time, Date (instant local answers).
+        if (listOf("battery kitni", "charge kitna", "battery percentage", "बैटरी कितनी", "चार्ज कितना").any { it in clean }) {
+            val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            return PhoneCommandResult(true, if (pct in 0..100) "Abhi phone mein $pct percent battery hai." else "Battery level check nahi ho paya.")
+        }
+        if (clean in setOf("time kya hua", "kitne baje hain", "kitna time hua", "time batao", "what time is it", "टाइम क्या हुआ", "कितने बजे हैं", "समय क्या हुआ")) {
+            val now = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
+            return PhoneCommandResult(true, "Abhi $now ho rahe hain.")
+        }
+        if (clean in setOf("aaj date kya hai", "aaj kya tarikh hai", "date batao", "today date", "आज तारीख क्या है", "आज डेट क्या है")) {
+            val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
+            return PhoneCommandResult(true, "Aaj $today hai.")
+        }
+
+        // Accessibility global navigation.
+        when (clean) {
+            "back jao", "go back", "piche jao", "बैक जाओ", "पीछे जाओ" ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_BACK, "Back kar diya.")
+            "home jao", "go home", "home screen", "होम जाओ", "होम स्क्रीन" ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_HOME, "Home screen par aa gaye.")
+            "recent apps", "recents kholo", "रीसेंट ऐप्स" ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps khol diye.")
+            "notification panel kholo", "notifications dikhao", "नोटिफिकेशन खोलो" ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Notification panel khol diya.")
+        }
+
+        // Camera shortcut.
+        if (clean in setOf("camera kholo", "open camera", "camera chalu karo", "photo khicho", "कैमरा खोलो")) {
+            return runCatching {
+                context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Camera khol rahi hoon.", true)
+            }.getOrElse { PhoneCommandResult(true, "Camera nahi khul paya.") }
+        }
+
+        // Direct contact calling fallback.
+        val callTarget = Regex("^(?:call|phone|dial)\\s+(.+)$", RegexOption.IGNORE_CASE).matchEntire(clean)?.groupValues?.get(1)
         if (callTarget != null) {
             if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                return PhoneCommandResult(true, "Contacts permission is required to find that person. Enable it in KayAI app permissions.")
+                return PhoneCommandResult(true, "Call karne ke liye Contacts permission chahiye. App settings mein allow karo.")
             }
             val matches = runCatching {
                 context.contentResolver.query(
@@ -69,25 +212,28 @@ internal object PhoneActionDispatcher {
                     }
                 }.orEmpty()
             }.getOrDefault(emptyList())
-            if (matches.isEmpty()) return PhoneCommandResult(true, "I couldn't find a phone number for $callTarget in your contacts.")
+            if (matches.isEmpty()) return PhoneCommandResult(true, "$callTarget naam ka number contacts mein nahi mila.")
             val chosen = matches.first()
             return runCatching {
                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", chosen.second, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                PhoneCommandResult(true, "I found ${chosen.first}. Review the number in your dialler and tap Call when ready.")
-            }.getOrElse { PhoneCommandResult(true, "Could not open the phone dialler.") }
+                PhoneCommandResult(true, "${chosen.first} ka number dialler mein khol diya hai.", true)
+            }.getOrElse { PhoneCommandResult(true, "Dialler nahi khul paya.") }
         }
 
+        // System intents.
         val systemIntent = when {
-            normalized in listOf("call", "dialer kholo", "dialer khol do", "phone kholo", "phone khol do", "कॉल खोलो", "फोन खोलो") ->
+            clean in listOf("call", "dialer kholo", "dialer khol do", "phone kholo", "phone khol do", "कॉल खोलो", "फोन खोलो") ->
                 Intent(Intent.ACTION_DIAL)
-            normalized in listOf("alarm kholo", "alarm khol do", "show alarms", "alarms kholo", "अलार्म खोलो") ->
+            clean in listOf("alarm kholo", "alarm khol do", "show alarms", "alarms kholo", "अलार्म खोलो") ->
                 Intent(AlarmClock.ACTION_SHOW_ALARMS)
-            normalized in listOf("open settings", "settings kholo", "settings khol do", "phone settings kholo", "फोन की सेटिंग खोलो") ->
+            clean in listOf("open settings", "settings kholo", "settings khol do", "phone settings kholo", "फोन की सेटिंग खोलो") ->
                 Intent(Settings.ACTION_SETTINGS)
-            normalized in listOf("open wifi settings", "wifi settings kholo", "वाईफाई सेटिंग खोलो") ->
+            clean in listOf("open wifi settings", "wifi settings kholo", "wifi kholo", "वाईफाई सेटिंग खोलो") ->
                 Intent(Settings.ACTION_WIFI_SETTINGS)
-            normalized in listOf("open bluetooth settings", "bluetooth settings kholo", "ब्लूटूथ सेटिंग खोलो") ->
+            clean in listOf("open bluetooth settings", "bluetooth settings kholo", "bluetooth kholo", "ब्लूटूथ सेटिंग खोलो") ->
                 Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            clean in listOf("accessibility settings", "accessibility kholo", "एक्सेसिबिलिटी सेटिंग खोलो") ->
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             else -> null
         }
         if (systemIntent != null) {
@@ -95,16 +241,18 @@ internal object PhoneActionDispatcher {
                 systemIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(systemIntent)
                 val description = when (systemIntent.action) {
-                    Intent.ACTION_DIAL -> "Opening the phone dialler."
-                    AlarmClock.ACTION_SHOW_ALARMS -> "Opening your alarms."
-                    Settings.ACTION_WIFI_SETTINGS -> "Opening Wi-Fi settings."
-                    Settings.ACTION_BLUETOOTH_SETTINGS -> "Opening Bluetooth settings."
-                    else -> "Opening Android Settings."
+                    Intent.ACTION_DIAL -> "Phone dialler khol rahi hoon."
+                    AlarmClock.ACTION_SHOW_ALARMS -> "Alarms khol rahi hoon."
+                    Settings.ACTION_WIFI_SETTINGS -> "Wi-Fi settings khol rahi hoon."
+                    Settings.ACTION_BLUETOOTH_SETTINGS -> "Bluetooth settings khol rahi hoon."
+                    Settings.ACTION_ACCESSIBILITY_SETTINGS -> "Accessibility settings khol rahi hoon."
+                    else -> "Android Settings khol rahi hoon."
                 }
                 PhoneCommandResult(true, description, true)
-            }.getOrElse { PhoneCommandResult(true, "I couldn't open Android Settings: " + (it.message ?: "unavailable")) }
+            }.getOrElse { PhoneCommandResult(true, "Settings nahi khul payi: " + (it.message ?: "unavailable")) }
         }
 
+        // Installed app launcher matching.
         val apps = runCatching {
             val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             @Suppress("DEPRECATION")
@@ -119,16 +267,18 @@ internal object PhoneActionDispatcher {
         if (!match.recognized) return PhoneCommandResult(false, match.message)
         if (match.targets.isEmpty()) return PhoneCommandResult(true, match.message)
         if (match.targets.size > 1) {
-            return PhoneCommandResult(true, "I found more than one matching app: " +
-                match.targets.joinToString(", ") { it.label } + ". Please say the full app name.")
+            return PhoneCommandResult(
+                true,
+                "Ek se zyada apps mil gaye: " + match.targets.joinToString(", ") { it.label } + ". Poora naam bolo."
+            )
         }
         val target = match.targets.single()
         return runCatching {
             val launch = context.packageManager.getLaunchIntentForPackage(target.packageName)
-                ?: throw IllegalStateException("Android did not provide a launch action for " + target.label)
+                ?: throw IllegalStateException("Launch action unavailable for " + target.label)
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launch)
-            PhoneCommandResult(true, "Opening " + target.label + ".", true)
-        }.getOrElse { PhoneCommandResult(true, "I couldn't open " + target.label + ": " + (it.message ?: "app unavailable")) }
+            PhoneCommandResult(true, "${target.label} khol rahi hoon.", true)
+        }.getOrElse { PhoneCommandResult(true, "${target.label} nahi khul paya: " + (it.message ?: "app unavailable")) }
     }
 }

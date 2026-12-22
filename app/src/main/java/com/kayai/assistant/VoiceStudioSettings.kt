@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private object KayAiVoiceProfile {
+private object VoiceStudioPrefs {
     const val PREFS = "kayai_voice_studio"
     const val MODE = "mode"
     const val LANGUAGE = "language"
@@ -77,13 +79,22 @@ private val voiceModes = listOf(
 internal fun VoiceStudioSettings() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { context.getSharedPreferences(KayAiVoiceProfile.PREFS, android.content.Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences(VoiceStudioPrefs.PREFS, android.content.Context.MODE_PRIVATE) }
     val store = remember { LocalVoiceLearningStore(context) }
     val recorder = remember { SttSampleRecorder(context) }
+    val previewEngine = remember { VoiceEngine(context) }
 
-    var mode by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.MODE, "CHULBULI") ?: "CHULBULI") }
-    var language by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.LANGUAGE, "hinglish") ?: "hinglish") }
-    var personality by remember { mutableStateOf(prefs.getString(KayAiVoiceProfile.PERSONALITY, KayAiVoiceProfile.DEFAULT_PERSONALITY) ?: KayAiVoiceProfile.DEFAULT_PERSONALITY) }
+    var mode by remember { mutableStateOf(prefs.getString(VoiceStudioPrefs.MODE, "CHULBULI") ?: "CHULBULI") }
+    var language by remember { mutableStateOf(prefs.getString(VoiceStudioPrefs.LANGUAGE, "hinglish") ?: "hinglish") }
+    var personality by remember { mutableStateOf(prefs.getString(VoiceStudioPrefs.PERSONALITY, VoiceStudioPrefs.DEFAULT_PERSONALITY) ?: VoiceStudioPrefs.DEFAULT_PERSONALITY) }
+    var allowNetworkVoice by remember { mutableStateOf(prefs.getBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, true)) }
+    var selectedVoiceId by remember { mutableStateOf(prefs.getString(VoiceEngine.KEY_VOICE_ID, "").orEmpty()) }
+    var baseRate by remember { mutableStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_RATE, VoiceEngine.DEFAULT_BASE_RATE)) }
+    var basePitch by remember { mutableStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_PITCH, VoiceEngine.DEFAULT_BASE_PITCH)) }
+    var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
+    var voiceMenu by remember { mutableStateOf(false) }
+    var installedVoices by remember { mutableStateOf<List<VoiceEngine.InstalledVoiceOption>>(emptyList()) }
+    var voiceTestStatus by remember { mutableStateOf<String?>(null) }
     var modeMenu by remember { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf(false) }
     var sampleLanguage by remember { mutableStateOf("hinglish") }
@@ -95,6 +106,8 @@ internal fun VoiceStudioSettings() {
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var profileStatus by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(previewEngine) { onDispose { previewEngine.release() } }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -126,6 +139,122 @@ internal fun VoiceStudioSettings() {
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            VoiceStudioSectionTitle("Natural Human Voice", Icons.Outlined.RecordVoiceOver)
+            Text(
+                "Agar awaaz robotic lag rahi hai to yahan se phone ki best Hindi neural voice chuno, speed aur pitch adjust karo, aur sunke test karo.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Natural neural voice (online allowed)", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                    Text("Google TTS ki natural HD Hindi voice use karega", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(
+                    checked = allowNetworkVoice,
+                    onCheckedChange = { enabled ->
+                        allowNetworkVoice = enabled
+                        prefs.edit().putBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, enabled).apply()
+                    }
+                )
+            }
+            androidx.compose.foundation.layout.Box {
+                val currentLabel = installedVoices.firstOrNull { it.id == selectedVoiceId }?.label
+                    ?: if (selectedVoiceId.isBlank()) "Auto-select best Hindi voice" else "Voice: ${selectedVoiceId.substringAfterLast('-')}"
+                OutlinedButton(
+                    onClick = {
+                        installedVoices = previewEngine.availableVoices()
+                        voiceMenu = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(currentLabel, maxLines = 1) }
+                DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Auto-select best Hindi voice") },
+                        onClick = {
+                            selectedVoiceId = ""
+                            prefs.edit().remove(VoiceEngine.KEY_VOICE_ID).apply()
+                            voiceMenu = false
+                        }
+                    )
+                    installedVoices.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                selectedVoiceId = option.id
+                                prefs.edit().putString(VoiceEngine.KEY_VOICE_ID, option.id).apply()
+                                voiceMenu = false
+                            }
+                        )
+                    }
+                }
+            }
+            Column {
+                Text("Bolne ki speed: ${"%.2f".format(baseRate)}x", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = baseRate,
+                    onValueChange = { baseRate = it },
+                    onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_RATE, baseRate).apply() },
+                    valueRange = 0.80f..1.25f
+                )
+                Text("Awaaz ka pitch: ${"%.2f".format(basePitch)}x", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = basePitch,
+                    onValueChange = { basePitch = it },
+                    onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch).apply() },
+                    valueRange = 0.85f..1.20f
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val started = previewEngine.speak("Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?") {
+                            voiceTestStatus = "Preview complete."
+                        }
+                        voiceTestStatus = if (started) "Bol rahi hoon…" else "Voice engine start ho raha hai, ek second baad try karo."
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Test voice") }
+                OutlinedButton(
+                    onClick = {
+                        baseRate = VoiceEngine.DEFAULT_BASE_RATE
+                        basePitch = VoiceEngine.DEFAULT_BASE_PITCH
+                        selectedVoiceId = ""
+                        allowNetworkVoice = true
+                        prefs.edit()
+                            .putFloat(VoiceEngine.KEY_BASE_RATE, baseRate)
+                            .putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch)
+                            .putBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, true)
+                            .remove(VoiceEngine.KEY_VOICE_ID)
+                            .apply()
+                        voiceTestStatus = "Natural defaults reset ho gaye."
+                    }
+                ) { Text("Reset") }
+            }
+            voiceTestStatus?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Auto-learn my style", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                    Text("Tumhare baat karne ke tareeke se seekhegi (${store.learnedTranscriptCount()} saved)", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
+                Switch(
+                    checked = autoLearn,
+                    onCheckedChange = { enabled ->
+                        autoLearn = enabled
+                        store.setAutoLearningEnabled(enabled)
+                    }
+                )
+            }
+
             VoiceStudioSectionTitle("Kaya Voice Studio", Icons.Outlined.RecordVoiceOver)
             Text(
                 "Yahan koi external speech model download nahi hota. Kaya apne Hindi, desi bolchaal aur Hinglish speech corpus ke examples collect karega. Abhi ye dataset preparation hai; acoustic model weights ki actual training alag engine phase hai.",
@@ -309,9 +438,9 @@ internal fun VoiceStudioSettings() {
             Button(
                 onClick = {
                     prefs.edit()
-                        .putString(KayAiVoiceProfile.MODE, mode)
-                        .putString(KayAiVoiceProfile.LANGUAGE, language)
-                        .putString(KayAiVoiceProfile.PERSONALITY, personality.trim())
+                        .putString(VoiceStudioPrefs.MODE, mode)
+                        .putString(VoiceStudioPrefs.LANGUAGE, language)
+                        .putString(VoiceStudioPrefs.PERSONALITY, personality.trim())
                         .apply()
                     profileStatus = "Voice personality save ho gayi."
                 },

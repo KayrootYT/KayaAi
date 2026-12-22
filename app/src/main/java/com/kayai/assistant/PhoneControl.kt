@@ -17,23 +17,30 @@ internal object PhoneControl {
     private var pending: Pending? = null
 
     private val callRe = listOf(
-        Regex("^(.+?)\\s+ko\\s+call\\s+(?:karo|lagao|laga do|kar do|kardo)$", RegexOption.IGNORE_CASE),
-        Regex("^call\\s+(?:karo|lagao)\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(.+?)\\s+(?:ko|को)\\s+(?:call|phone|कॉल|फोन|फ़ोन)\\s+(?:karo|lagao|laga do|kar do|kardo|karna|करो|लगाओ|लगा दो|कर दो|कर दे)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:call|phone|कॉल|फोन)\\s+(?:karo|lagao|laga do|करो|लगाओ)\\s+(.+)$", RegexOption.IGNORE_CASE),
         Regex("^(?:call|phone|dial)\\s+(.+)$", RegexOption.IGNORE_CASE),
     )
     private val smsRe = listOf(
-        Regex("^(.+?)\\s+ko\\s+sms\\s+(?:bhejo|karo)\\s+(.+)$", RegexOption.IGNORE_CASE),
-        Regex("^sms\\s+(?:bhejo|karo)\\s+(.+?)\\s+ko\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(.+?)\\s+(?:ko|को)\\s+(?:sms|message|msg|मैसेज|एसएमएस)\\s+(?:bhejo|karo|bhej do|bhej de|भेजो|करो|भेज दो|भेज दे)\\s+(?:ki\\s+|कि\\s+)?(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:sms|मैसेज)\\s+(?:bhejo|karo|भेजो|करो)\\s+(.+?)\\s+(?:ko|को)\\s+(?:ki\\s+|कि\\s+)?(.+)$", RegexOption.IGNORE_CASE),
     )
     private val waRe = listOf(
-        Regex("^(.+?)\\s+ko\\s+whatsapp\\s+(?:bhejo|karo)\\s+(.+)$", RegexOption.IGNORE_CASE),
-        Regex("^whatsapp\\s+(?:bhejo|karo)\\s+(.+?)\\s+ko\\s+(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(.+?)\\s+(?:ko|को)\\s+(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप)\\s+(?:bhejo|karo|par|pe|पर|पे)?\\s*(?:message|msg|मैसेज)?\\s*(?:bhejo|karo|bhej do|bhej de|भेजो|करो|भेज दो)?\\s+(?:ki\\s+|कि\\s+)?(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप)\\s+(?:bhejo|karo|भेजो|करो)\\s+(.+?)\\s+(?:ko|को)\\s+(?:ki\\s+|कि\\s+)?(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप)\\s+(?:par|pe|पर|पे)\\s+(.+?)\\s+(?:ko|को)\\s+(?:message|msg|मैसेज)\\s+(?:bhejo|karo|bhej do|bhej de|भेजो|करो|भेज दो)\\s+(?:ki\\s+|कि\\s+)?(.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:send|msg)\\s+(.+?)\\s+on\\s+whatsapp\\s+(.+)$", RegexOption.IGNORE_CASE),
     )
     private val mailRe = Regex("^email\\s+(?:bhejo|karo)\\s+(\\S+@\\S+)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
     private const val WA = "(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|वाट्सएप|व्हाट्सप्प)"
     private val hindiWa = Regex("^$WA\\s+(?:पे|पर|pe|par)\\s+(?:(?:मेरा|मेरे|mera|mere)\\s+(?:दोस्त|dost)\\s+(?:है\\s+|hai\\s+)?)?(.+?)\\s+(?:को|ko|उसको|usko)\\s+(?:(?:message|मैसेज)\\s+(?:कर\\s*(?:दे|दो)|karo|kar de|kar do)[,\\s]+)?(.+?)(?:\\s+(?:लिख\\s*(?:के|कर)|likh ?ke))?(?:\\s+(?:भेज\\s*(?:दे|दो)|भेजो|bhej de|bhej do|bhejo))?$", RegexOption.IGNORE_CASE)
-    private val playRe = Regex("^(?:(?:youtube|यूट्यूब)\\s+(?:पे|पर|में|pe|par|me)\\s+)?(.*?)\\s*(?:प्ले\\s*कर(?:\\s*(?:दो|दे))?|play\\s*(?:karo|kar do|kar de)|चलाओ|चला\\s*(?:दो|दे)|chalao|baja do|बजाओ|बजा\\s*(?:दो|दे))$", RegexOption.IGNORE_CASE)
+    private val playRe = Regex("^(?:(?:youtube|यूट्यूब)\\s+(?:पे|पर|में|pe|par|me)\\s+)?(.*?)\\s*(?:प्ले\\s*कर(?:\\s*(?:दो|दे))?|play\\s*(?:karo|kar do|kar de)|चलाओ|चला\\s*(?:दो|दे)|chalao|baja do|बजाओ|बजा\\s*(?:दो|दे)|lagao|लगाओ|लगा\\s*(?:दो|दे)|dikhao|दिखाओ)$", RegexOption.IGNORE_CASE)
+
+    fun hasPendingConfirmation(): Boolean {
+        val p = pending ?: return false
+        return System.currentTimeMillis() - p.at <= 60_000
+    }
 
     /** Sound-alike key so "रवि" matches "Ravi" (transliteration needs Android 10+). */
     private fun skeleton(text: String): List<String> {
@@ -58,14 +65,26 @@ internal object PhoneControl {
     fun run(context: Context, text: String): String? {
         val p = pending
         if (p != null) {
-            val said = text.lowercase().trim()
+            val said = text.lowercase().trim().trimEnd('.', '!', '?', '।')
             if (System.currentTimeMillis() - p.at > 60_000) pending = null
-            else if (said in setOf("haan", "ha", "yes", "bhejo", "kar do", "theek hai", "ok", "हाँ", "हां", "हा", "भेज दो", "भेज दे")) { pending = null; return p.run() }
-            else if (said in setOf("nahi", "no", "cancel", "ruko", "mat bhejo", "नहीं", "मत भेजो", "रुको")) { pending = null; return "Theek hai, cancel kar diya." }
+            else if (said in setOf(
+                    "haan", "ha", "haa", "yes", "yup", "sure", "bhejo", "bhej do", "bhej de",
+                    "kar do", "kardo", "theek hai", "thik hai", "ok", "okay", "bilkul",
+                    "हाँ", "हां", "हा", "बिल्कुल", "ठीक है", "भेजो", "भेज दो", "भेज दे", "कर दो"
+                )) {
+                pending = null
+                return p.run()
+            } else if (said in setOf(
+                    "nahi", "na", "no", "nope", "cancel", "ruko", "mat bhejo", "rehne do",
+                    "नहीं", "ना", "मत भेजो", "रुको", "कैंसल", "रहने दो"
+                )) {
+                pending = null
+                return "Theek hai, cancel kar diya."
+            }
         }
-        when (text.lowercase().trim()) {
-            "call utha lo", "call uthao", "phone uthao" -> return answer(context, true)
-            "call kaat do", "call cut karo", "phone kaato" -> return answer(context, false)
+        when (text.lowercase().trim().trimEnd('.', '!', '?', '।')) {
+            "call utha lo", "call uthao", "phone uthao", "कॉल उठाओ", "फोन उठाओ" -> return answer(context, true)
+            "call kaat do", "call cut karo", "phone kaato", "कॉल काटो", "फोन काटो" -> return answer(context, false)
         }
         hindiWa.matchEntire(text.trim())?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
         playRe.matchEntire(text.trim())?.let { m ->

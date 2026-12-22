@@ -11,57 +11,207 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Toast
-import com.kayai.assistant.ai.KayAiSpeechStyle
-import com.kayai.assistant.ai.KayAiVoiceProfile
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.widget.Toast
+import com.kayai.assistant.ai.KayAiEmotionEngine
+import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.ai.KayAiVoiceProfile
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Uses the Android-installed system TTS voice; KayaAI does not download a third-party voice model. */
+/**
+ * Natural speech output using Android's best installed TTS voice (preferring neural/high-quality
+ * Hindi and Indian-English voices) with emotion-aware rate & pitch, sentence phrasing, and safer
+ * barge-in detection.
+ */
 internal class VoiceEngine(private val context: Context) {
+    data class InstalledVoiceOption(
+        val id: String,
+        val label: String,
+        val language: String,
+        val quality: Int,
+        val requiresNetwork: Boolean
+    )
+
     private val main = Handler(Looper.getMainLooper())
+    private val prefs = context.applicationContext.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
     @Volatile private var generation = 0
     @Volatile private var monitoring = false
+    @Volatile private var speechStartedAt = 0L
     private var monitor: Thread? = null
     @Volatile private var monitorRecord: AudioRecord? = null
     @Volatile private var track: AudioTrack? = null
     var onBargeIn: () -> Unit = {}
     private var onFinished: () -> Unit = {}
     @Volatile private var ttsReady = false
-    private val systemTts = TextToSpeech(context.applicationContext) { result ->
+    @Volatile private var systemTtsRef: TextToSpeech? = null
+    private val systemTts: TextToSpeech = TextToSpeech(context.applicationContext) { result ->
         ttsReady = result == TextToSpeech.SUCCESS
         if (ttsReady) {
-            runCatching { systemTtsRef?.language = Locale("hi", "IN") }
+            systemTtsRef?.let { engine ->
+                runCatching {
+                    engine.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    applyBestVoice(engine, preferHindi = true)
+                }
+            }
         }
     }
-    @Volatile private var systemTtsRef: TextToSpeech? = null
-    init { systemTtsRef = systemTts }
 
+    init {
+        systemTtsRef = systemTts
+    }
+
+    /** Returns installed Hindi and Indian-English voices sorted by naturalness/quality. */
+    fun availableVoices(): List<InstalledVoiceOption> {
+        val engine = systemTtsRef ?: return emptyList()
+        if (!ttsReady) return emptyList()
+        return runCatching {
+            engine.voices.orEmpty()
+                .filter { v ->
+                    val lang = v.locale?.language.orEmpty()
+                    val country = v.locale?.country.orEmpty()
+                    lang.equals("hi", true) || (lang.equals("en", true) && country.equals("IN", true))
+                }
+                .sortedWith(
+                    compareByDescending<Voice> { it.locale?.language.equals("hi", true) }
+                        .thenByDescending { it.quality }
+                        .thenBy { it.latency }
+                        .thenBy { it.name }
+                )
+                .map { v ->
+                    val langTag = if (v.locale?.language.equals("hi", true)) "Hindi" else "English (IN)"
+                    val qualityTag = when {
+                        v.quality >= Voice.QUALITY_VERY_HIGH -> "Neural / Very High"
+                        v.quality >= Voice.QUALITY_HIGH -> "High"
+                        v.quality >= Voice.QUALITY_NORMAL -> "Normal"
+                        else -> "Basic"
+                    }
+                    val netTag = if (v.isNetworkConnectionRequired) " • Online" else " • Offline"
+                    InstalledVoiceOption(
+                        id = v.name,
+                        label = "$langTag • $qualityTag$netTag (${v.name.substringAfterLast('-')})",
+                        language = v.locale?.language.orEmpty(),
+                        quality = v.quality,
+                        requiresNetwork = v.isNetworkConnectionRequired
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    fun isReady(): Boolean = ttsReady
+
+    /** Cleans markdown, URLs, emojis, and internal directives so speech sounds human. */
+    fun normalizeForSpeech(raw: String): String =
+        KayAiEmotionEngine.interpret(raw).text
+            .replace(Regex("""\[\[KAYA_[^\]]{0,200}\]\]""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("```[\\s\\S]*?```"), " code ")
+            .replace(Regex("https?://\\S+"), " ")
+            .replace(Regex("[*_#`~>|]+"), " ")
+            .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), " ") // strip emojis
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    /** Splits at natural sentence boundaries rather than interrupting on every comma. */
     fun chunks(text: String): List<String> =
-        text.replace(Regex("[*_#`]+"), "").trim()
-            .split(Regex("(?<=[.!?।,])\\s+|\\n+"))
-            .filter { it.isNotBlank() }.flatMap { it.chunked(350) }.take(40)
+        normalizeForSpeech(text)
+            .split(Regex("(?<=[.!?।])\\s+|\\n+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .flatMap { sentence -> if (sentence.length <= 360) listOf(sentence) else sentence.chunked(360) }
+            .take(40)
 
-    /** Returns false when the Android system voice is unavailable or still initializing. */
-    fun speak(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL, finished: () -> Unit): Boolean {
+    private fun detectPreferHindi(text: String): Boolean {
+        val devanagari = text.count { it.code in 0x0900..0x097F }
+        if (devanagari >= 2) return true
+        val lower = text.lowercase()
+        val hinglishHints = listOf(
+            "hai", "hoon", "hun", "nahi", "haan", "theek", "karo", "khol", "bhej", "yaar",
+            "aaj", "kal", "mera", "meri", "tum", "aap", "main", "kya", "kyun", "acha", "achha", "bhai", "chalo"
+        )
+        return hinglishHints.any { Regex("\\b$it\\b").containsMatchIn(lower) }
+    }
+
+    private fun applyBestVoice(engine: TextToSpeech, preferHindi: Boolean) {
+        val allowNetwork = prefs.getBoolean(KEY_ALLOW_NETWORK_VOICE, true)
+        val preferredId = prefs.getString(KEY_VOICE_ID, "").orEmpty().takeIf { it.isNotBlank() }
+        val voices = runCatching { engine.voices.orEmpty().toList() }.getOrDefault(emptyList())
+        val targetLang = if (preferHindi) "hi" else "en"
+        val candidates = voices.map { v ->
+            KayAiTtsVoiceCandidate(
+                id = v.name,
+                language = v.locale?.language.orEmpty(),
+                quality = v.quality,
+                latency = v.latency,
+                requiresNetwork = v.isNetworkConnectionRequired
+            )
+        }
+        val selected = KayAiTtsVoiceSelector.selectPreferred(
+            candidates = candidates,
+            languagePrefix = targetLang,
+            preferredId = if (preferHindi) preferredId else null,
+            allowNetwork = allowNetwork
+        )
+        val chosenVoice = selected?.let { pick -> voices.firstOrNull { it.name == pick.id } }
+        if (chosenVoice != null) {
+            runCatching {
+                engine.voice = chosenVoice
+                engine.language = chosenVoice.locale
+            }
+        } else {
+            val fallback = if (preferHindi) Locale("hi", "IN") else Locale("en", "IN")
+            runCatching {
+                val res = engine.setLanguage(fallback)
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.language = Locale("hi", "IN")
+                }
+            }
+        }
+    }
+
+    /**
+     * Speaks text with natural rate, pitch, voice selection, and sentence pacing.
+     * Pass [applyProfileOffset] = false when the caller already ran KayAiVoiceProfile.speechStyle().
+     */
+    fun speak(
+        text: String,
+        style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
+        applyProfileOffset: Boolean = true,
+        finished: () -> Unit
+    ): Boolean {
         val parts = chunks(text)
         val engine = systemTtsRef
         if (parts.isEmpty() || engine == null || !ttsReady) {
-            Toast.makeText(context, "Android system voice is still starting. Try again shortly.", Toast.LENGTH_SHORT).show()
+            if (!ttsReady) {
+                Toast.makeText(context, "Voice engine abhi start ho raha hai. Ek second mein phir try karo.", Toast.LENGTH_SHORT).show()
+            }
             return false
         }
         stop()
         val id = generation
         onFinished = finished
-        val speed = KayAiVoiceProfile.speechStyle(context, style).rate
-        runCatching {
-            engine.language = Locale("hi", "IN")
-            engine.setSpeechRate(speed.coerceIn(0.75f, 1.35f))
+        val resolved = if (applyProfileOffset) KayAiVoiceProfile.speechStyle(context, style) else style
+        val userRate = prefs.getFloat(KEY_BASE_RATE, DEFAULT_BASE_RATE).coerceIn(0.80f, 1.25f)
+        val userPitch = prefs.getFloat(KEY_BASE_PITCH, DEFAULT_BASE_PITCH).coerceIn(0.85f, 1.20f)
+        // Map emotion multiplier around KayAiSpeechStyle.NEUTRAL (1.12 rate, 1.02 pitch) onto calmer human defaults.
+        val rate = (userRate * (resolved.rate / KayAiSpeechStyle.NEUTRAL.rate)).coerceIn(0.78f, 1.32f)
+        val pitch = (userPitch * (resolved.pitch / KayAiSpeechStyle.NEUTRAL.pitch)).coerceIn(0.82f, 1.25f)
+        val preferHindi = detectPreferHindi(parts.joinToString(" "))
+        speechStartedAt = System.currentTimeMillis()
+        return runCatching {
+            applyBestVoice(engine, preferHindi)
+            engine.setSpeechRate(rate)
+            engine.setPitch(pitch)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) = Unit
                 override fun onDone(utteranceId: String?) {
@@ -75,39 +225,18 @@ internal class VoiceEngine(private val context: Context) {
             })
             startMonitor()
             parts.forEachIndexed { index, part ->
-                val utteranceId = if (index == parts.lastIndex) "kaya-$id-last" else "kaya-$id-$index"
-                engine.speak(part, if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
-                    android.os.Bundle(), utteranceId)
+                val isLast = index == parts.lastIndex
+                val utteranceId = if (isLast) "kaya-$id-last" else "kaya-$id-$index"
+                val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                engine.speak(part, queueMode, Bundle(), utteranceId)
+                if (!isLast) {
+                    engine.playSilentUtterance(140L, TextToSpeech.QUEUE_ADD, "kaya-$id-pause-$index")
+                }
             }
             true
         }.getOrElse {
             stopMonitor()
             false
-        }
-    }
-
-    private fun play(id: Int, samples: FloatArray, rate: Int) {
-        if (samples.isEmpty()) return
-        val pcm = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767).toInt().toShort() }
-        val player = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(pcm.size * 2)
-            .build()
-        try {
-            player.write(pcm, 0, pcm.size)
-            track = player
-            if (id != generation) return
-            player.play()
-            val deadline = System.currentTimeMillis() + pcm.size * 1000L / rate + 500
-            while (id == generation && player.playbackHeadPosition < pcm.size &&
-                System.currentTimeMillis() < deadline) Thread.sleep(20)
-        } finally {
-            if (track === player) track = null
-            player.release()
         }
     }
 
@@ -137,19 +266,31 @@ internal class VoiceEngine(private val context: Context) {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val rate = 16_000
         val frame = rate / 25
-        val minBuffer = AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO,
-            android.media.AudioFormat.ENCODING_PCM_16BIT)
+        val minBuffer = AudioRecord.getMinBufferSize(
+            rate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
         if (minBuffer <= 0) return
         val record = runCatching {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
-                android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT,
-                max(minBuffer, frame * 4))
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                max(minBuffer, frame * 4)
+            )
         }.getOrNull() ?: return
-        if (record.state != AudioRecord.STATE_INITIALIZED) { record.release(); return }
-        val echoCanceler = if (AcousticEchoCanceler.isAvailable())
-            runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
-        val noiseSuppressor = if (NoiseSuppressor.isAvailable())
-            runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull() else null
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return
+        }
+        val echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+            runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
+        val noiseSuppressor = if (NoiseSuppressor.isAvailable()) {
+            runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        } else null
         monitorRecord = record
         monitoring = true
         val id = generation
@@ -166,14 +307,25 @@ internal class VoiceEngine(private val context: Context) {
                         if (!monitoring || id != generation) break
                         continue
                     }
+                    // Ignore the first second so speaker onset does not trigger self-barge-in.
+                    if (System.currentTimeMillis() - speechStartedAt < 900L) continue
                     var sum = 0L
                     for (i in 0 until n) sum += abs(buffer[i].toInt())
                     val level = sum.toDouble() / n
-                    if (seen < 12) { floor = (floor * seen + level) / (seen + 1); seen++; continue }
-                    loud = if (level > max(floor * 2.5, 900.0)) loud + 1 else 0
-                    if (loud >= 5) {
+                    if (seen < 15) {
+                        floor = (floor * seen + level) / (seen + 1)
+                        seen++
+                        continue
+                    }
+                    loud = if (level > max(floor * 3.2, 1600.0)) loud + 1 else 0
+                    if (loud >= 6) {
                         monitoring = false
-                        main.post { if (id == generation) { stop(); onBargeIn() } }
+                        main.post {
+                            if (id == generation) {
+                                stop()
+                                onBargeIn()
+                            }
+                        }
                     }
                 }
             } finally {
@@ -199,5 +351,15 @@ internal class VoiceEngine(private val context: Context) {
             runCatching { activeThread.join(500) }
         }
         if (activeThread?.isAlive != true) monitor = null
+    }
+
+    companion object {
+        const val VOICE_PREFS = "kayai_voice_studio"
+        const val KEY_VOICE_ID = "tts_voice_id"
+        const val KEY_ALLOW_NETWORK_VOICE = "tts_allow_network"
+        const val KEY_BASE_RATE = "tts_base_rate"
+        const val KEY_BASE_PITCH = "tts_base_pitch"
+        const val DEFAULT_BASE_RATE = 0.96f
+        const val DEFAULT_BASE_PITCH = 1.00f
     }
 }

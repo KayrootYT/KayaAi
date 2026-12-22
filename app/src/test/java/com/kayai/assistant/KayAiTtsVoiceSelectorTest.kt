@@ -39,4 +39,31 @@ class KayAiTtsVoiceSelectorTest {
         )
         assertNull(selected)
     }
+
+    @Test
+    fun selectPreferredPicksNeuralNetworkHindiWhenAllowed() {
+        val selected = KayAiTtsVoiceSelector.selectPreferred(
+            candidates = listOf(
+                KayAiTtsVoiceCandidate("hi-in-x-compact-local", "hi", 300, 50, false),
+                KayAiTtsVoiceCandidate("hi-in-x-hia-network", "hi", 500, 120, true)
+            ),
+            languagePrefix = "hi",
+            allowNetwork = true
+        )
+        assertEquals("hi-in-x-hia-network", selected?.id)
+    }
+
+    @Test
+    fun selectPreferredHonorsExplicitVoiceId() {
+        val selected = KayAiTtsVoiceSelector.selectPreferred(
+            candidates = listOf(
+                KayAiTtsVoiceCandidate("hi-in-x-hia-local", "hi", 400, 80, false),
+                KayAiTtsVoiceCandidate("hi-in-x-hie-local", "hi", 500, 80, false)
+            ),
+            languagePrefix = "hi",
+            preferredId = "hi-in-x-hia-local",
+            allowNetwork = true
+        )
+        assertEquals("hi-in-x-hia-local", selected?.id)
+    }
 }

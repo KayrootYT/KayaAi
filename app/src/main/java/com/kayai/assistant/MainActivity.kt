@@ -276,34 +276,24 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         }
         val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
         messages.add(userMessage)
-        store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
         activeJob = scope.launch {
             busy = true
             try {
-                val featurePrefs = context.getSharedPreferences("kayai_feature_data", android.content.Context.MODE_PRIVATE)
-                val assistantRules = buildString {
-                    append(featurePrefs.getString("assistant_rules", "").orEmpty().trim().take(3_000))
-                    append("\\n[CHARACTER / RESPONSE STYLE]\\n")
-                    append(featurePrefs.getString("character_profile", "Warm, natural, confident Hindi-English assistant.").orEmpty().trim().take(2_000))
-                    append("\\n[SOUL / CORE VALUES]\\n")
-                    append(featurePrefs.getString("soul_profile", "Be honest, helpful, respect privacy, and ask before sensitive actions.").orEmpty().trim().take(2_000))
-                    append("\\n[USER-DEFINED SKILLS]\\n")
-                    append(featurePrefs.getString("skills_profile", "").orEmpty().trim().take(3_000))
-                }.take(8_000)
-                val history = messages.takeLast(20).map { message ->
-                    val text = if (message.id == userMessage.id && assistantRules.isNotBlank()) {
-                        "Assistant rules (follow these):\n$assistantRules\n\n${message.text}"
-                    } else message.text
-                    GeminiTurn(if (message.fromUser) "user" else "model", text)
+                val result = FeatureAiService.converse(context, cleanPrompt, persistToChatStore = true)
+                val displayText = buildString {
+                    append(result.text)
+                    if (result.actionNotes.isNotEmpty()) {
+                        append("\n\n")
+                        append(result.actionNotes.joinToString("\n") { "• $it" })
+                    }
                 }
-                val answer = FeatureAiService.generateConversationResponse(context, history)
-                val reply = ChatMessage(System.currentTimeMillis(), answer, false)
+                val reply = ChatMessage(System.currentTimeMillis(), displayText, false)
                 messages.add(reply)
-                store.append(StoredMessage(reply.id, reply.text, false, reply.id))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 error = "Response cancelled."
                 throw cancelled
             } catch (failure: Exception) {
+                messages.removeAll { it.id == userMessage.id }
                 error = failure.message ?: "Unable to get a response. Check your connection and API key."
             } finally {
                 busy = false
@@ -382,33 +372,116 @@ private fun MessageBubble(message: ChatMessage) {
 
 @Composable
 private fun MemoryScreen(store: MemoryStore) {
+    val context = LocalContext.current
+    val learningStore = remember { com.kayai.assistant.voice.LocalVoiceLearningStore(context) }
     val memories = remember { mutableStateListOf<String>() }
+    val skills = remember { mutableStateListOf<Pair<String, String>>() }
     var draft by remember { mutableStateOf("") }
+    var skillName by remember { mutableStateOf("") }
+    var skillInstruction by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { memories.clear(); memories.addAll(store.all()) }
+    val learnedCount = remember(memories.size, skills.size) { learningStore.learnedTranscriptCount() }
+    val autoLearnEnabled = remember { learningStore.isAutoLearningEnabled() }
 
-    Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Your memories", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Text("These notes stay on this device. Add only information you want KayAI to retain. You can remove any item or clear all.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), label = { Text("Add a memory") }, maxLines = 3)
-            Button(onClick = {
-                runCatching { store.add(draft) }.onSuccess { memories.clear(); memories.addAll(store.all()); draft = "" }
-            }, enabled = draft.isNotBlank(), modifier = Modifier.padding(start = 6.dp)) { Text("Add") }
+    LaunchedEffect(Unit) {
+        memories.clear(); memories.addAll(store.all())
+        skills.clear(); skills.addAll(LocalSkills.listSkills(context))
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Kaya Brain & Memory", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Ye saari yaadein, skills aur style patterns phone par hi save rehte hain aur Voice + Chat dono mein connected hain.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("${memories.size} saved", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { confirmClear = true }, enabled = memories.isNotEmpty()) { Text("Clear all") }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(20.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${memories.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Yaadein", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${skills.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Skills", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$learnedCount", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(if (autoLearnEnabled) "Style (ON)" else "Style (OFF)", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(memories) { memory ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(memory, Modifier.weight(1f))
-                        TextButton(onClick = { store.remove(memory); memories.remove(memory) }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete memory")
+        item {
+            Text("Saved memories", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), label = { Text("Add a memory") }, maxLines = 3)
+                Button(onClick = {
+                    runCatching { store.add(draft) }.onSuccess { memories.clear(); memories.addAll(store.all()); draft = "" }
+                }, enabled = draft.isNotBlank(), modifier = Modifier.padding(start = 6.dp)) { Text("Add") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${memories.size} saved", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { confirmClear = true }, enabled = memories.isNotEmpty()) { Text("Clear all") }
+            }
+        }
+        items(memories) { memory ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(memory, Modifier.weight(1f))
+                    TextButton(onClick = { store.remove(memory); memories.remove(memory) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete memory")
+                    }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(8.dp))
+            Text("Kaya Skills", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Kaya ko custom kaam sikhao (e.g. name: \"morning brief\", instruction: \"Aaj ke reminders aur notes batao\"). Chat ya Voice mein bas \"skill <name>\" bolo!",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(skillName, { skillName = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Skill name") }, singleLine = true)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(skillInstruction, { skillInstruction = it.take(500) }, Modifier.fillMaxWidth(), label = { Text("Kaya ko kya karna hai?") }, maxLines = 3)
+            Spacer(Modifier.height(6.dp))
+            Button(
+                onClick = {
+                    runCatching { LocalSkills.saveSkill(context, skillName, skillInstruction) }
+                        .onSuccess {
+                            skills.clear(); skills.addAll(LocalSkills.listSkills(context))
+                            skillName = ""; skillInstruction = ""
                         }
+                },
+                enabled = skillName.isNotBlank() && skillInstruction.isNotBlank()
+            ) { Text("Save skill") }
+        }
+        items(skills, key = { "skill_${it.first}" }) { (name, instruction) ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(16.dp)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                        Text(instruction, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                    }
+                    TextButton(onClick = {
+                        LocalSkills.deleteSkill(context, name)
+                        skills.removeAll { it.first == name }
+                    }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete skill")
                     }
                 }
             }

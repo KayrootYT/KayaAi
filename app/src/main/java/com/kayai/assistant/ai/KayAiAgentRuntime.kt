@@ -1,10 +1,16 @@
 package com.kayai.assistant.ai
 
 import android.content.Context
+import com.kayai.assistant.LocalSkills
 import com.kayai.assistant.data.MemoryStore
+import com.kayai.assistant.reminders.ReminderScheduler
 import com.kayai.assistant.security.SecureSecretStore
+import com.kayai.assistant.voice.LocalVoiceLearningStore
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -47,19 +53,79 @@ internal class KayAiAgentRuntime(context: Context) {
     private val secretStore = SecureSecretStore(appContext)
 
     fun prepareUserText(query: String, plan: KayAiAgentPlanner.Plan = KayAiAgentPlanner.plan(query)): String {
-        if (!plan.shouldRetrieveMemory) return query
-        val queryTokens = tokens(query)
-        if (queryTokens.isEmpty()) return query
-        val relevant = memoryStore.all().mapNotNull { memory ->
-            val memoryTokens = tokens(memory)
-            val overlap = queryTokens.count { it in memoryTokens }
-            val score = overlap.toDouble() / (queryTokens.size + memoryTokens.size - overlap).coerceAtLeast(1)
-            if (score >= 0.12) memory to score else null
-        }.sortedByDescending { it.second }.take(3).map { it.first }
+        val relevant = if (plan.shouldRetrieveMemory) findRelevantMemories(query) else emptyList()
         if (relevant.isEmpty()) return query
         val context = relevant.joinToString("\n") { "- " + it.take(350) }
         return "Relevant saved KayAI memories (use only if helpful; current user request takes priority):\n" +
             context + "\n\nCurrent user request:\n" + query
+    }
+
+    /**
+     * Unified Kaya brain context shared by Chat, Voice (JarvisScreen), and Overlay.
+     * Connects personality, soul, user-defined skills, saved memories, pending reminders,
+     * learned speaking-style hints, emotion policy, and phone-action capabilities.
+     */
+    fun buildSystemContext(query: String): String {
+        val featurePrefs = appContext.getSharedPreferences("kayai_feature_data", Context.MODE_PRIVATE)
+        val voiceProfile = KayAiVoiceProfile.instructions(appContext)
+        val rules = featurePrefs.getString("assistant_rules", "").orEmpty().trim().take(2_000)
+        val character = featurePrefs.getString("character_profile", "").orEmpty().trim().take(1_500)
+        val soul = featurePrefs.getString("soul_profile", "").orEmpty().trim().take(1_500)
+        val profileSkills = featurePrefs.getString("skills_profile", "").orEmpty().trim().take(1_500)
+
+        val localSkills = runCatching { LocalSkills.listSkills(appContext) }.getOrDefault(emptyList())
+        val allMemories = runCatching { MemoryStore(appContext).all() }.getOrDefault(emptyList())
+        val relevant = findRelevantMemories(query)
+        val coreMemories = (relevant + allMemories.takeLast(12)).distinct().take(15)
+        val pendingReminders = runCatching {
+            ReminderScheduler.all(appContext).filterNot { it.title.startsWith(LocalSkills.DIGEST) }.take(6)
+        }.getOrDefault(emptyList())
+        val styleHints = runCatching { LocalVoiceLearningStore(appContext).speakingStyleHints() }.getOrDefault("")
+        val nowDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
+        val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
+
+        return buildString {
+            appendLine("You are Kaya (काया), a warm, natural, human-like personal AI companion on the user's Android phone.")
+            appendLine("Current local date/time: $nowDate, $nowTime.")
+            appendLine("Voice character & language: $voiceProfile")
+            appendLine("Speak naturally like a real Indian friend in conversation. Do NOT sound robotic, stiff, or textbook-like.")
+            appendLine("Never repeat the user's question back. Keep normal spoken replies concise (1-3 short natural sentences); go detailed only when asked.")
+            appendLine("Avoid bullet lists, asterisks, markdown, or emojis in spoken replies unless specifically requested.")
+            if (rules.isNotBlank()) appendLine("\n[ASSISTANT RULES]\n$rules")
+            if (character.isNotBlank()) appendLine("\n[CHARACTER]\n$character")
+            if (soul.isNotBlank()) appendLine("\n[SOUL / VALUES]\n$soul")
+            if (profileSkills.isNotBlank()) appendLine("\n[USER SKILLS PROFILE]\n$profileSkills")
+            if (localSkills.isNotEmpty()) {
+                appendLine("\n[SAVED KAYA SKILLS]")
+                localSkills.take(15).forEach { (name, desc) ->
+                    appendLine("- $name: ${desc.take(160)}")
+                }
+            }
+            if (coreMemories.isNotEmpty()) {
+                appendLine("\n[SAVED MEMORIES ABOUT THE USER]")
+                coreMemories.forEach { appendLine("- ${it.take(300)}") }
+            }
+            if (pendingReminders.isNotEmpty()) {
+                appendLine("\n[PENDING REMINDERS]")
+                pendingReminders.forEach { appendLine("- ${it.title.take(120)}") }
+            }
+            if (styleHints.isNotBlank()) {
+                appendLine("\n[LEARNED USER SPEAKING STYLE]\n$styleHints")
+            }
+            appendLine("\n${KayAiEmotionPolicy.instructions()}")
+            appendLine("\n${KayAiActionEngine.instructions()}")
+        }.trim()
+    }
+
+    private fun findRelevantMemories(query: String): List<String> {
+        val queryTokens = tokens(query)
+        if (queryTokens.isEmpty()) return emptyList()
+        return memoryStore.all().mapNotNull { memory ->
+            val memoryTokens = tokens(memory)
+            val overlap = queryTokens.count { it in memoryTokens }
+            val score = overlap.toDouble() / (queryTokens.size + memoryTokens.size - overlap).coerceAtLeast(1)
+            if (score >= 0.12) memory to score else null
+        }.sortedByDescending { it.second }.take(5).map { it.first }
     }
 
     fun record(

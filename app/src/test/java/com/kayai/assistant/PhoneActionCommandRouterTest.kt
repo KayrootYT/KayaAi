@@ -47,4 +47,9 @@ class PhoneActionCommandRouterTest {
         assertTrue(missing.targets.isEmpty())
         assertTrue(missing.message.contains("instagram", ignoreCase = true))
     }
+
+    @Test fun resolvesBareAppNameAndCasualHindiPrefixes() {
+        assertEquals("com.whatsapp", PhoneActionCommandRouter.resolve("WhatsApp", apps).targets.single().packageName)
+        assertEquals("com.google.android.youtube", PhoneActionCommandRouter.resolve("Hey Kaya zara YouTube chala do yaar", apps).targets.single().packageName)
+    }
 }
