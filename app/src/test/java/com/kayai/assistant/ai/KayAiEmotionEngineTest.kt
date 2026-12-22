@@ -1,0 +1,32 @@
+package com.kayai.assistant.ai
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KayAiEmotionEngineTest {
+    @Test fun parsesEmotionAndRemovesDirective() {
+        val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:0.8]]Yay! Bahut achha.")
+        assertEquals("Yay! Bahut achha.", result.text)
+        assertEquals(KayAiEmotion.JOY, result.style.emotion)
+        assertEquals(0.8f, result.style.intensity, 0.001f)
+    }
+
+    @Test fun unknownOrMissingDirectiveFallsBackToNeutral() {
+        val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:UNKNOWN:0.9]]Hello")
+        assertEquals("Hello", result.text)
+        assertEquals(KayAiEmotion.NEUTRAL, result.style.emotion)
+        assertEquals(KayAiSpeechStyle.NEUTRAL.rate, result.style.rate, 0.001f)
+    }
+
+    @Test fun intensityIsClamped() {
+        val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:ANGER:4.2]]Please stop.")
+        assertEquals(1f, result.style.intensity, 0.001f)
+        assertTrue(result.style.pitch <= 1.30f)
+    }
+
+    @Test fun removesMultipleDirectives() {
+        val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:0.5]]Hi [[KAYA_EMOTION:ANGER:0.2]]")
+        assertEquals("Hi", result.text)
+    }
+}
