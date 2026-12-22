@@ -56,10 +56,17 @@ class MayaOverlayService : Service() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.setLanguage(Locale("hi", "IN"))
-                val preferred = tts?.voices.orEmpty()
-                    .filter { it.locale.language == "hi" && !it.isNetworkConnectionRequired }
-                    .maxWithOrNull(compareBy<android.speech.tts.Voice> { it.quality }.thenBy { it.latency })
-                if (preferred != null) tts?.voice = preferred
+                val voices = tts?.voices.orEmpty()
+                val preferredName = KayAiTtsVoiceSelector.select(voices.map { voice ->
+                    KayAiTtsVoiceCandidate(
+                        id = voice.name,
+                        language = voice.locale.language,
+                        quality = voice.quality,
+                        latency = voice.latency,
+                        requiresNetwork = voice.isNetworkConnectionRequired
+                    )
+                })?.id
+                voices.firstOrNull { it.name == preferredName }?.let { tts?.voice = it }
                 tts?.setSpeechRate(1.12f)
                 tts?.setPitch(1.02f)
             }
