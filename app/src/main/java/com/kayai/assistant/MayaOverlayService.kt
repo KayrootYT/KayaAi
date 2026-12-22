@@ -20,6 +20,7 @@ import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
 import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiVoiceProfile
+import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.*
 import java.util.Locale
 
@@ -36,6 +37,10 @@ class MayaOverlayService : Service() {
     private var tappedAt = 0L
     private var failures = 0
     private var busy = false
+    private val turnController = KayAiConversationTurnController()
+    private var listeningTurn = turnController.beginListening()
+    private var responseJob: Job? = null
+    private val conversationHistory = mutableListOf<GeminiTurn>()
     private val relisten = Runnable { listen() }
     private val wake = Regex("^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kay|के|काय)(?:\\s*(?:ai|एआई))?|kay ?ai|के ?एआई)(?=[\\s,]|$)[\\s,]*", RegexOption.IGNORE_CASE)
 
@@ -133,8 +138,16 @@ class MayaOverlayService : Service() {
                     p.x = startX + (e.rawX - downX).toInt(); p.y = startY + (e.rawY - downY).toInt()
                     wm.updateViewLayout(view, p)
                 }
-                MotionEvent.ACTION_UP -> if (kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) < 20 && !busy) {
-                    tappedAt = SystemClock.elapsedRealtime(); armedUntil = tappedAt + 10_000
+                MotionEvent.ACTION_UP -> if (kotlin.math.abs(e.rawX - downX) + kotlin.math.abs(e.rawY - downY) < 20) {
+                    tappedAt = SystemClock.elapsedRealtime()
+                    if (busy) {
+                        responseJob?.cancel()
+                        responseJob = null
+                        turnController.interruptAndListen()
+                        busy = false
+                        runCatching { tts?.stop() }
+                    }
+                    armedUntil = tappedAt + 10_000
                     glow?.on(true); recognizer?.cancel(); later(400)
                 }
             }
@@ -145,15 +158,22 @@ class MayaOverlayService : Service() {
     }
 
     private fun listen() {
-        if (busy) return
+        if (busy || recognizer == null) return
+        listeningTurn = turnController.beginListening()
         recognizer?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5))
     }
     private fun later(ms: Long) { main.removeCallbacks(relisten); main.postDelayed(relisten, ms) }
-    private fun done() { busy = false; glow?.on(false); later(400) }
+    private fun done() {
+        turnController.finishSpeaking()
+        busy = false
+        glow?.on(false)
+        later(400)
+    }
     private fun say(text: String) {
+        if (!turnController.beginSpeaking()) return
         if (tts?.speak(text.take(3900), TextToSpeech.QUEUE_FLUSH, null, "m") != TextToSpeech.SUCCESS) done()
     }
 
@@ -161,26 +181,37 @@ class MayaOverlayService : Service() {
         val match = wake.find(text)
         val armed = SystemClock.elapsedRealtime() < armedUntil
         if (!armed && match == null) { later(300); return }
+        val turn = listeningTurn
+        if (!turnController.acceptFinalResult(turn, text)) { later(300); return }
         val command = if (match != null) text.substring(match.range.last + 1).trim() else text
         glow?.on(true)
         busy = true
         if (command.isEmpty()) { armedUntil = SystemClock.elapsedRealtime() + 15_000; say("Haan, boliye"); return }
         armedUntil = 0L
+        conversationHistory.add(GeminiTurn("user", command))
+        while (conversationHistory.size > 24) conversationHistory.removeAt(0)
         if (whatsapp(command)) return
         val action = PhoneActionDispatcher.execute(this, command)
-        if (action.handled) { say(action.message); return }
-        scope.launch {
+        if (action.handled) {
+            conversationHistory.add(GeminiTurn("model", action.message))
+            say(action.message)
+            return
+        }
+        responseJob = scope.launch {
             try {
-                val raw = FeatureAiService.generateConversationResponse(this@MayaOverlayService, listOf(GeminiTurn("user", command)))
+                val raw = FeatureAiService.generateConversationResponse(this@MayaOverlayService, conversationHistory.toList())
+                if (!turnController.isCurrent(turn)) return@launch
                 val emotion = KayAiEmotionEngine.interpret(raw)
                 val style = KayAiVoiceProfile.speechStyle(this@MayaOverlayService, emotion.style)
                 tts?.setSpeechRate(style.rate)
                 tts?.setPitch(style.pitch)
+                conversationHistory.add(GeminiTurn("model", emotion.text))
+                while (conversationHistory.size > 24) conversationHistory.removeAt(0)
                 say(emotion.text)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
-                say("Jawab nahi mila. Internet aur API key check karo.")
+                if (turnController.isCurrent(turn)) say("Jawab nahi mila. Internet aur API key check karo.")
             }
         }
     }
@@ -235,6 +266,9 @@ class MayaOverlayService : Service() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        turnController.stop()
+        responseJob?.cancel()
+        responseJob = null
         scope.cancel()
         recognizer?.destroy()
         tts?.shutdown()
