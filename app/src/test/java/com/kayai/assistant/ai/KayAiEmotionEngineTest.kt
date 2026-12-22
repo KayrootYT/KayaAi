@@ -29,4 +29,17 @@ class KayAiEmotionEngineTest {
         val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:0.5]]Hi [[KAYA_EMOTION:ANGER:0.2]]")
         assertEquals("Hi", result.text)
     }
+    @Test fun malformedDirectiveIsRemovedAndFallsBackToNeutral() {
+        val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:very-high]]Hello")
+        assertEquals("Hello", result.text)
+        assertEquals(KayAiEmotion.NEUTRAL, result.style.emotion)
+    }
+
+    @Test fun emotionPolicyDefinesNonControllingPlayfulness() {
+        val instructions = KayAiEmotionPolicy.instructions()
+        assertTrue(instructions.contains("Never imply ownership"))
+        assertTrue(instructions.contains("do not claim to literally feel human emotions"))
+        assertTrue(instructions.contains("Use NEUTRAL"))
+    }
+
 }
