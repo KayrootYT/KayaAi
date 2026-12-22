@@ -66,5 +66,8 @@ internal class KayAiConversationTurnController {
     }
 
     @Synchronized
+    fun isCurrent(turn: ListeningTurn): Boolean = turn.generation == generation && state != State.IDLE
+
+    @Synchronized
     fun currentState(): State = state
 }
