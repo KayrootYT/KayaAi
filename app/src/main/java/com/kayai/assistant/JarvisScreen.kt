@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiTurn
+import com.kayai.assistant.voice.KayAiConversationTurnController
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -48,6 +49,8 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     var misses by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var trace by remember { mutableStateOf("") }
+    var listeningTurn by remember { mutableStateOf<KayAiConversationTurnController.ListeningTurn?>(null) }
+    val turnController = remember { KayAiConversationTurnController() }
     val history = remember { mutableListOf<GeminiTurn>() }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
@@ -56,6 +59,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
 
     fun listen() {
         if (!active) return
+        listeningTurn = turnController.beginListening()
         state = "LISTENING"
         recognizer?.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -66,6 +70,8 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     }
     fun stop(message: String = "TAP TO START") {
         active = false
+        turnController.stop()
+        listeningTurn = null
         recognizer?.cancel()
         engine.stop()
         level = 0f
@@ -74,6 +80,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     fun speak(text: String) {
         reply = text
         if (!active) return
+        turnController.beginSpeaking()
         state = "SPEAKING"
         if (!engine.speak(text.take(3900)) { scope.launch { listen() } }) listen()
     }
@@ -82,6 +89,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         heard = label ?: text
         reply = ""
         trace = ""
+        turnController.beginThinking()
         state = "THINKING"
         if (label == null || text == "usage report" || text == "digest") {
             val action = PhoneActionDispatcher.execute(context, text)
@@ -141,9 +149,14 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         engine.onBargeIn = { scope.launch { listen() } }
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
-                misses = 0
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (text.isNullOrBlank()) listen() else handle(text)
+                val turn = listeningTurn
+                if (text.isNullOrBlank() || turn == null || !turnController.acceptFinalResult(turn, text)) {
+                    if (active) listen()
+                } else {
+                    misses = 0
+                    handle(text)
+                }
             }
             override fun onPartialResults(partial: Bundle?) {
                 partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { heard = it }
@@ -160,7 +173,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             override fun onEndOfSpeech() { level = 0f }
             override fun onEvent(type: Int, params: Bundle?) {}
         })
-        onDispose { active = false; recognizer?.destroy(); engine.release() }
+        onDispose { active = false; turnController.stop(); recognizer?.destroy(); engine.release() }
     }
 
     fun runPreset(label: String, prompt: String) {
