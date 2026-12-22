@@ -38,10 +38,7 @@ class WakeWordService : Service() {
     @Volatile private var kwsRecorder: AudioRecord? = null
     private var kwsThread: Thread? = null
 
-    private val wake = Regex(
-        "(hey|hi|ok|arey|are)?\\s*(kaya|kaia|kaiya|kayaa|काया|कायआ|काय|कया)|wake ?up|वेकअप|वेक अप|जाग",
-        RegexOption.IGNORE_CASE
-    )
+    private val wakeWordGate = KayAiWakeWordGate()
 
     override fun onCreate() {
         super.onCreate()
@@ -139,7 +136,9 @@ class WakeWordService : Service() {
                     if (count == 0) continue
                     for (i in 0 until count) floats[i] = pcm[i] / 32768.0f
                     val detected = engine.process(if (count == floats.size) floats else floats.copyOf(count))
-                    if (!detected.isNullOrBlank()) {
+                    if (!detected.isNullOrBlank() &&
+                        wakeWordGate.shouldActivate(detected, android.os.SystemClock.elapsedRealtime())
+                    ) {
                         handler.post { if (running) wakeUp() }
                         break
                     }
@@ -197,7 +196,7 @@ class WakeWordService : Service() {
             private fun check(bundle: Bundle?, final: Boolean) {
                 val heard = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.joinToString(" ").orEmpty()
-                if (wake.containsMatchIn(heard)) wakeUp()
+                if (wakeWordGate.shouldActivate(heard, android.os.SystemClock.elapsedRealtime())) wakeUp()
                 else if (final) handler.postDelayed({ listenWithSpeechRecognizer() }, 250)
             }
         })
