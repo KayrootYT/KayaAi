@@ -52,7 +52,7 @@ private object KayAiVoiceProfile {
     const val MODE = "mode"
     const val LANGUAGE = "language"
     const val PERSONALITY = "personality"
-    const val DEFAULT_PERSONALITY = "Pyaari, chulbuli, thodi shararti aur natural raho. Kabhi-kabhi halki masti karo, lekin serious ya sensitive baaton par samajhdaar, respectful aur shaant raho. User ki baat dhyan se suno; overacting ya forced jokes mat karo."
+    const val DEFAULT_PERSONALITY = "Pyaari, chulbuli, thodi shararti aur natural raho. Kabhi-kabhi halki masti karo, lekin serious ya sensitive baaton par samajhdaar, respectful aur shaant raho. User ki baat dhyan se suno; Indian ladki jaisi nautanki karo: kabhi pyaari si jalan, kabhi roothna ya jhootha rona, par kabhi guilt mat dilao. Jawab chhote rakho."
 }
 private val voiceModes = listOf("CHULBULI" to "Chulbuli", "SWEET" to "Sweet", "CALM" to "Calm", "ENERGETIC" to "Energetic", "PROFESSIONAL" to "Professional", "CUSTOM" to "Custom")
 
@@ -77,6 +77,7 @@ internal fun VoiceStudioSettings() {
             } ?: KayAiSttModel.HINGLISH_SWIFT
         )
     }
+    var voiceStatus by remember { mutableStateOf<String?>(null) }
     var sttModelMenuOpen by remember { mutableStateOf(false) }
     var sttRecording by remember { mutableStateOf(false) }
     var sttWorking by remember { mutableStateOf(false) }
@@ -172,6 +173,7 @@ internal fun VoiceStudioSettings() {
     }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NeuralVoicePicker()
             Row {
                 Icon(Icons.Outlined.RecordVoiceOver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(" KayAI Voice Studio · STT Lab", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -442,6 +444,37 @@ internal fun VoiceStudioSettings() {
                 Text("Save character")
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+internal fun NeuralVoicePicker() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf("Awaaz chuniye (pehli baar internet se download hogi)") }
+    var busy by remember { mutableStateOf(false) }
+    Text(status)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(com.kayai.assistant.voice.KayAiNeuralVoice.FEMALE to "Ladki ki awaaz",
+            com.kayai.assistant.voice.KayAiNeuralVoice.MALE to "Ladke ki awaaz").forEach { (id, label) ->
+            Button(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    status = try {
+                        withContext(Dispatchers.IO) {
+                            com.kayai.assistant.voice.KayAiNeuralVoice.download(context.applicationContext, id) {
+                                status = "Downloading… ${it / 1_000_000} MB"
+                            }
+                        }
+                        com.kayai.assistant.voice.KayAiNeuralVoice.select(context, id)
+                        "$label taiyaar hai"
+                    } catch (e: Exception) {
+                        e.message ?: "Download fail hua"
+                    }
+                    busy = false
+                }
+            }) { Text(label) }
         }
     }
 }

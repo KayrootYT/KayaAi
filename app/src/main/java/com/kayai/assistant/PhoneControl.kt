@@ -31,17 +31,47 @@ internal object PhoneControl {
     )
     private val mailRe = Regex("^email\\s+(?:bhejo|karo)\\s+(\\S+@\\S+)\\s+(.+)$", RegexOption.IGNORE_CASE)
 
+    private const val WA = "(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|वाट्सएप|व्हाट्सप्प)"
+    private val hindiWa = Regex("^$WA\\s+(?:पे|पर|pe|par)\\s+(?:(?:मेरा|मेरे|mera|mere)\\s+(?:दोस्त|dost)\\s+(?:है\\s+|hai\\s+)?)?(.+?)\\s+(?:को|ko|उसको|usko)\\s+(?:(?:message|मैसेज)\\s+(?:कर\\s*(?:दे|दो)|karo|kar de|kar do)[,\\s]+)?(.+?)(?:\\s+(?:लिख\\s*(?:के|कर)|likh ?ke))?(?:\\s+(?:भेज\\s*(?:दे|दो)|भेजो|bhej de|bhej do|bhejo))?$", RegexOption.IGNORE_CASE)
+    private val playRe = Regex("^(?:(?:youtube|यूट्यूब)\\s+(?:पे|पर|में|pe|par|me)\\s+)?(.*?)\\s*(?:प्ले\\s*कर(?:\\s*(?:दो|दे))?|play\\s*(?:karo|kar do|kar de)|चलाओ|चला\\s*(?:दो|दे)|chalao|baja do|बजाओ|बजा\\s*(?:दो|दे))$", RegexOption.IGNORE_CASE)
+
+    /** Sound-alike key so "रवि" matches "Ravi" (transliteration needs Android 10+). */
+    private fun skeleton(text: String): List<String> {
+        val latin = if (android.os.Build.VERSION.SDK_INT >= 29)
+            android.icu.text.Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(text) else text
+        return latin.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.map {
+            val w = it.replace('w', 'v')
+            w.take(1) + w.drop(1).filterNot { c -> c in "aeiou" }
+        }
+    }
+
+    private fun play(context: Context, query: String): String {
+        val search = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+            .putExtra(android.app.SearchManager.QUERY, query).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(Intent(search).setPackage("com.google.android.apps.youtube.music")) }.isSuccess) return "$query chala rahi hoon."
+        return runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "YouTube par $query khol diya, video tap karo."
+        }.getOrElse { "Gaana play nahi ho paya." }
+    }
+
     fun run(context: Context, text: String): String? {
         val p = pending
         if (p != null) {
             val said = text.lowercase().trim()
             if (System.currentTimeMillis() - p.at > 60_000) pending = null
-            else if (said in setOf("haan", "ha", "yes", "bhejo", "kar do", "theek hai", "ok")) { pending = null; return p.run() }
-            else if (said in setOf("nahi", "no", "cancel", "ruko", "mat bhejo")) { pending = null; return "Theek hai, cancel kar diya." }
+            else if (said in setOf("haan", "ha", "yes", "bhejo", "kar do", "theek hai", "ok", "हाँ", "हां", "हा", "भेज दो", "भेज दे")) { pending = null; return p.run() }
+            else if (said in setOf("nahi", "no", "cancel", "ruko", "mat bhejo", "नहीं", "मत भेजो", "रुको")) { pending = null; return "Theek hai, cancel kar diya." }
         }
         when (text.lowercase().trim()) {
             "call utha lo", "call uthao", "phone uthao" -> return answer(context, true)
             "call kaat do", "call cut karo", "phone kaato" -> return answer(context, false)
+        }
+        hindiWa.matchEntire(text.trim())?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
+        playRe.matchEntire(text.trim())?.let { m ->
+            val words = text.lowercase()
+            val song = listOf("youtube", "यूट्यूब", "गाना", "सॉन्ग", "song", "gana", "gaana").any { it in words }
+            if (song) return play(context, m.groupValues[1].ifBlank { "hindi songs" })
         }
         callRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return call(context, it.groupValues[1]) }
         smsRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "SMS", ::sendSms) }
@@ -61,11 +91,24 @@ internal object PhoneControl {
         if (!has(context, Manifest.permission.READ_CONTACTS)) return null
         if (name.count { it.isDigit() } >= 8) return name to name
         return runCatching {
+            val wanted = skeleton(name)
+            val exact = linkedMapOf<String, Pair<String, String>>()
+            val close = linkedMapOf<String, Pair<String, String>>()
             context.contentResolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%$name%"), null,
-            )?.use { c -> if (c.moveToFirst()) c.getString(0).orEmpty() to c.getString(1).orEmpty() else null }
+                null, null, null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val label = c.getString(0) ?: continue
+                    val number = c.getString(1) ?: continue
+                    val key = number.filter(Char::isDigit).takeLast(10)
+                    if (label.equals(name, true)) exact[key] = label to number
+                    else if (label.contains(name, true) || (wanted.isNotEmpty() && skeleton(label).containsAll(wanted))) close[key] = label to number
+                }
+            }
+            // Never guess between several people.
+            exact.ifEmpty { close }.values.singleOrNull()
         }.getOrNull()
     }
 
@@ -80,7 +123,7 @@ internal object PhoneControl {
     }
 
     private fun ask(context: Context, name: String, message: String, via: String, send: (Context, String, String) -> String): String {
-        val (who, number) = findNumber(context, name) ?: return "$name contacts me nahi mila."
+        val (who, number) = findNumber(context, name) ?: return "$name naam ka ek pakka contact nahi mila, poora naam boliye."
         val prompt = "$who ko $via par bhejun: \"$message\"? Bhejne ke liye \"haan\" boliye."
         pending = Pending(prompt, System.currentTimeMillis()) { send(context, number, message) }
         return prompt

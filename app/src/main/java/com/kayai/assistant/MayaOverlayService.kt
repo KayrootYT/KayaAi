@@ -276,10 +276,10 @@ class MayaOverlayService : Service() {
         armedUntil = 0L
         conversationHistory.add(GeminiTurn("user", command))
         while (conversationHistory.size > 24) conversationHistory.removeAt(0)
-        if (whatsapp(command)) return
         val action = PhoneActionDispatcher.execute(this, command)
         if (action.handled) {
             conversationHistory.add(GeminiTurn("model", action.message))
+            if (action.message.contains("\"haan\" boliye")) armedUntil = SystemClock.elapsedRealtime() + 25_000
             say(action.message)
             return
         }
@@ -297,54 +297,6 @@ class MayaOverlayService : Service() {
             } catch (e: Exception) {
                 if (turnController.isCurrent(turn)) say("Jawab nahi mila. Internet aur API key check karo.")
             }
-        }
-    }
-
-    /** Both word orders. Opens the chat with text filled; the user taps send. */
-    private fun whatsapp(command: String): Boolean {
-        val app = "(?:whatsapp|व्हाट्सएप|व्हाट्सऐप|वॉट्सऐप|वाट्सएप)"
-        val on = "(?: (?:pe|par|पर|पे))?"
-        val tail = "(?: (?:bhejo|bhej do|भेजो|भेज दो))?$"
-        val option = RegexOption.IGNORE_CASE
-        val m = Regex("^$app$on (.+?) (?:ko|को) (.+?)$tail", option).find(command)
-            ?: Regex("^(.+?) (?:ko|को) $app$on(?: (?:karo|करो|message|मैसेज))?(?: (?:ki|कि))? (.+?)$tail", option).find(command)
-            ?: return false
-        val (name, message) = m.destructured
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            say("Contacts permission dijiye"); return true
-        }
-        val wanted = skeleton(name)
-        val exact = mutableMapOf<String, Pair<String, String>>()
-        val close = mutableMapOf<String, Pair<String, String>>()
-        contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, null)?.use {
-            while (it.moveToNext()) {
-                val label = it.getString(0) ?: continue
-                val number = it.getString(1) ?: continue
-                val key = number.filter(Char::isDigit).takeLast(10)
-                if (label.equals(name, ignoreCase = true)) exact[key] = label to number
-                else if (wanted.isNotEmpty() && skeleton(label).containsAll(wanted)) close[key] = label to number
-            }
-        }
-        val found = exact.ifEmpty { close }
-        if (found.size != 1) { say(if (found.isEmpty()) "$name contact nahi mila" else "$name se kai number milte hain, poora naam boliye"); return true }
-        val (label, raw) = found.values.first()
-        var number = raw.filter(Char::isDigit).trimStart('0')
-        if (number.length == 10) number = "91$number"
-        val opened = runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$number?text=${Uri.encode(message)}"))
-                .setPackage("com.whatsapp").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }.isSuccess
-        say(if (opened) "$label ke liye message ready hai, send dabaiye" else "WhatsApp nahi khul paya")
-        return true
-    }
-
-    /** Sound-alike key so "राहुल" matches "Rahul" (Hindi transliteration needs Android 10+). */
-    private fun skeleton(text: String): List<String> {
-        val latin = if (Build.VERSION.SDK_INT >= 29)
-            android.icu.text.Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(text) else text
-        return latin.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.map {
-            val w = it.replace('w', 'v')
-            w.take(1) + w.drop(1).filterNot { c -> c in "aeiou" }
         }
     }
 

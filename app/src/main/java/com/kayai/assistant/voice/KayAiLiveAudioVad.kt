@@ -32,7 +32,7 @@ class KayAiLiveAudioVad(
         const val SAMPLE_RATE = 16_000
         private const val FRAME_SAMPLES = 320 // 20 ms
         private const val PRE_ROLL_FRAMES = 10 // 200 ms
-        private const val END_SILENCE_FRAMES = 35 // 700 ms
+        private const val END_SILENCE_FRAMES = 25 // 500 ms
         private const val MAX_UTTERANCE_FRAMES = 1_500 // 30 seconds
         private const val MIN_SPEECH_FRAMES = 8 // 160 ms
     }

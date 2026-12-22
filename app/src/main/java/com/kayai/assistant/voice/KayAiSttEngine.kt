@@ -56,8 +56,12 @@ class KayAiSttEngine(
                 )
             }
         }
-        val recognizer = OfflineRecognizer(config = config)
-        try {
+        synchronized(Cache) {
+            val recognizer = Cache.loaded?.takeIf { it.first == model }?.second ?: run {
+                Cache.loaded?.second?.release()
+                Cache.loaded = null
+                OfflineRecognizer(config = config).also { Cache.loaded = model to it }
+            }
             val stream = recognizer.createStream()
             try {
                 stream.acceptWaveform(samples, SttSampleRecorder.SAMPLE_RATE)
@@ -66,10 +70,10 @@ class KayAiSttEngine(
             } finally {
                 stream.release()
             }
-        } finally {
-            recognizer.release()
         }
     }
+
+    private object Cache { var loaded: Pair<KayAiSttModel, OfflineRecognizer>? = null }
 }
 
 /**

@@ -71,18 +71,12 @@ class KayAiSttModelManager(context: Context) {
 
     fun modelDirectory(model: KayAiSttModel): File = File(root, model.id)
 
-    @Synchronized
+    // Cheap on purpose: the UI calls this while drawing. Hashing is done once, during download.
     fun isInstalled(model: KayAiSttModel): Boolean {
         val dir = modelDirectory(model)
         return model.files.all { spec ->
             val file = File(dir, spec.localName)
-            val digestFile = File(dir, spec.localName + ".sha256")
-            file.isFile && file.length() >= spec.minimumBytes &&
-                digestFile.isFile &&
-                runCatching {
-                    digestFile.readText(Charsets.US_ASCII).trim()
-                        .equals(KayAiSttFileIntegrity.sha256(file), ignoreCase = true)
-                }.getOrDefault(false)
+            file.isFile && file.length() >= spec.minimumBytes && File(dir, spec.localName + ".sha256").isFile
         }
     }
 
