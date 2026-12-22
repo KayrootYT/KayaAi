@@ -14,12 +14,11 @@ internal class KayAiWakeWordGate(
     }
 
     fun shouldActivate(transcript: String, nowMs: Long): Boolean {
-        val normalized = transcript
+        val tokens = transcript
             .lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .trim()
-            .replace(Regex("\\s+"), " ")
-        if (normalized.isEmpty() || !WAKE_PHRASE.containsMatchIn(normalized)) return false
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter(String::isNotBlank)
+        if (!containsWakePhrase(tokens)) return false
         if (lastActivationMs != Long.MIN_VALUE &&
             (nowMs < lastActivationMs || nowMs - lastActivationMs < cooldownMs)
         ) return false
@@ -27,9 +26,17 @@ internal class KayAiWakeWordGate(
         return true
     }
 
+    private fun containsWakePhrase(tokens: List<String>): Boolean {
+        if (tokens.any { it in WAKE_WORDS }) return true
+        return tokens.zipWithNext().any { (first, second) ->
+            first in WAKE_PREFIXES && second in WAKE_WORDS
+        } || tokens.zipWithNext().any { (first, second) ->
+            first == "wake" && second == "up"
+        }
+    }
+
     companion object {
-        private val WAKE_PHRASE = Regex(
-            "(?<![\\p{L}\\p{N}])(?:(?:hey|hi|ok|arey) )?(?:kaya|kaia|kaiya|kayaa|काया|कायआ|काय|कया)(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:wake ?up|वेकअप|वेक अप|जाग)(?![\\p{L}\\p{N}])"
-        )
+        private val WAKE_WORDS = setOf("kaya", "kaia", "kaiya", "kayaa", "काया", "कायआ", "काय", "कया")
+        private val WAKE_PREFIXES = setOf("hey", "hi", "ok", "okay", "arey")
     }
 }
