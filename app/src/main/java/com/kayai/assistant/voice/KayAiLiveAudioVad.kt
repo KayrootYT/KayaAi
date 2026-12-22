@@ -128,8 +128,8 @@ class KayAiLiveAudioVad(
                 speechFrames = 1
                 silenceFrames = 0
                 utterance.clear()
+                // The current frame is already the last pre-roll frame; do not duplicate it.
                 preRoll.forEach { utterance.add(it) }
-                utterance.add(frame)
                 onState(State.SPEECH)
             }
             return
