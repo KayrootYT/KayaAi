@@ -14,6 +14,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.ai.KayAiVoiceProfile
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -103,8 +104,9 @@ internal class VoiceEngine(private val context: Context) {
 
     private fun speakNow(id: Int, text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
         if (id != generation) return
-        tts?.setSpeechRate(style.rate)
-        tts?.setPitch(style.pitch)
+        val resolvedStyle = KayAiVoiceProfile.speechStyle(context, style)
+        tts?.setSpeechRate(resolvedStyle.rate)
+        tts?.setPitch(resolvedStyle.pitch)
         val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id.toString())
             ?: TextToSpeech.ERROR
         if (result != TextToSpeech.SUCCESS) finish(id)
