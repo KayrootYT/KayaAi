@@ -198,6 +198,11 @@ internal fun VoiceStudioSettings() {
                     }
                 }
             }
+            if (selectedSttModel == KayAiSttModel.HINGLISH_APEX) {
+                Text("Hinglish Pro is the high-accuracy option for Hindi-English mixed speech. Download is about 1.7 GB and model loading needs substantial free RAM; choose Swift on low-memory phones.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            } else if (selectedSttModel == KayAiSttModel.HINGLISH_SWIFT) {
+                Text("Hinglish Swift is a compact speed-first model. For more accurate natural, fast or noisy desi Hinglish, select Hinglish Pro (Apex) above.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
             val sttInstalled = sttModelManager.isInstalled(selectedSttModel)
             Text(if (sttInstalled) "Model installed on this device" else "Model not downloaded • ${selectedSttModel.estimatedSizeLabel}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
