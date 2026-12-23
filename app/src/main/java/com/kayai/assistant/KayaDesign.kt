@@ -259,6 +259,17 @@ internal fun KayaScenicBackdrop(
                             radius = w * 0.95f
                         )
                     }
+                    "amoled" -> {
+                        scrim = Brush.verticalGradient(
+                            0f to Color.Black,
+                            1f to Color.Black
+                        )
+                        halo = Brush.radialGradient(
+                            listOf(Color(0xFF1B3440).copy(alpha = 0.035f), Color.Transparent),
+                            center = Offset(w * 0.5f, h * 0.40f),
+                            radius = w * 0.82f
+                        )
+                    }
                     "dark" -> {
                         scrim = Brush.verticalGradient(
                             0f to Color(0xFF030A18).copy(alpha = 0.82f),
