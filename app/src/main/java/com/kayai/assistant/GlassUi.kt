@@ -66,6 +66,24 @@ internal fun rememberGlassPalette(): GlassPalette {
                 glowTertiary = colors.tertiary.copy(alpha = 0.12f),
                 shadow = Color(0xFF23417A).copy(alpha = 0.16f)
             )
+            "amoled" -> GlassPalette(
+                isDark = true,
+                surface = Color(0xFF080808),
+                surfaceStrong = Color(0xFF101010),
+                border = Color(0xFF242424),
+                glassBorder = Brush.linearGradient(
+                    listOf(Color(0xFF343434), Color(0xFF101010), colors.primary.copy(alpha = 0.28f))
+                ),
+                innerBorder = Color.Black,
+                highlight = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.045f), Color.Transparent, colors.primary.copy(alpha = 0.025f))
+                ),
+                backdrop = Brush.verticalGradient(listOf(Color.Black, Color(0xFF030303), Color.Black)),
+                glowPrimary = colors.primary.copy(alpha = 0.10f),
+                glowSecondary = colors.secondary.copy(alpha = 0.08f),
+                glowTertiary = colors.tertiary.copy(alpha = 0.05f),
+                shadow = Color.Black
+            )
             "dark" -> GlassPalette(
                 isDark = true,
                 surface = Color(0xFF0D2145).copy(alpha = 0.66f),

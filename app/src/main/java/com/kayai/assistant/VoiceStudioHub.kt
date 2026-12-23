@@ -974,6 +974,29 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
     val ttsEngine = remember { KayaOwnTtsEngine(context) }
     val scope = rememberCoroutineScope()
+
+    var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
+    var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
+    var personality by remember {
+        mutableStateOf(
+            prefs.getString(
+                "personality",
+                "Pyaari, chulbuli aur natural raho. Hindi, desi bolchaal aur Hinglish ko samjho. Serious baaton par shaant aur respectful raho."
+            ).orEmpty()
+        )
+    }
+    var baseRate by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_RATE, KayaOwnTtsEngine.DEFAULT_BASE_RATE)) }
+    var basePitch by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, KayaOwnTtsEngine.DEFAULT_BASE_PITCH)) }
+    var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
+    var modeMenu by remember { mutableStateOf(false) }
+    var languageMenu by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val neuralStore = remember { KayaNeuralVoiceStore(context) }
+    var neuralStatus by remember { mutableStateOf<String?>(null) }
+    var neuralBusy by remember { mutableStateOf(false) }
+    var neuralProgress by remember { mutableStateOf("") }
+    var neuralFraction by remember { mutableFloatStateOf(0f) }
+    val neuralCancel = remember { AtomicBoolean(false) }
     var deviceTts by remember { mutableStateOf<TextToSpeech?>(null) }
     var deviceTtsReady by remember { mutableStateOf(false) }
     DisposableEffect(context) {
@@ -1006,29 +1029,6 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
             }
         }
     }
-
-    var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
-    var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
-    var personality by remember {
-        mutableStateOf(
-            prefs.getString(
-                "personality",
-                "Pyaari, chulbuli aur natural raho. Hindi, desi bolchaal aur Hinglish ko samjho. Serious baaton par shaant aur respectful raho."
-            ).orEmpty()
-        )
-    }
-    var baseRate by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_RATE, KayaOwnTtsEngine.DEFAULT_BASE_RATE)) }
-    var basePitch by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, KayaOwnTtsEngine.DEFAULT_BASE_PITCH)) }
-    var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
-    var modeMenu by remember { mutableStateOf(false) }
-    var languageMenu by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    val neuralStore = remember { KayaNeuralVoiceStore(context) }
-    var neuralStatus by remember { mutableStateOf<String?>(null) }
-    var neuralBusy by remember { mutableStateOf(false) }
-    var neuralProgress by remember { mutableStateOf("") }
-    var neuralFraction by remember { mutableFloatStateOf(0f) }
-    val neuralCancel = remember { AtomicBoolean(false) }
     LaunchedEffect(Unit) {
         neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
     }
