@@ -253,6 +253,8 @@ private fun KayAiApp() {
         }
     }
     KayAiTheme(themeMode) {
+        // One shared backdrop wraps onboarding and every destination so the visual identity stays consistent.
+        GlassBackdrop(Modifier.fillMaxSize()) {
         if (!onboardingCompleted) {
             KayAiFirstRunTutorial { onboardingCompleted = true }
         } else {
@@ -308,7 +310,7 @@ private fun KayAiApp() {
                     }
                 }
             ) { padding ->
-                GlassBackdrop(Modifier.fillMaxSize().padding(padding)) {
+                Box(Modifier.fillMaxSize().padding(padding)) {
                     when (destination) {
                         Destination.HOME -> HomeScreen(
                             openVoice = { destination = Destination.VOICE },
@@ -326,6 +328,7 @@ private fun KayAiApp() {
                     }
                 }
             }
+        }
         }
     }
 }
