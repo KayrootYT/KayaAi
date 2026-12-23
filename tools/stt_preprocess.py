@@ -103,7 +103,7 @@ def prepare(archive_path: Path, output_dir: Path, make_split: bool = False, spli
         for index, item in enumerate(samples):
             transcript = " ".join(str(item.get("transcript", "")).split())
             source_name = item.get("file", "")
-            if not transcript or not source_name.startswith("audio/"):
+            if not transcript or not (source_name.startswith("audio/") or source_name.startswith("media/")):
                 raise ValueError(f"Sample {index}: missing transcript or invalid audio path")
             try:
                 raw = archive.read(source_name)

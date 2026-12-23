@@ -1,0 +1,952 @@
+package com.kayai.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.ModelTraining
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.kayai.assistant.voice.KayAiLiveAudioVad
+import com.kayai.assistant.voice.KayaCtcTrainer
+import com.kayai.assistant.voice.KayaLiveRecognitionRouter
+import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.voice.KayaVoiceTrainingExporter
+import com.kayai.assistant.voice.LiveSpeechBackend
+import com.kayai.assistant.voice.LocalVoiceLearningStore
+import com.kayai.assistant.voice.SttSampleRecorder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+private enum class StudioTab(val title: String, val icon: ImageVector) {
+    DASHBOARD("Dashboard", Icons.Outlined.Dashboard),
+    LIVE("Live Voice", Icons.Outlined.GraphicEq),
+    TRAINING_DATA("Language Training", Icons.Outlined.Mic),
+    DATASET("Dataset", Icons.Outlined.Layers),
+    TRAIN("Training Center", Icons.Outlined.ModelTraining),
+    MODELS("My Models", Icons.Outlined.Memory),
+    PERSONALITY("Personality", Icons.Outlined.RecordVoiceOver),
+    STORAGE("Settings & Storage", Icons.Outlined.Storage)
+}
+
+private val studioLanguages = listOf(
+    "hindi" to "Hindi (हिंदी)",
+    "desi_hindi" to "देसी हिंदी",
+    "khadi_boli" to "खड़ी बोली",
+    "hinglish" to "Hinglish",
+    "english" to "English"
+)
+
+private val voiceModes = listOf(
+    "CHULBULI" to "Chulbuli",
+    "SWEET" to "Sweet",
+    "CALM" to "Calm",
+    "ENERGETIC" to "Energetic",
+    "PROFESSIONAL" to "Professional",
+    "CUSTOM" to "Custom"
+)
+
+@Composable
+internal fun VoiceStudioHub() {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val palette = rememberGlassPalette()
+
+    val store = remember { LocalVoiceLearningStore(context) }
+    val modelStore = remember { KayaModelStore(context) }
+
+    var activeTab by remember { mutableStateOf(StudioTab.DASHBOARD) }
+    var samples by remember { mutableStateOf<List<LocalVoiceLearningStore.Sample>>(emptyList()) }
+    var models by remember { mutableStateOf<List<KayaModelStore.ModelInfo>>(emptyList()) }
+    var selectedBackend by remember { mutableStateOf(KayaLiveRecognitionRouter.selectedBackend(context)) }
+
+    fun refreshAll() {
+        samples = store.listSamples()
+        models = modelStore.listModels()
+    }
+
+    LaunchedEffect(Unit) {
+        val (s, m) = withContext(Dispatchers.IO) { store.listSamples() to modelStore.listModels() }
+        samples = s
+        models = m
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Futuristic iOS Liquid Glass Studio Header + 8-Screen Selector
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Kaya Voice Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Independent Hindi / Hinglish / English Engine",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                    }
+                    val trainedActive = models.any { it.isActive && it.isTrained }
+                    GlassPill(
+                        label = if (trainedActive) "Kaya Model Ready" else "Untrained",
+                        accent = if (trainedActive) colors.tertiary else colors.primary,
+                        active = trainedActive
+                    )
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StudioTab.entries.forEach { tab ->
+                        val selected = activeTab == tab
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { activeTab = tab },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) colors.primary.copy(alpha = if (palette.isDark) 0.24f else 0.16f) else palette.surface,
+                            border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.55f) else palette.border)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    tab.icon,
+                                    contentDescription = null,
+                                    tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    tab.title,
+                                    color = if (selected) colors.primary else colors.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        when (activeTab) {
+            StudioTab.DASHBOARD -> VoiceDashboardTab(
+                samples = samples,
+                models = models,
+                backend = selectedBackend,
+                onNavigate = { activeTab = it }
+            )
+            StudioTab.LIVE -> LiveVoiceTab(
+                backend = selectedBackend,
+                hasTrainedModel = models.any { it.isActive && it.isTrained },
+                onBackendChanged = {
+                    selectedBackend = it
+                    KayaLiveRecognitionRouter.setSelectedBackend(context, it)
+                },
+                onOpenModels = { activeTab = StudioTab.MODELS }
+            )
+            StudioTab.TRAINING_DATA -> LanguageTrainingTab(
+                store = store,
+                onSamplesUpdated = { refreshAll() }
+            )
+            StudioTab.DATASET -> DatasetManagerTab(
+                store = store,
+                samples = samples,
+                onSamplesUpdated = { refreshAll() }
+            )
+            StudioTab.TRAIN -> TrainingCenterTab(
+                store = store,
+                modelStore = modelStore,
+                labeledCount = samples.count { it.transcript.isNotBlank() },
+                onTrained = { refreshAll() },
+                onOpenModels = { activeTab = StudioTab.MODELS }
+            )
+            StudioTab.MODELS -> MyModelsTab(
+                modelStore = modelStore,
+                models = models,
+                onModelsUpdated = { refreshAll() }
+            )
+            StudioTab.PERSONALITY -> VoicePersonalityTab(store = store)
+            StudioTab.STORAGE -> VoiceStorageSettingsTab(
+                store = store,
+                modelStore = modelStore,
+                samples = samples,
+                models = models,
+                onCleared = { refreshAll() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceDashboardTab(
+    samples: List<LocalVoiceLearningStore.Sample>,
+    models: List<KayaModelStore.ModelInfo>,
+    backend: LiveSpeechBackend,
+    onNavigate: (StudioTab) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val labeled = samples.count { it.transcript.isNotBlank() }
+    val trainedModels = models.count { it.isTrained }
+    val activeModel = models.firstOrNull { it.isActive }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Voice Dashboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricBox("Samples", "$labeled / ${samples.size}", colors.primary, Modifier.weight(1f))
+                MetricBox("Trained Models", "$trainedModels", colors.secondary, Modifier.weight(1f))
+                MetricBox("Active", activeModel?.id?.take(10) ?: "None", colors.tertiary, Modifier.weight(1f))
+            }
+            Text(
+                "Live Engine: ${backend.title}",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "Kaya bina kisi third-party pretrained model ke tumhare local recordings & audio/video corpus se apna CTC acoustic model train karta hai.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onNavigate(StudioTab.TRAINING_DATA) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                    Text("Add Voice Data", maxLines = 1)
+                }
+                OutlinedButton(onClick = { onNavigate(StudioTab.TRAIN) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                    Text("Train Model", maxLines = 1)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onNavigate(StudioTab.LIVE) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                    Text("Live Voice Test", maxLines = 1)
+                }
+                OutlinedButton(onClick = { onNavigate(StudioTab.PERSONALITY) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                    Text("Voice Style", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveVoiceTab(
+    backend: LiveSpeechBackend,
+    hasTrainedModel: Boolean,
+    onBackendChanged: (LiveSpeechBackend) -> Unit,
+    onOpenModels: () -> Unit
+) {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var vadState by remember { mutableStateOf(KayAiLiveAudioVad.State.IDLE) }
+    var transcript by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var running by remember { mutableStateOf(false) }
+
+    val vad = remember {
+        KayAiLiveAudioVad(
+            context = context,
+            onUtterance = { wav ->
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        val out = KayaLiveRecognitionRouter.transcribeWithKayaModel(context, wav)
+                        wav.delete()
+                        out
+                    }
+                    res.onSuccess { text ->
+                        transcript = text.ifBlank { "(Koi clear speech detect nahi hui)" }
+                        status = "Kaya Own Model ne decode kiya."
+                    }.onFailure { err ->
+                        status = err.message
+                    }
+                }
+            },
+            onState = { st -> vadState = st },
+            onError = { err -> status = err; running = false }
+        )
+    }
+    DisposableEffect(vad) { onDispose { vad.close() } }
+
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching { vad.start(); running = true; status = "VAD listening active…" }
+                .onFailure { status = it.message }
+        } else status = "Microphone permission chahiye."
+    }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Live Voice Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Engine honesty: Android System Speech platform service hai. Kaya Own CTC Model tabhi run hoga jab tum Training Center mein model train karke activate karoge.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LiveSpeechBackend.entries.forEach { option ->
+                    val selected = backend == option
+                    GlassPill(
+                        label = if (option.isKayaOwned) "Kaya Own Model" else "Android System",
+                        accent = if (selected) colors.primary else colors.onSurfaceVariant,
+                        active = selected,
+                        onClick = { onBackendChanged(option) }
+                    )
+                }
+            }
+            if (backend == LiveSpeechBackend.KAYA_MODEL && !hasTrainedModel) {
+                Text(
+                    "Abhi koi trained Kaya model active nahi hai. Pehle Training Center mein train karo ya My Models mein activate karo.",
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(onClick = onOpenModels, shape = RoundedCornerShape(16.dp)) { Text("Open My Models") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = {
+                        if (running) {
+                            vad.stop(); running = false; status = "Stopped."
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching { vad.start(); running = true; status = "VAD listening active…" }
+                                .onFailure { status = it.message }
+                        } else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (running) "Stop VAD" else "Start Live VAD")
+                }
+                GlassPill(label = "VAD: ${vadState.name}", accent = colors.primary, active = running)
+            }
+            if (transcript.isNotBlank()) {
+                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
+                    Text(transcript, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            status?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun LanguageTrainingTab(
+    store: LocalVoiceLearningStore,
+    onSamplesUpdated: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val recorder = remember { SttSampleRecorder(context) }
+
+    var transcript by remember { mutableStateOf("") }
+    var speakerId by remember { mutableStateOf("speaker_01") }
+    var lang by remember { mutableStateOf("hinglish") }
+    var langMenu by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(recorder) { onDispose { recorder.cancel() } }
+
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching { recorder.start(); recording = true; status = "Recording chalu hai… bolo!" }
+                .onFailure { status = it.message }
+        } else status = "Microphone permission chahiye."
+    }
+
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            working = true
+            status = "Audio/Video extract & import ho raha hai…"
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        store.importSample(uri, transcript, speakerId, lang)
+                    }
+                }
+                working = false
+                res.onSuccess {
+                    transcript = ""
+                    onSamplesUpdated()
+                    status = "Sample save ho gaya (Video se audio decode automatically training mein hoga)."
+                }.onFailure { status = it.message ?: "Import fail hua." }
+            }
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("My Language Training", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = transcript,
+                onValueChange = { transcript = it.take(4_000) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Exact spoken words (Transcript)") },
+                supportingText = { Text("Hindi, देसी हिंदी, खड़ी बोली, Hinglish ya English — jaisa bola waisa likho.") },
+                minLines = 2,
+                maxLines = 5
+            )
+            OutlinedTextField(
+                value = speakerId,
+                onValueChange = { speakerId = it.trim().take(80) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Speaker ID") },
+                singleLine = true
+            )
+            Box {
+                val label = studioLanguages.firstOrNull { it.first == lang }?.second ?: "Hinglish"
+                OutlinedButton(onClick = { langMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text("Language: $label")
+                }
+                DropdownMenu(expanded = langMenu, onDismissRequest = { langMenu = false }) {
+                    studioLanguages.forEach { (id, name) ->
+                        DropdownMenuItem(text = { Text(name) }, onClick = { lang = id; langMenu = false })
+                    }
+                }
+            }
+            Button(
+                onClick = { mediaPicker.launch(arrayOf("*/*")) },
+                enabled = !working && !recording && speakerId.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Outlined.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Upload Audio / Video")
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            runCatching { recorder.start(); recording = true; status = "Mic recording… sentence bolo!" }
+                                .onFailure { status = it.message }
+                        } else micPerm.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    enabled = !recording && !working && speakerId.isNotBlank(),
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Record Mic") }
+                Button(
+                    onClick = {
+                        working = true
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val wav = recorder.stop()
+                                    store.importRecordedWav(wav, transcript, speakerId, lang)
+                                }
+                            }
+                            working = false; recording = false
+                            res.onSuccess {
+                                transcript = ""
+                                onSamplesUpdated()
+                                status = "16 kHz WAV sample save ho gaya!"
+                            }.onFailure { status = it.message ?: "Save fail hua." }
+                        }
+                    },
+                    enabled = recording,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Stop & Save") }
+            }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun DatasetManagerTab(
+    store: LocalVoiceLearningStore,
+    samples: List<LocalVoiceLearningStore.Sample>,
+    onSamplesUpdated: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<LocalVoiceLearningStore.Sample?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Dataset Manager (${samples.size} samples)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            samples.take(15).forEach { item ->
+                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${item.language.uppercase()} • ${item.speakerId.ifBlank { "default" }} • ${formatSize(item.sizeBytes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                item.transcript.ifBlank { "(Transcript khali hai — Edit dabao)" },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2
+                            )
+                        }
+                        TextButton(onClick = { editing = item }) { Text("Edit") }
+                        TextButton(onClick = {
+                            runCatching { store.deleteSample(item.name) }
+                                .onSuccess { onSamplesUpdated(); status = "Sample deleted." }
+                                .onFailure { status = it.message }
+                        }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+            Button(
+                onClick = {
+                    working = true; status = "Exporting to ${KayaVoiceTrainingExporter.VISIBLE_FOLDER}…"
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { runCatching { KayaVoiceTrainingExporter.export(context, store) } }
+                        working = false
+                        res.onSuccess { status = "Exported: ${it.joinToString(" • ")}" }
+                            .onFailure { status = it.message }
+                    }
+                },
+                enabled = samples.any { it.transcript.isNotBlank() } && !working,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(if (working) "Exporting…" else "Export Dataset ZIP & Vocabulary")
+            }
+            OutlinedButton(
+                onClick = {
+                    if (!KayaVoiceTrainingExporter.openFolder(context)) {
+                        Toast.makeText(context, "Folder: ${KayaVoiceTrainingExporter.VISIBLE_FOLDER}", Toast.LENGTH_LONG).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text("Open Download/KayaAI/VoiceTraining")
+            }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+    editing?.let { sample ->
+        TranscriptDialog(
+            sample = sample,
+            onDismiss = { editing = null },
+            onSave = { text ->
+                runCatching { store.updateSampleTranscript(sample.name, text) }
+                    .onSuccess { editing = null; onSamplesUpdated(); status = "Transcript updated." }
+                    .onFailure { status = it.message }
+            }
+        )
+    }
+}
+
+@Composable
+private fun TrainingCenterTab(
+    store: LocalVoiceLearningStore,
+    modelStore: KayaModelStore,
+    labeledCount: Int,
+    onTrained: () -> Unit,
+    onOpenModels: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var epochs by remember { mutableIntStateOf(4) }
+    var training by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<KayaCtcTrainer.Progress?>(null) }
+    var resultText by remember { mutableStateOf<String?>(null) }
+    val cancelFlag = remember { AtomicBoolean(false) }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Training Center (Real CTC)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Randomly initialized neural CTC acoustic model ko tumhare labeled WAV/Video samples par train karta hai. Koi fake progress nahi — real CTC loss aur validation CER compute hota hai.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text("Epochs: $epochs • Labeled samples: $labeledCount", style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = epochs.toFloat(),
+                onValueChange = { if (!training) epochs = it.toInt().coerceIn(1, 15) },
+                valueRange = 1f..15f
+            )
+            if (training) {
+                progress?.let { p ->
+                    val frac = if (p.totalSteps > 0) p.step.toFloat() / p.totalSteps else 0f
+                    LinearProgressIndicator(progress = { frac.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    Text(p.status, style = MaterialTheme.typography.bodySmall)
+                    if (p.loss.isFinite()) {
+                        Text("Loss: ${"%.3f".format(p.loss)} • Val CER: ${"%.1f".format(p.validationCer * 100)}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { cancelFlag.set(true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Cancel Training") }
+            } else {
+                Button(
+                    onClick = {
+                        training = true
+                        cancelFlag.set(false)
+                        resultText = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    KayaCtcTrainer.train(
+                                        context = context,
+                                        learningStore = store,
+                                        modelStore = modelStore,
+                                        epochs = epochs,
+                                        cancelled = cancelFlag
+                                    ) { p -> progress = p }
+                                }
+                            }
+                            training = false
+                            res.onSuccess { r ->
+                                onTrained()
+                                resultText = "Model trained & saved: ${r.modelId} (${r.stepsCompleted} steps, Loss ${"%.3f".format(r.finalLoss)}, Val CER ${"%.1f".format(r.validationCer * 100)}%)"
+                            }.onFailure { err ->
+                                resultText = err.message ?: "Training fail hua."
+                            }
+                        }
+                    },
+                    enabled = labeledCount >= 2,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(if (labeledCount < 2) "Need at least 2 labeled samples" else "Start Real CTC Training") }
+            }
+            resultText?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onOpenModels, shape = RoundedCornerShape(16.dp)) { Text("View in My Models") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyModelsTab(
+    modelStore: KayaModelStore,
+    models: List<KayaModelStore.ModelInfo>,
+    onModelsUpdated: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("My Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (models.isEmpty()) {
+                Text("Abhi koi trained Kaya model nahi hai. Training Center mein jaakar train karo.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            models.forEach { m ->
+                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = m.isActive) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(m.id, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                            GlassPill(
+                                label = if (m.isActive) "Active" else if (m.isTrained) "Trained" else "Untrained",
+                                accent = if (m.isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                active = m.isActive
+                            )
+                        }
+                        Text(
+                            "Steps: ${m.trainingSteps} • Loss: ${"%.3f".format(m.lastLoss)} • Size: ${formatSize(m.sizeBytes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = {
+                                runCatching { modelStore.setActiveModel(if (m.isActive) null else m.id) }
+                                    .onSuccess { onModelsUpdated(); status = if (m.isActive) "Deactivated." else "${m.id} activated for Live Voice!" }
+                                    .onFailure { status = it.message }
+                            }) { Text(if (m.isActive) "Deactivate" else "Activate") }
+                            TextButton(onClick = {
+                                val ok = modelStore.verifyIntegrity(m.id)
+                                status = if (ok) "${m.id} SHA-256 verified!" else "${m.id} SHA-256 verification failed!"
+                            }) { Text("Verify") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) { runCatching { modelStore.exportToDownloads(m.id) } }
+                                    res.onSuccess { status = "Exported to ${it.joinToString(" & ")}" }
+                                        .onFailure { status = it.message }
+                                }
+                            }) { Text("Export") }
+                            TextButton(onClick = {
+                                modelStore.deleteModel(m.id)
+                                onModelsUpdated()
+                                status = "${m.id} deleted."
+                            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
+    val previewEngine = remember { VoiceEngine(context) }
+
+    var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
+    var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
+    var personality by remember {
+        mutableStateOf(
+            prefs.getString(
+                "personality",
+                "Pyaari, chulbuli aur natural raho. Hindi, desi bolchaal aur Hinglish ko samjho. Serious baaton par shaant aur respectful raho."
+            ).orEmpty()
+        )
+    }
+    var allowNetworkVoice by remember { mutableStateOf(prefs.getBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, true)) }
+    var selectedVoiceId by remember { mutableStateOf(prefs.getString(VoiceEngine.KEY_VOICE_ID, "").orEmpty()) }
+    var baseRate by remember { mutableFloatStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_RATE, VoiceEngine.DEFAULT_BASE_RATE)) }
+    var basePitch by remember { mutableFloatStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_PITCH, VoiceEngine.DEFAULT_BASE_PITCH)) }
+    var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
+    var voiceMenu by remember { mutableStateOf(false) }
+    var modeMenu by remember { mutableStateOf(false) }
+    var languageMenu by remember { mutableStateOf(false) }
+    var installedVoices by remember { mutableStateOf<List<VoiceEngine.InstalledVoiceOption>>(emptyList()) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(previewEngine) { onDispose { previewEngine.release() } }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Voice Personality & Natural TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Natural Neural Voice (Online)", fontWeight = FontWeight.Medium)
+                    Text("HD Hindi female voice priority", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = allowNetworkVoice, onCheckedChange = {
+                    allowNetworkVoice = it
+                    prefs.edit().putBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, it).apply()
+                })
+            }
+            Box {
+                val label = installedVoices.firstOrNull { it.id == selectedVoiceId }?.label
+                    ?: if (selectedVoiceId.isBlank()) "Auto-select best Hindi voice" else selectedVoiceId.substringAfterLast('-')
+                OutlinedButton(onClick = { installedVoices = previewEngine.availableVoices(); voiceMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text(label, maxLines = 1)
+                }
+                DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                    DropdownMenuItem(text = { Text("Auto-select best Hindi voice") }, onClick = {
+                        selectedVoiceId = ""; prefs.edit().remove(VoiceEngine.KEY_VOICE_ID).apply(); voiceMenu = false
+                    })
+                    installedVoices.forEach { v ->
+                        DropdownMenuItem(text = { Text(v.label) }, onClick = {
+                            selectedVoiceId = v.id; prefs.edit().putString(VoiceEngine.KEY_VOICE_ID, v.id).apply(); voiceMenu = false
+                        })
+                    }
+                }
+            }
+            Text("Speed: ${"%.2f".format(baseRate)}x • Pitch: ${"%.2f".format(basePitch)}x", style = MaterialTheme.typography.labelMedium)
+            Slider(value = baseRate, onValueChange = { baseRate = it }, onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_RATE, baseRate).apply() }, valueRange = 0.80f..1.25f)
+            Slider(value = basePitch, onValueChange = { basePitch = it }, onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch).apply() }, valueRange = 0.85f..1.20f)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val ok = previewEngine.speak("Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?") { status = "Preview done." }
+                    status = if (ok) "Speaking…" else "TTS starting…"
+                }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Voice") }
+                OutlinedButton(onClick = {
+                    baseRate = VoiceEngine.DEFAULT_BASE_RATE; basePitch = VoiceEngine.DEFAULT_BASE_PITCH; selectedVoiceId = ""
+                    prefs.edit().putFloat(VoiceEngine.KEY_BASE_RATE, baseRate).putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch).remove(VoiceEngine.KEY_VOICE_ID).apply()
+                    status = "Reset to defaults."
+                }, shape = RoundedCornerShape(16.dp)) { Text("Reset") }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-learn my style", fontWeight = FontWeight.Medium)
+                    Text("${store.learnedTranscriptCount()} saved phrases", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = autoLearn, onCheckedChange = { autoLearn = it; store.setAutoLearningEnabled(it) })
+            }
+
+            Box {
+                OutlinedButton(onClick = { modeMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text("Character Mode: ${voiceModes.firstOrNull { it.first == mode }?.second ?: "Chulbuli"}")
+                }
+                DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                    voiceModes.forEach { (k, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { mode = k; modeMenu = false }) }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { languageMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text("Reply Language: $language")
+                }
+                DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
+                    listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto").forEach { (k, label) ->
+                        DropdownMenuItem(text = { Text(label) }, onClick = { language = k; languageMenu = false })
+                    }
+                }
+            }
+            OutlinedTextField(personality, { personality = it.take(2_000) }, Modifier.fillMaxWidth(), label = { Text("Kaya Personality") }, minLines = 2, maxLines = 4)
+            Button(onClick = {
+                prefs.edit().putString("mode", mode).putString("language", language).putString("personality", personality.trim()).apply()
+                status = "Personality saved!"
+            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Save Personality") }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun VoiceStorageSettingsTab(
+    store: LocalVoiceLearningStore,
+    modelStore: KayaModelStore,
+    samples: List<LocalVoiceLearningStore.Sample>,
+    models: List<KayaModelStore.ModelInfo>,
+    onCleared: () -> Unit
+) {
+    val context = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val sampleBytes = remember(samples) { store.totalStorageBytes() }
+    val modelBytes = remember(models) { modelStore.totalStorageBytes() }
+    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Settings & Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Public Export Folder: ${KayaVoiceTrainingExporter.VISIBLE_FOLDER}/", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text("Corpus Storage: ${formatSize(sampleBytes)} (${samples.size} files)", style = MaterialTheme.typography.bodySmall)
+            Text("Kaya Models Storage: ${formatSize(modelBytes)} (${models.size} models)", style = MaterialTheme.typography.bodySmall)
+            Text("Microphone Permission: ${if (hasMic) "Allowed" else "Not granted"}", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    val removed = context.cacheDir.listFiles()?.count {
+                        it.name.startsWith("kayai-stt-") || it.name.startsWith("kayaai-utterance-") || it.name.startsWith("kaya-")
+                    }?.let { _ ->
+                        var c = 0
+                        context.cacheDir.listFiles()?.forEach { f ->
+                            if ((f.name.startsWith("kayai-stt-") || f.name.startsWith("kayaai-utterance-") || f.name.startsWith("kaya-")) && f.delete()) c++
+                        }
+                        c
+                    } ?: 0
+                    status = "Cleared $removed temporary audio cache files."
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Clear Temp Audio Cache") }
+            OutlinedButton(
+                onClick = { confirmClear = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) { Text("Clear All Training Dataset") }
+            status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear all voice training samples?") },
+            text = { Text("Isse saare recorded/imported samples delete ho jayenge.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    store.clearAll()
+                    confirmClear = false
+                    onCleared()
+                    status = "Dataset cleared."
+                }) { Text("Clear", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun MetricBox(label: String, value: String, accent: Color, modifier: Modifier) {
+    GlassCard(modifier, corner = 18.dp, strong = true) {
+        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = accent, maxLines = 1)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+}

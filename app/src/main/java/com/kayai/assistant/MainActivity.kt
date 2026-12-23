@@ -799,7 +799,7 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                 status?.let { Text(it, color = if (it.startsWith("Connection successful") || it.startsWith("API key encrypted")) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         }
-        VoiceStudioSettings()
+        VoiceStudioHub()
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text("Voice assistant", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }

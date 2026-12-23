@@ -24,7 +24,15 @@ class LocalVoiceLearningStore(context: Context) {
     private val samples = File(root, "samples")
     private val prefs = app.getSharedPreferences("kayai_voice_learning", Context.MODE_PRIVATE)
 
-    data class Sample(val name: String, val sizeBytes: Long, val addedAt: Long, val transcript: String = "")
+    data class Sample(
+        val name: String,
+        val sizeBytes: Long,
+        val addedAt: Long,
+        val transcript: String = "",
+        val speakerId: String = "",
+        val language: String = "hinglish",
+        val mediaType: String = "audio"
+    )
 
     init {
         check(samples.exists() || samples.mkdirs()) { "Could not create the private voice-learning folder." }
@@ -74,7 +82,9 @@ class LocalVoiceLearningStore(context: Context) {
     @Synchronized
     fun importSample(uri: Uri, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
         val cleanSpeakerId = speakerId.trim().take(80)
-        val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
+        val cleanLanguage = language.takeIf {
+            it in setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
+        } ?: "other"
         // Transcript can be added later from the sample list, so Record/Import works immediately.
         val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
         val resolver = app.contentResolver
@@ -141,7 +151,9 @@ class LocalVoiceLearningStore(context: Context) {
     @Synchronized
     fun importRecordedWav(source: File, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
         val cleanSpeakerId = speakerId.trim().take(80)
-        val cleanLanguage = language.takeIf { it in setOf("hindi", "hinglish", "english", "other") } ?: "other"
+        val cleanLanguage = language.takeIf {
+            it in setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
+        } ?: "other"
         val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
         require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) { "The recorded WAV file is missing or exceeds the sample limit." }
         source.inputStream().use { input ->
@@ -173,16 +185,35 @@ class LocalVoiceLearningStore(context: Context) {
         return sample
     }
 
+    fun sampleFile(name: String): File? {
+        if (!name.matches(Regex("[a-f0-9-]{36}\\.[a-z0-9]{1,8}"))) return null
+        return File(samples, name).takeIf { it.isFile }
+    }
+
+    fun totalStorageBytes(): Long =
+        samples.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
     fun listSamples(): List<Sample> {
         val manifest = readSamplesManifest()
-        val labels = buildMap {
+        val meta = buildMap {
             for (i in 0 until manifest.length()) {
                 val item = manifest.optJSONObject(i) ?: continue
-                put(item.optString("name"), item.optString("transcript"))
+                put(item.optString("name"), item)
             }
         }
         return samples.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
-            ?.map { Sample(it.name, it.length(), it.lastModified(), labels[it.name].orEmpty()) }.orEmpty()
+            ?.map { file ->
+                val item = meta[file.name]
+                Sample(
+                    name = file.name,
+                    sizeBytes = file.length(),
+                    addedAt = file.lastModified(),
+                    transcript = item?.optString("transcript").orEmpty(),
+                    speakerId = item?.optString("speakerId").orEmpty(),
+                    language = item?.optString("language", "hinglish").orEmpty().ifBlank { "hinglish" },
+                    mediaType = item?.optString("mediaType", "audio").orEmpty().ifBlank { "audio" }
+                )
+            }.orEmpty()
     }
 
     /**
