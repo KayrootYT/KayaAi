@@ -269,13 +269,28 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         errorText?.let {
-            Text(
-                it,
-                color = colors.error,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 6.dp, start = 8.dp, end = 8.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.errorContainer.copy(alpha = 0.85f),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        it,
+                        color = colors.onErrorContainer,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Text(
+                        "Fix: Voice Studio kholkar pehle Training Center se model train karo, phir My Models mein usko Activate karo. Uske baad yahan mic tap karne se continuous sunega — band karne ke liye dobara tap karo.",
+                        color = colors.onErrorContainer.copy(alpha = 0.85f),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
         }
         // Mic button reflects state: start / stop / interrupt+listen
         Button(

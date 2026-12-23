@@ -39,6 +39,8 @@ class KayaAcousticModel(
         private set
     var isTrained: Boolean = false
         private set
+    /** Words seen in training transcripts; used to rerank beam hypotheses (mini language model). */
+    var lexiconWords: Set<String> = emptySet()
 
     init {
         val rng = Random(seed)
@@ -99,26 +101,71 @@ class KayaAcousticModel(
     fun transcribeDetailed(features: Array<FloatArray>): Detail {
         if (features.isEmpty()) return Detail("", 0f, 0)
         val logProbs = forwardLogProbs(features)
-        val bestIds = IntArray(logProbs.size)
         var confidenceSum = 0.0
-        for (t in logProbs.indices) {
-            var bestIdx = 0
+        for (row in logProbs) {
             var bestVal = Float.NEGATIVE_INFINITY
-            val row = logProbs[t]
-            for (v in row.indices) {
-                if (row[v] > bestVal) {
-                    bestVal = row[v]
-                    bestIdx = v
-                }
-            }
-            bestIds[t] = bestIdx
+            for (v in row) if (v > bestVal) bestVal = v
             confidenceSum += exp(bestVal.toDouble())
         }
         return Detail(
-            text = tokenizer.decodeCtc(bestIds),
+            text = beamDecode(logProbs),
             confidence = (confidenceSum / logProbs.size).toFloat(),
             frames = logProbs.size,
         )
+    }
+
+    /** CTC prefix beam search (width [BEAM_WIDTH]) with optional lexicon reranking. */
+    private fun beamDecode(logProbs: Array<FloatArray>): String {
+        class Beam(var pBlank: Double = NEG_INF, var pNonBlank: Double = NEG_INF) {
+            fun total(): Double = logAddExp(pBlank, pNonBlank)
+        }
+        val blank = tokenizer.blankId
+        var beams: Map<List<Int>, Beam> = mapOf(emptyList<Int>() to Beam(pBlank = 0.0))
+        for (row in logProbs) {
+            val candidates = row.indices.sortedByDescending { row[it] }.take(20)
+            val next = mutableMapOf<List<Int>, Beam>()
+            fun getBeam(key: List<Int>): Beam = next.getOrPut(key) { Beam() }
+            for ((prefix, beam) in beams) {
+                val total = beam.total()
+                val bBlank = getBeam(prefix)
+                bBlank.pBlank = logAddExp(bBlank.pBlank, total + row[blank])
+                for (c in candidates) {
+                    if (c == blank) continue
+                    val lp = row[c].toDouble()
+                    if (prefix.lastOrNull() == c) {
+                        // Repeated char collapses into the same prefix (non-blank path only).
+                        val same = getBeam(prefix)
+                        same.pNonBlank = logAddExp(same.pNonBlank, beam.pNonBlank + lp)
+                        // Appending the same char again requires a blank separator.
+                        val appended = getBeam(prefix + c)
+                        appended.pNonBlank = logAddExp(appended.pNonBlank, beam.pBlank + lp)
+                    } else {
+                        val appended = getBeam(prefix + c)
+                        appended.pNonBlank = logAddExp(appended.pNonBlank, total + lp)
+                    }
+                }
+            }
+            beams = next.entries
+                .sortedByDescending { logAddExp(it.value.pBlank, it.value.pNonBlank) }
+                .take(BEAM_WIDTH)
+                .associate { it.key to Beam(it.value.pBlank, it.value.pNonBlank) }
+        }
+        val ranked = beams.entries.sortedByDescending { logAddExp(it.value.pBlank, it.value.pNonBlank) }
+        if (ranked.isEmpty()) return ""
+        if (lexiconWords.isEmpty()) return tokenizer.decodeCtc(ranked.first().key.toIntArray())
+        // Mini language-model rerank: prefer hypotheses whose words were seen in training.
+        var bestText = ""
+        var bestScore = Double.NEGATIVE_INFINITY
+        ranked.take(12).forEach { entry ->
+            val text = tokenizer.decodeCtc(entry.key.toIntArray())
+            val words = text.split(' ').filter { it.isNotBlank() }
+            var score = logAddExp(entry.value.pBlank, entry.value.pNonBlank)
+            words.forEach { w ->
+                score += if (w.lowercase() in lexiconWords) LEXICON_KNOWN_BONUS else LEXICON_UNKNOWN_PENALTY
+            }
+            if (score > bestScore) { bestScore = score; bestText = text }
+        }
+        return bestText
     }
 
     /**
@@ -284,6 +331,7 @@ class KayaAcousticModel(
         put("testWer", if (testWer.isFinite()) testWer.toDouble() else -1.0)
         put("sampleCount", sampleCount)
         put("tokenizer", tokenizer.toJson())
+        put("lexiconWords", JSONArray(lexiconWords.sorted()))
         put("w1", floatArrayToJson(w1))
         put("b1", floatArrayToJson(b1))
         put("w2", floatArrayToJson(w2))
@@ -302,6 +350,10 @@ class KayaAcousticModel(
     )
 
     companion object {
+        private const val BEAM_WIDTH = 24
+        private const val NEG_INF = -1e9
+        private const val LEXICON_KNOWN_BONUS = 1.2
+        private const val LEXICON_UNKNOWN_PENALTY = -0.35
         private fun logAddExp(a: Double, b: Double): Double {
             if (a <= -1e8) return b
             if (b <= -1e8) return a
@@ -336,6 +388,9 @@ class KayaAcousticModel(
                 val tWer = json.optDouble("testWer", -1.0).toFloat()
                 testWer = if (tWer >= 0f) tWer else Float.NaN
                 isTrained = json.optBoolean("isTrained", false) && trainingSteps > 0
+                json.optJSONArray("lexiconWords")?.let { arr ->
+                    lexiconWords = List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+                }
             }
         }
     }

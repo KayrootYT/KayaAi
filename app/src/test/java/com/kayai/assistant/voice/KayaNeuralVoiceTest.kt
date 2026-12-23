@@ -154,4 +154,22 @@ class KayaNeuralVoiceTest {
         assertTrue(pcm.isNotEmpty())
         assertTrue(pcm.any { it.toInt() != 0 })
     }
+
+    @Test
+    fun beamDecodeRunsAndConfidenceIsBounded() {
+        val model = KayaAcousticModel(hiddenDim = 24)
+        val pcm = KayaNeuralVoiceTrainerCore.syntheticTone(180f, 190f, 0.8)
+        val feats = KayaLogMelFrontend.extractFromPcm16(pcm)
+        assertTrue(feats.isNotEmpty())
+        repeat(3) { model.trainStep(feats, model.tokenizer.encode("kaya"), 0.01f) }
+        val detail = model.transcribeDetailed(feats)
+        assertEquals(feats.size, detail.frames)
+        assertTrue(detail.confidence in 0f..1f)
+        assertNotNull(detail.text)
+        // Lexicon rerank must not crash and must keep output bounded.
+        model.lexiconWords = setOf("kaya", "namaste")
+        val withLexicon = model.transcribeDetailed(feats)
+        assertNotNull(withLexicon.text)
+        assertTrue(withLexicon.text.length < 200)
+    }
 }

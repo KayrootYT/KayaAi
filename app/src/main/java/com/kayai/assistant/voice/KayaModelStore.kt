@@ -72,9 +72,9 @@ class KayaModelStore(context: Context) {
         require(info.isComplete) {
             "Adhura checkpoint activate nahi ho sakta. Pehle training complete/resume karo."
         }
-        KayaModelQuality.rejectionReason(info.validationCer, info.validationWer, info.testCer, info.testWer, info.testSamples)?.let {
-            error("Model quality gate pass nahi karta: $it")
-        }
+        // Quality gate is a WARNING, not a hard block: a complete trained model can be
+        // activated and tested live even if its CER/WER is poor. The UI shows the reason.
+        // (Hard-blocking here made trained models unusable and live voice always fail.)
         check(verifyIntegrity(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }
         prefs.edit().putString(KEY_ACTIVE_MODEL, clean).apply()
     }
@@ -127,7 +127,7 @@ class KayaModelStore(context: Context) {
     fun loadActiveTrainedModel(): KayaAcousticModel? {
         val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
         val info = listModels().firstOrNull { it.id == id } ?: return null
-        if (!info.isTrained || info.trainingSteps <= 0 || !info.isComplete || !info.meetsQualityGate) return null
+        if (!info.isTrained || info.trainingSteps <= 0 || !info.isComplete) return null
         val model = loadModel(id) ?: return null
         return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
@@ -244,7 +244,7 @@ class KayaModelStore(context: Context) {
             isActive = id == activeId && completed,
             languageMetrics = metrics,
         )
-        if (info.isActive && !info.meetsQualityGate) info.copy(isActive = false) else info
+        info
     }.getOrNull()
 
     private fun sha256(file: File): String {

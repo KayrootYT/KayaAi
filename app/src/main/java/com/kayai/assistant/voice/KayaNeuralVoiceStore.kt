@@ -112,7 +112,10 @@ class KayaNeuralVoiceStore(context: Context) {
                 if (KayaDatasetPolicy.validateTranscript(transcript) != null) return@forEachIndexed
                 val source = store.sampleFile(sample.name) ?: return@forEachIndexed
                 if (!KayaMediaAudioDecoder.decodeFileToWav(source, tempWav)) return@forEachIndexed
-                val pcm = runCatching { KayaLogMelFrontend.readPcm16(tempWav) }.getOrNull() ?: return@forEachIndexed
+                val fullPcm = runCatching { KayaLogMelFrontend.readPcm16(tempWav) }.getOrNull() ?: return@forEachIndexed
+                // Pitch/profile training needs only ~20s per sample; slicing long recordings
+                // keeps autocorrelation pitch tracking fast instead of hanging on 3 minutes.
+                val pcm = if (fullPcm.size > 320_000) fullPcm.copyOf(320_000) else fullPcm
                 pcmSamples += KayaPcmSample(pcm, transcript, sample.language)
             }
         } finally {

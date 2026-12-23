@@ -158,4 +158,52 @@ class KayaDatasetPolicyTest {
             KayaDatasetPolicy.sha256Hex("abc".toByteArray(Charsets.UTF_8))
         )
     }
+
+    @Test
+    fun longAudioUpToFiveMinutesIsAcceptedForChunkedTraining() {
+        val sixtySeconds = KayaDatasetPolicy.analyzePcm16(tone(60.0).copyOf(16_000 * 60))
+        assertNull(KayaDatasetPolicy.validateAudio(sixtySeconds))
+        val tooLong = KayaDatasetPolicy.analyzePcm16(tone(301.0).copyOf(16_000 * 60))
+        // tone(301) generates 301s worth; slice check uses duration from stats:
+        val huge = KayaDatasetPolicy.analyzePcm16(ShortArray(16_000 * 301) { 4_000 })
+        assertNotNull(KayaDatasetPolicy.validateAudio(huge))
+    }
+
+    @Test
+    fun splitPcmBySilenceSplitsLongAudioIntoBoundedChunks() {
+        // 40 seconds: loud tone, quiet gap in middle, loud tone again.
+        val pcm = ShortArray(16_000 * 40)
+        val loud = tone(1.0)
+        for (second in 0 until 40) {
+            if (second in 19..21) continue
+            loud.copyInto(pcm, second * 16_000)
+        }
+        val chunks = KayaDatasetPolicy.splitPcmBySilence(pcm)
+        assertTrue("expected >=2 chunks, got ${chunks.size}", chunks.size >= 2)
+        chunks.forEach { chunk ->
+            assertTrue(chunk.size <= ((KayaDatasetPolicy.TRAINING_CHUNK_MAX_MS * 16).toInt() + 16_000))
+        }
+        assertEquals(pcm.size, chunks.sumOf { it.size })
+    }
+
+    @Test
+    fun splitTranscriptAcrossChunksIsProportionalByWords() {
+        val slices = KayaDatasetPolicy.splitTranscriptAcrossChunks(
+            "ek do teen chaar paanch chhah saat aath nau",
+            listOf(10_000L, 10_000L, 10_000L)
+        )
+        assertEquals(3, slices.size)
+        assertEquals("ek do teen", slices[0])
+        assertEquals("chaar paanch chhah", slices[1])
+        assertEquals("saat aath nau", slices[2])
+        assertEquals(slices.joinToString(" "), "ek do teen chaar paanch chhah saat aath nau")
+    }
+
+    @Test
+    fun splitTranscriptHandlesUnevenDurationsAndEmpty() {
+        val slices = KayaDatasetPolicy.splitTranscriptAcrossChunks("alpha beta gamma delta", listOf(30_000L, 10_000L))
+        assertEquals(2, slices.size)
+        assertTrue(slices[0].split(' ').size >= slices[1].split(' ').size)
+        assertEquals(emptyList<String>(), KayaDatasetPolicy.splitTranscriptAcrossChunks("test", emptyList()))
+    }
 }

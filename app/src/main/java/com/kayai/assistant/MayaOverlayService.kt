@@ -41,6 +41,8 @@ class MayaOverlayService : Service() {
     private var glow: GlowView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var tappedAt = 0L
+    private var pendingTapAction: Runnable? = null
+    private var lastTapUpAtMs = 0L
     private var lastReplyPreview = ""
     private var lastReplyEmotion = KayAiEmotion.NEUTRAL
     private val hideCaption = Runnable { captionView?.visibility = View.GONE }
@@ -273,16 +275,36 @@ class MayaOverlayService : Service() {
                 MotionEvent.ACTION_UP -> {
                     val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
                     if (moved < 20) {
-                        tappedAt = SystemClock.elapsedRealtime()
-                        val controller = session
-                        if (controller != null) {
-                            val action = controller.onMicTap()
-                            if (action != com.kayai.assistant.voice.KayaMicTapAction.IGNORED) {
-                                wakeGate.armFor(15_000L, tappedAt)
+                        val now = SystemClock.elapsedRealtime()
+                        val pending = pendingTapAction
+                        if (pending != null && now - lastTapUpAtMs in 1..450L) {
+                            // Double tap: cancel the pending single-tap toggle and stop the mic
+                            // immediately, independent of whether this window stays open.
+                            main.removeCallbacks(pending)
+                            pendingTapAction = null
+                            lastTapUpAtMs = 0L
+                            session?.stop()
+                            setVisualState(OverlayState.IDLE, "Mic band")
+                        } else {
+                            lastTapUpAtMs = now
+                            val action = Runnable {
+                                pendingTapAction = null
+                                tappedAt = SystemClock.elapsedRealtime()
+                                val controller = session
+                                if (controller != null) {
+                                    val result = controller.onMicTap()
+                                    if (result != com.kayai.assistant.voice.KayaMicTapAction.IGNORED) {
+                                        wakeGate.armFor(15_000L, tappedAt)
+                                    }
+                                    if (result == com.kayai.assistant.voice.KayaMicTapAction.START_LISTENING) {
+                                        setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon…")
+                                    } else if (result == com.kayai.assistant.voice.KayaMicTapAction.STOP) {
+                                        setVisualState(OverlayState.IDLE, "Mic band")
+                                    }
+                                }
                             }
-                            if (action == com.kayai.assistant.voice.KayaMicTapAction.START_LISTENING) {
-                                setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon…")
-                            }
+                            pendingTapAction = action
+                            main.postDelayed(action, 450L)
                         }
                     } else {
                         // Smooth snap to nearest screen edge so Kaya never blocks the center.

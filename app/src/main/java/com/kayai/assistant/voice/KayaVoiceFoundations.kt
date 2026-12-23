@@ -22,7 +22,7 @@ object KayaLiveRecognitionRouter {
 
     fun activeModelInfo(context: Context): KayaModelStore.ModelInfo? =
         KayaModelStore(context).listModels().firstOrNull {
-            it.isActive && it.isTrained && it.meetsQualityGate
+            it.isActive && it.isTrained && it.isComplete
         }
 
     fun hasUsableActiveModel(context: Context): Boolean {

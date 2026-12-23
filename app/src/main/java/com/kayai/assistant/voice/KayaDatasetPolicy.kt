@@ -16,7 +16,9 @@ object KayaDatasetPolicy {
     val ALLOWED_LANGUAGES = setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
 
     const val MIN_DURATION_MS = 350L
-    const val MAX_DURATION_MS = 30_000L
+    /** Long recordings (e.g. 3 min) are accepted; the trainer splits them into <=25s chunks. */
+    const val MAX_DURATION_MS = 300_000L
+    const val TRAINING_CHUNK_MAX_MS = 25_000L
     const val MIN_RMS = 120.0
     const val MIN_PEAK = 500
     const val MIN_SPEECH_RATIO = 0.05
@@ -128,7 +130,7 @@ object KayaDatasetPolicy {
             return "Audio bahut chhota hai (${stats.durationMs} ms; kam se kam $MIN_DURATION_MS ms)."
         }
         if (stats.durationMs > MAX_DURATION_MS) {
-            return "Audio bahut lamba hai (${stats.durationMs / 1000}s; max ${MAX_DURATION_MS / 1000}s). Chhote sentences record karo."
+            return "Audio bahut lamba hai (${stats.durationMs / 1000}s; max ${MAX_DURATION_MS / 1000}s). Thoda chhota record karo."
         }
         if (stats.peak < MIN_PEAK || stats.rms < MIN_RMS) {
             return "Audio bahut dheemi/khali hai. Thoda paas aur saaf boliye."
@@ -140,6 +142,71 @@ object KayaDatasetPolicy {
             return "Audio clipping ho rahi hai. Volume kam karke dobara record karo."
         }
         return null
+    }
+
+    /**
+     * Splits long PCM into <= [TRAINING_CHUNK_MAX_MS] chunks, cutting at the quietest
+     * 20 ms frame near each boundary so words are rarely sliced mid-syllable.
+     * Returns the original as a single chunk when already short enough.
+     */
+    fun splitPcmBySilence(pcm: ShortArray, sampleRate: Int = 16_000): List<ShortArray> {
+        val maxSamples = (TRAINING_CHUNK_MAX_MS * sampleRate / 1000).toInt()
+        if (pcm.size <= maxSamples || pcm.isEmpty()) return listOf(pcm)
+        val frame = max(1, sampleRate / 50) // 20 ms
+        val frameCount = pcm.size / frame
+        if (frameCount <= 1) return listOf(pcm)
+        val frameRms = DoubleArray(frameCount)
+        for (f in 0 until frameCount) {
+            var sum = 0.0
+            val base = f * frame
+            for (i in 0 until frame) { val v = pcm[base + i].toDouble(); sum += v * v }
+            frameRms[f] = sqrt(sum / frame)
+        }
+        val chunks = mutableListOf<ShortArray>()
+        var startFrame = 0
+        val maxFrames = maxSamples / frame
+        while (startFrame < frameCount) {
+            val remaining = frameCount - startFrame
+            if (remaining <= maxFrames) {
+                chunks += pcm.copyOfRange(startFrame * frame, pcm.size)
+                break
+            }
+            // Cut at quietest frame within maxFrames, searching the last 40% of the window.
+            val searchFrom = startFrame + (maxFrames * 0.6).toInt()
+            val searchTo = startFrame + maxFrames
+            var cut = searchTo
+            var best = Double.POSITIVE_INFINITY
+            for (f in searchFrom until searchTo) {
+                if (frameRms[f] < best) { best = frameRms[f]; cut = f }
+            }
+            val endSample = (cut * frame).coerceIn((startFrame + 1) * frame, pcm.size)
+            chunks += pcm.copyOfRange(startFrame * frame, endSample)
+            startFrame = endSample / frame
+        }
+        return chunks.filter { it.isNotEmpty() }
+    }
+
+    /**
+     * Splits a transcript across audio chunks proportionally to chunk durations,
+     * by whole words, so chunk i gets roughly its share of the spoken text.
+     */
+    fun splitTranscriptAcrossChunks(transcript: String, chunkDurationsMs: List<Long>): List<String> {
+        if (chunkDurationsMs.isEmpty()) return emptyList()
+        val words = transcript.trim().split(Regex("\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return List(chunkDurationsMs.size) { "" }
+        val total = chunkDurationsMs.sum().coerceAtLeast(1L)
+        val out = mutableListOf<String>()
+        var cumulative = 0L
+        var wordCursor = 0
+        chunkDurationsMs.forEachIndexed { idx, dur ->
+            cumulative += dur
+            val target = if (idx == chunkDurationsMs.lastIndex) words.size
+                else ((cumulative.toFloat() / total) * words.size).toInt().coerceIn(wordCursor, words.size)
+            val slice = words.subList(wordCursor, target).joinToString(" ")
+            out += slice
+            wordCursor = target
+        }
+        return out
     }
 
     fun sha256Hex(bytes: ByteArray): String {

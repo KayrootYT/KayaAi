@@ -58,6 +58,8 @@ object KayaCtcTrainer {
         val speaker: String,
         val audioSha: String,
         val targetIds: IntArray,
+        /** In-memory PCM slice for long recordings split into <=25s chunks (null = decode file). */
+        val pcm: ShortArray? = null,
     )
 
     private data class Row(
@@ -124,6 +126,38 @@ object KayaCtcTrainer {
                 if (targetIds.isEmpty()) {
                     rejectedNotes += "${sample.name}: transcript has no speakable tokens"; return@forEachIndexed
                 }
+                // Long recordings (e.g. 2-3 minutes) are split at silence valleys into
+                // <=25s chunks, transcript divided proportionally by words. Each chunk
+                // becomes its own training candidate for the same speaker.
+                val chunkMaxSamples = (KayaDatasetPolicy.TRAINING_CHUNK_MAX_MS * 16).toInt() // 25s * 16000/1000
+                if (pcm.size > chunkMaxSamples) {
+                    val chunks = KayaDatasetPolicy.splitPcmBySilence(pcm)
+                    val durations = chunks.map { it.size * 1000L / 16_000L }
+                    val slices = KayaDatasetPolicy.splitTranscriptAcrossChunks(cleanTranscript, durations)
+                    onProgress(Progress(0, totalEpochs, idx + 1, samples.size, Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, "Lambi recording (${stats.durationMs / 1000}s) ${chunks.size} chunks mein split ho rahi hai…"))
+                    chunks.forEachIndexed { ci, chunk ->
+                        val sliceText = slices.getOrElse(ci) { "" }
+                        if (sliceText.isBlank()) return@forEachIndexed
+                        val chunkStats = KayaDatasetPolicy.analyzePcm16(chunk)
+                        KayaDatasetPolicy.validateAudio(chunkStats)?.let {
+                            rejectedNotes += "${sample.name} chunk ${ci + 1}: $it"; return@forEachIndexed
+                        }
+                        val chunkSha = KayaDatasetPolicy.sha256Hex(pcmToBytes(chunk))
+                        if (chunkSha == audioSha || !seenAudio.add(chunkSha)) return@forEachIndexed
+                        val chunkIds = tokenizer.encode(sliceText)
+                        if (chunkIds.isEmpty()) return@forEachIndexed
+                        valid += Candidate(
+                            file = source,
+                            transcript = sliceText,
+                            language = language,
+                            speaker = sample.speakerId.trim(),
+                            audioSha = chunkSha,
+                            targetIds = chunkIds,
+                            pcm = chunk,
+                        )
+                    }
+                    return@forEachIndexed
+                }
                 valid += Candidate(
                     file = source,
                     transcript = cleanTranscript,
@@ -154,8 +188,10 @@ object KayaCtcTrainer {
             val validationRows = mutableListOf<Row>()
             val testRows = mutableListOf<Row>()
             fun decodeFeatures(candidate: Candidate, seed: Long?): Pair<Array<FloatArray>, Array<FloatArray>?>? {
-                if (!KayaMediaAudioDecoder.decodeFileToWav(candidate.file, tempWav)) return null
-                val pcm = KayaLogMelFrontend.readPcm16(tempWav)
+                val pcm = candidate.pcm ?: run {
+                    if (!KayaMediaAudioDecoder.decodeFileToWav(candidate.file, tempWav)) return null
+                    KayaLogMelFrontend.readPcm16(tempWav)
+                }
                 val original = KayaLogMelFrontend.extractFromPcm16(pcm)
                 if (original.size < candidate.targetIds.size) return null
                 val augmented = if (seed != null) {
@@ -271,6 +307,9 @@ object KayaCtcTrainer {
                 languageMetrics = KayaMetrics.evaluateByLanguage(
                     (valPairs + testPairs).map { (lang, pair) -> Triple(lang, pair.first, pair.second) }
                 )
+                model.lexiconWords = valid.flatMap { c ->
+                    c.transcript.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotBlank() }
+                }.distinct().take(4000).toSet()
                 model.markEvaluation(
                     validationCer = validationMetrics.cer,
                     validationWer = validationMetrics.wer,

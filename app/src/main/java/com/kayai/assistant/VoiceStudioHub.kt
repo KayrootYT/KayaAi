@@ -502,6 +502,19 @@ private fun LanguageTrainingTab(
     var lang by remember { mutableStateOf("hinglish") }
     var langMenu by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
+    var recordingStartedAt by remember { mutableStateOf(0L) }
+    var recordingElapsedSec by remember { mutableIntStateOf(0) }
+    LaunchedEffect(recording) {
+        if (recording) {
+            recordingStartedAt = System.currentTimeMillis()
+            while (recording) {
+                recordingElapsedSec = ((System.currentTimeMillis() - recordingStartedAt) / 1000).toInt()
+                kotlinx.coroutines.delay(500)
+            }
+        } else {
+            recordingElapsedSec = 0
+        }
+    }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
@@ -609,6 +622,19 @@ private fun LanguageTrainingTab(
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Stop & Save") }
+            }
+            if (recording) {
+                Text(
+                    "Recording… ${recordingElapsedSec / 60}:${"%02d".format(recordingElapsedSec % 60)} (max 5 min) — bolte raho, training mein auto-split hoga. Khatam karke Stop & Save dabao.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                Text(
+                    "Tip: Ek baar mein 1-3 minute tak bol sakte ho, bas transcript mein wohi sab likho jo bola. Training lambi recording ko chhote chunks mein auto-split kar degi.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
@@ -837,6 +863,11 @@ private fun TrainingCenterTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Text(
+                    "Model file app ke andar save hai (kaya_voice_models/${r.modelId}.json) — My Models tab mein dikhega, wahan jaakar Activate karo tabhi live voice chalegi.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (r.rejectedSamples > 0) {
                     Text("Rejected invalid/duplicate/low-quality samples: ${r.rejectedSamples}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
@@ -897,8 +928,8 @@ private fun MyModelsTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                if (m.meetsQualityGate) "Quality gate PASS — live voice ke liye eligible."
-                                else "Activate nahi ho sakta: ${m.qualityRejectionReason ?: "quality gate fail"}",
+                                if (m.meetsQualityGate) "Quality gate PASS — live voice ke liye ready."
+                                else "Quality low hai (${m.qualityRejectionReason ?: "quality gate fail"}) — phir bhi Activate karke test kar sakte ho.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (m.meetsQualityGate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
                             )
