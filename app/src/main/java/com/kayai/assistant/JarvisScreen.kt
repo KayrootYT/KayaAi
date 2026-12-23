@@ -151,8 +151,11 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         if (!ok) errorText = "Preset start nahi hua."
     }
 
+    // Entering Live Voice from the Home "Tap to Talk" hero starts listening immediately.
+    // Wake-word launches use the same path; permission is requested only when needed.
     LaunchedEffect(Unit) {
-        if (WakeSignal.consume() && !session.isActive()) toggleMic()
+        WakeSignal.consume()
+        if (!session.isActive()) toggleMic()
     }
 
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

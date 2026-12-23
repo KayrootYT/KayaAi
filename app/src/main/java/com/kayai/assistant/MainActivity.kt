@@ -228,7 +228,7 @@ private fun KayAiApp() {
                     Box(Modifier.fillMaxSize().padding(padding)) {
                         when (destination) {
                             Destination.HOME -> HomeScreen(
-                                openVoice = { liveVoiceOpen = true },
+                                openVoice = { liveVoiceOpen = true; destination = Destination.VOICE },
                                 askChat = { pendingPrompt = it; liveVoiceOpen = false; destination = Destination.CHAT },
                                 onOpenVoiceStudio = { tab ->
                                     voiceStudioTab = tab
