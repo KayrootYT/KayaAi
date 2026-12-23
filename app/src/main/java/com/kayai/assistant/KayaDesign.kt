@@ -839,6 +839,7 @@ internal fun KayaVoiceOrb(
     onClick: (() -> Unit)? = null,
     iconSize: Dp = 46.dp
 ) {
+    val motion = LocalKayaMotionEnabled.current
     val transition = rememberInfiniteTransition(label = "orbPulse")
     val pulse by transition.animateFloat(
         0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "orbPulse"
@@ -867,7 +868,6 @@ internal fun KayaVoiceOrb(
                 center = c
             )
             // Pulsing halo rings
-            val motion = LocalKayaMotionEnabled.current
             val pulseNow = if (motion) pulse else 0.5f
             for (i in 0..1) {
                 val ringR = r * (0.80f + 0.10f * pulseNow + i * 0.08f)

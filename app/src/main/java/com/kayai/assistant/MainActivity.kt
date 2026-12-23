@@ -330,7 +330,6 @@ private fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Uni
                 }
             }
         }
-        }
     }
 }
 
