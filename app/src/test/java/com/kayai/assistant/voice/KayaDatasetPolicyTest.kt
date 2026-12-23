@@ -54,7 +54,10 @@ class KayaDatasetPolicyTest {
         val clipped = ShortArray(16_000) { i -> if (i % 2 == 0) Short.MAX_VALUE else Short.MIN_VALUE }
         assertNotNull(KayaDatasetPolicy.validateAudio(KayaDatasetPolicy.analyzePcm16(clipped)))
 
-        val tooLong = KayaDatasetPolicy.analyzePcm16(tone(31.0).copyOf(16_000 * 31))
+        // 31s is now accepted (trainer chunks long recordings); >5 min is still rejected.
+        val thirtyOneSeconds = KayaDatasetPolicy.analyzePcm16(tone(31.0).copyOf(16_000 * 31))
+        assertNull(KayaDatasetPolicy.validateAudio(thirtyOneSeconds))
+        val tooLong = KayaDatasetPolicy.analyzePcm16(ShortArray(16_000 * 301) { 4_000 })
         assertNotNull(KayaDatasetPolicy.validateAudio(tooLong))
     }
 
