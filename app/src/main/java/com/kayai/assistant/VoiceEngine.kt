@@ -394,8 +394,8 @@ internal class VoiceEngine(private val context: Context) {
                         if (!monitoring || id != generation) break
                         continue
                     }
-                    // Ignore the first second so speaker onset does not trigger self-barge-in.
-                    if (System.currentTimeMillis() - speechStartedAt < 900L) continue
+                    // Briefly let playback/echo cancellation settle, but keep interruption responsive.
+                    if (System.currentTimeMillis() - speechStartedAt < 450L) continue
                     var sum = 0L
                     for (i in 0 until n) sum += abs(buffer[i].toInt())
                     val level = sum.toDouble() / n
@@ -406,7 +406,8 @@ internal class VoiceEngine(private val context: Context) {
                     }
                     // Use an adaptive noise floor with a lower absolute gate so normal,
                     // close-range speech can interrupt TTS without requiring a shout.
-                    val speechGate = max(floor * 2.4, 1050.0)
+                    // Cap the adaptive gate because the baseline can contain residual TTS echo.
+                    val speechGate = max(1200.0, (floor * 1.6).coerceAtMost(4200.0))
                     loud = if (level > speechGate) loud + 1 else (loud - 1).coerceAtLeast(0)
                     if (loud >= 4) {
                         monitoring = false
