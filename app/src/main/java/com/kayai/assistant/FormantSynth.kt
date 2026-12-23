@@ -1,5 +1,7 @@
 package com.kayai.assistant
 
+import com.kayai.assistant.voice.KayaProsodyMlp
+import com.kayai.assistant.voice.KayaSpeakerVoiceProfile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -12,6 +14,7 @@ import kotlin.random.Random
  * KayAI's own text-to-speech synthesizer (no system TTS, no network, no model file).
  * Text (Devanagari or Hinglish) -> phonemes -> formant (source-filter) synthesis -> 16 kHz PCM.
  * The voice is intelligible but robotic: it is rule-based, not neural.
+ * [synthNeural] adds a trained speaker profile + prosody MLP on top (see voice/KayaNeuralVoice*).
  */
 internal class FormantSynth(private val rate: Int = 16_000) {
     var pitch = 118f
@@ -147,6 +150,113 @@ internal class FormantSynth(private val rate: Int = 16_000) {
         }
         flush()
         return out
+    }
+
+    private class NP(val ph: Ph, val key: String, val wordLen: Int, val wordStart: Boolean)
+
+    private fun toPhoneKeys(text: String): List<NP> {
+        val out = mutableListOf<NP>()
+        val word = StringBuilder()
+        fun flush() {
+            if (word.isNotEmpty()) {
+                val keys = wordToKeys(word.toString())
+                keys.forEachIndexed { idx, k ->
+                    expand(k).forEach { ph -> out += NP(ph, k, keys.size, idx == 0) }
+                }
+                word.clear()
+            }
+        }
+        for (ch in text) {
+            when {
+                ch.isLetter() || ch.code in 0x900..0x97F -> word.append(ch)
+                ch == '.' || ch == '!' || ch == '?' || ch == '\u0964' -> { flush(); expand(".").forEach { out += NP(it, ".", 1, false) } }
+                ch == ',' || ch == ';' || ch == ':' -> { flush(); expand(",").forEach { out += NP(it, ",", 1, false) } }
+                ch.isWhitespace() -> { flush(); expand("_").forEach { out += NP(it, "_", 1, false) } }
+            }
+        }
+        flush()
+        return out
+    }
+
+    /**
+     * Neural-prosody synthesis: [KayaProsodyMlp] predicts per-phoneme pitch/duration,
+     * [KayaSpeakerVoiceProfile] supplies base pitch, pitch range and vocal-tract scale.
+     * Deterministic for a given [seed]. Falls back gracefully when profile/mlp are null.
+     */
+    fun synthNeural(
+        text: String,
+        profile: KayaSpeakerVoiceProfile? = null,
+        mlp: KayaProsodyMlp? = null,
+        seed: Long = 12345L,
+    ): ShortArray {
+        val phones = toPhoneKeys(text)
+        if (phones.isEmpty()) return ShortArray(0)
+        val tract = (profile?.tractScale ?: 1f).coerceIn(0.7f, 1.35f)
+        val baseF0 = if (profile != null) pitch else pitch
+        val isQuestion = text.contains('?') || text.contains('\u061F')
+        val isExclaim = text.contains('!')
+        val rng = Random(seed)
+        data class Seg(val np: NP, val samples: Int, val targetF0: Float)
+        val segs = phones.mapIndexed { index, np ->
+            val progress = if (phones.size <= 1) 0f else index.toFloat() / (phones.size - 1)
+            val prediction = mlp?.predict(
+                KayaProsodyMlp.features(
+                    position = progress,
+                    isQuestion = isQuestion,
+                    isExclaim = isExclaim,
+                    isVowel = isVowel(np.key),
+                    isWordStart = np.wordStart,
+                    wordLength = np.wordLen,
+                    sentenceLength = text.length,
+                    isSentenceEnd = index == phones.lastIndex,
+                )
+            )
+            val logF0 = (prediction?.logF0Offset ?: 0f) - 0.16f * progress +
+                if (isQuestion && progress > 0.8f) ((progress - 0.8f) / 0.2f) * 0.14f else 0f
+            val durMult = exp((prediction?.logDurationMultiplier ?: 0f).toDouble()).toFloat()
+            val n = ((np.ph.ms * durMult / speed) * rate / 1000).toInt().coerceAtLeast(1)
+            Seg(np, n, (baseF0 * exp(logF0.toDouble())).toFloat().coerceIn(55f, 420f))
+        }
+        val total = segs.sumOf { it.samples }
+        val pcm = FloatArray(total)
+        val formants = Array(3) { Resonator() }
+        val noiseRes = Resonator()
+        val cur = floatArrayOf(500f * tract, 1500f * tract, 2500f * tract, 0f, 0f, 1500f, 2000f)
+        var phase = 0f; var prevPulse = 0f; var prevNoise = 0f; var pos = 0
+        var curF0 = segs.first().targetF0
+        for (seg in segs) {
+            val ph = seg.np.ph
+            val target = floatArrayOf(
+                (ph.f1 * tract).coerceAtMost(1600f),
+                (ph.f2 * tract).coerceAtMost(3600f),
+                (ph.f3 * tract).coerceAtMost(5000f),
+                ph.voice, ph.noise,
+                if (ph.nf > 0) ph.nf else cur[5],
+                if (ph.nbw > 0) ph.nbw else 2000f,
+            )
+            for (i in 0 until seg.samples) {
+                if (i % 16 == 0) {
+                    for (k2 in cur.indices) cur[k2] += (target[k2] - cur[k2]) * 0.10f
+                    formants[0].set(cur[0], 75f, rate); formants[1].set(cur[1], 105f, rate); formants[2].set(cur[2], 155f, rate)
+                    noiseRes.set(cur[5], cur[6], rate)
+                }
+                curF0 += (seg.targetF0 - curF0) * 0.03f
+                val f0 = curF0 * (1f + 0.006f * (rng.nextFloat() - 0.5f))
+                phase += f0 / rate; if (phase >= 1f) phase -= 1f
+                val pulse = if (phase < 0.45f) sin(PI * phase / 0.45).toFloat() else 0f
+                val glottal = (pulse - prevPulse) * 6f; prevPulse = pulse
+                var tractOut = glottal
+                for (f in formants) tractOut = f.run(tractOut)
+                val nz = noiseRes.run(rng.nextFloat() * 2f - 1f)
+                val hp = nz - prevNoise; prevNoise = nz
+                // Slight aspiration noise on voiced sounds makes the excitation less buzzy.
+                pcm[pos++] = tractOut * cur[3] * 0.9f + hp * (cur[4] * 1.4f + cur[3] * 0.06f)
+            }
+        }
+        var peak = 0f
+        for (sample in pcm) peak = max(peak, abs(sample))
+        val gain = if (peak > 0f) 24_000f / peak else 0f
+        return ShortArray(total) { (pcm[it] * gain).toInt().coerceIn(-32768, 32767).toShort() }
     }
 
     fun synth(text: String): ShortArray {

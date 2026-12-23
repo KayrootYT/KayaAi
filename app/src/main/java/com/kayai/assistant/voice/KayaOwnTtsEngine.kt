@@ -22,7 +22,9 @@ import kotlin.math.max
  * - [stop] bumps the generation, flushes the track and interrupts the worker for instant
  *   barge-in; stale completion callbacks are dropped.
  *
- * Voice quality is rule-based/robotic (not a neural TTS model); it is honest about that limit.
+ * Voice quality: formant vocoder + neural-prosody layer ([KayaNeuralVoiceStore]) trained
+ * from the user's own labeled samples (speaker pitch/rate/tract + prosody MLP). Without a
+ * trained voice it uses a default female profile; it is still synthetic, not a cloned human voice.
  */
 class KayaOwnTtsEngine(context: Context) {
     private val app = context.applicationContext
@@ -85,13 +87,19 @@ class KayaOwnTtsEngine(context: Context) {
         val thread = Thread({
             var completed = false
             try {
+                // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
+                val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
+                val profile = neural?.profile
+                val basePitchHz = profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH
                 for (unit in units) {
                     if (!isActive(myGen)) return@Thread
                     val synth = FormantSynth(SAMPLE_RATE).apply {
-                        pitch = DEFAULT_SYNTH_PITCH * unit.pitchMultiplier
+                        pitch = basePitchHz * unit.pitchMultiplier
                         speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
                     }
-                    val pcm = synth.synth(unit.text)
+                    val pcm = runCatching {
+                        synth.synthNeural(unit.text, profile, neural?.mlp)
+                    }.getOrElse { synth.synth(unit.text) }
                     if (!writePcm(track, pcm, myGen)) return@Thread
                     if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
                 }

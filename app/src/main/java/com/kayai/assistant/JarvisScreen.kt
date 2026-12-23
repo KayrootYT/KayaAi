@@ -170,14 +170,6 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         "Code help" to { "Mujhe code debug karne mein help chahiye. Pehle poochho kaunsa error hai." },
     )
 
-    val spinState = rememberInfiniteTransition(label = "orb").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "spin"
-    )
-    val pulseState = rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.90f, 1.10f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 620 else 980, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
     val accent = when (state) {
         KayaVoiceState.THINKING -> Color(0xFFFFC46B)
         KayaVoiceState.ERROR -> Color(0xFFFF7A85)
@@ -263,100 +255,17 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                 }
             }
         }
-        Canvas(
-            Modifier.padding(vertical = 12.dp).size(220.dp).clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() }
+        Box(
+            Modifier.padding(vertical = 4.dp).size(250.dp)
+                .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
+            contentAlignment = Alignment.Center
         ) {
-            val spin = spinState.value
-            val pulse = pulseState.value
-            val currentState = state
-            val currentLevel = level
-            val r = size.minDimension / 2
-            val core = r * when (currentState) {
-                KayaVoiceState.SPEAKING -> (0.50f + 0.08f * currentLevel + 0.05f * (pulse - 1f) * 10f)
-                KayaVoiceState.LISTENING -> (0.44f + 0.18f * currentLevel)
-                KayaVoiceState.THINKING -> 0.40f * pulse
-                else -> 0.46f
-            }
-            drawCircle(
-                Brush.radialGradient(listOf(accent.copy(alpha = 0.45f), Color.Transparent), radius = r),
-                r, center
+            KayaHologramAvatar(
+                state = state,
+                level = level,
+                accent = accent,
+                modifier = Modifier.fillMaxSize()
             )
-            drawCircle(
-                Brush.radialGradient(listOf(Color.White, accent, accent.copy(alpha = 0.15f)), radius = core),
-                core, center
-            )
-            when (currentState) {
-                KayaVoiceState.LISTENING -> {
-                    listOf(0.72f, 0.88f, 1.0f).forEachIndexed { i, f ->
-                        val d = r * f * (0.94f + 0.06f * pulse + i * 0.02f)
-                        drawArc(
-                            accent.copy(alpha = 0.85f - i * 0.22f),
-                            spin * (if (i % 2 == 0) 0.25f else -0.18f),
-                            240f - i * 20f,
-                            false,
-                            topLeft = Offset(center.x - d, center.y - d),
-                            size = Size(d * 2, d * 2),
-                            style = Stroke(2.dp.toPx())
-                        )
-                    }
-                }
-                KayaVoiceState.THINKING -> {
-                    listOf(0.74f, 0.92f).forEachIndexed { i, f ->
-                        val d = r * f
-                        drawArc(
-                            accent.copy(alpha = 0.9f - i * 0.25f),
-                            spin * 1.8f * (if (i == 0) 1 else -1),
-                            130f,
-                            false,
-                            topLeft = Offset(center.x - d, center.y - d),
-                            size = Size(d * 2, d * 2),
-                            style = Stroke(3.dp.toPx())
-                        )
-                    }
-                    drawCircle(accent.copy(alpha = 0.20f), r * 0.30f * pulse, center, style = Stroke(2.dp.toPx()))
-                }
-                KayaVoiceState.SPEAKING -> {
-                    listOf(0.70f, 0.84f, 0.98f).forEachIndexed { i, f ->
-                        val d = r * f * (0.92f + 0.08f * pulse)
-                        drawArc(
-                            accent.copy(alpha = 0.9f - i * 0.22f),
-                            spin * 0.6f * (if (i % 2 == 0) 1 else -1),
-                            300f,
-                            false,
-                            topLeft = Offset(center.x - d, center.y - d),
-                            size = Size(d * 2, d * 2),
-                            style = Stroke(3.dp.toPx())
-                        )
-                    }
-                }
-                KayaVoiceState.INTERRUPTED -> {
-                    drawArc(
-                        accent.copy(alpha = 0.9f),
-                        -45f, 150f, false,
-                        topLeft = Offset(center.x - r * 0.82f, center.y - r * 0.82f),
-                        size = Size(r * 1.64f, r * 1.64f),
-                        style = Stroke(4.dp.toPx())
-                    )
-                    drawArc(
-                        accent.copy(alpha = 0.55f),
-                        135f, 120f, false,
-                        topLeft = Offset(center.x - r * 0.94f, center.y - r * 0.94f),
-                        size = Size(r * 1.88f, r * 1.88f),
-                        style = Stroke(2.dp.toPx())
-                    )
-                }
-                KayaVoiceState.ERROR -> {
-                    drawCircle(accent.copy(alpha = 0.75f), r * 0.9f, center, style = Stroke(3.dp.toPx()))
-                }
-                KayaVoiceState.IDLE -> {
-                    drawArc(
-                        accent.copy(alpha = 0.55f), spin * 0.2f, 260f, false,
-                        topLeft = Offset(center.x - r * 0.82f, center.y - r * 0.82f),
-                        size = Size(r * 1.64f, r * 1.64f),
-                        style = Stroke(2.dp.toPx())
-                    )
-                }
-            }
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         errorText?.let {

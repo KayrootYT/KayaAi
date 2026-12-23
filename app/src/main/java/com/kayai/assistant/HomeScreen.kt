@@ -1,5 +1,7 @@
 package com.kayai.assistant
 
+import com.kayai.assistant.voice.KayaVoiceState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -195,11 +197,17 @@ internal fun HomeScreen(
                                 CircleShape
                             )
                     )
-                    KayaVoiceOrb(
-                        size = 186.dp,
-                        onClick = openVoice,
-                        iconSize = 46.dp
-                    )
+                    Box(
+                        Modifier.size(228.dp).clickable { openVoice() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        KayaHologramAvatar(
+                            state = KayaVoiceState.IDLE,
+                            level = 0.12f,
+                            accent = Color(0xFF6FE7FF),
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 KayaWaveform(

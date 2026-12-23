@@ -81,6 +81,7 @@ import com.kayai.assistant.voice.KayaCtcTrainer
 import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.voice.KayaNeuralVoiceStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
 import com.kayai.assistant.voice.KayaVoiceTrainingExporter
 import com.kayai.assistant.voice.LocalVoiceLearningStore
@@ -938,6 +939,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
     val ttsEngine = remember { KayaOwnTtsEngine(context) }
+    val scope = rememberCoroutineScope()
 
     var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
     var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
@@ -955,6 +957,15 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     var modeMenu by remember { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    val neuralStore = remember { KayaNeuralVoiceStore(context) }
+    var neuralStatus by remember { mutableStateOf<String?>(null) }
+    var neuralBusy by remember { mutableStateOf(false) }
+    var neuralProgress by remember { mutableStateOf("") }
+    var neuralFraction by remember { mutableFloatStateOf(0f) }
+    val neuralCancel = remember { AtomicBoolean(false) }
+    LaunchedEffect(Unit) {
+        neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
+    }
 
     DisposableEffect(ttsEngine) { onDispose { ttsEngine.release() } }
 
@@ -962,7 +973,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Voice Personality & Own TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Kaya ka apna offline TTS: sentence punctuation ke hisaab se pauses, speed aur pitch plan hote hain, phir pure-Kotlin formant synthesizer PCM AudioTrack par stream karta hai. Ye rule-based robotic voice hai, neural model nahi; Android system TTS ya online voice use nahi hota.",
+                "Kaya ka apna offline TTS: sentence punctuation ke hisaab se pauses, speed aur pitch plan hote hain, phir pure-Kotlin formant synthesizer PCM AudioTrack par stream karta hai. Neeche tum apne dataset se neural prosody voice train kar sakte ho — model tumhari pitch, rate aur intonation seekhega. Ye abhi bhi synthetic awaaz hai (human clone nahi); Android system TTS ya online voice use nahi hota.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -997,6 +1008,72 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                         .apply()
                     status = "Reset to defaults."
                 }, shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
+            }
+            // ---- Neural voice training (speaker profile + prosody MLP from dataset) ----
+            Text("Neural Voice (Apne Dataset Se Train Karo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Tumhare labeled audio samples se pitch range, bolne ki speed aur intonation (sawaal/upar-neeche sur) seekh kar awaaz tumhari awaaz jaisi pitch/lehar mein bolegi. Kam se kam 3 saaf samples chahiye; zyada samples = behtar result.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            neuralStatus?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (neuralBusy) {
+                LinearProgressIndicator(progress = { neuralFraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                if (neuralProgress.isNotBlank()) {
+                    Text(neuralProgress, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = { neuralCancel.set(true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Cancel Neural Training") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            neuralBusy = true
+                            neuralCancel.set(false)
+                            neuralProgress = "Shuru ho raha hai…"
+                            neuralFraction = 0f
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        neuralStore.trainFromDataset(store, neuralCancel) { st, fr ->
+                                            scope.launch(Dispatchers.Main.immediate) {
+                                                neuralProgress = st
+                                                neuralFraction = fr
+                                            }
+                                        }
+                                    }
+                                }
+                                neuralBusy = false
+                                KayaNeuralVoiceStore.invalidateCache()
+                                ttsEngine.stop()
+                                res.onSuccess { r ->
+                                    neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
+                                    status = "Neural voice trained! ${(r.profile.medianF0Hz).toInt()} Hz pitch, ${r.samplesUsed} samples, loss ${"%.3f".format(r.finalLoss)}."
+                                }.onFailure { err ->
+                                    neuralStatus = err.message ?: "Neural training fail hui."
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Train Neural Voice") }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { neuralStore.deleteTrainedVoice() }
+                                KayaNeuralVoiceStore.invalidateCache()
+                                neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
+                                status = "Trained neural voice hata di gayi; default profile chalegi."
+                            }
+                        },
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Remove") }
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
