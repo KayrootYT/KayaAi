@@ -404,8 +404,11 @@ internal class VoiceEngine(private val context: Context) {
                         seen++
                         continue
                     }
-                    loud = if (level > max(floor * 3.2, 1600.0)) loud + 1 else 0
-                    if (loud >= 6) {
+                    // Use an adaptive noise floor with a lower absolute gate so normal,
+                    // close-range speech can interrupt TTS without requiring a shout.
+                    val speechGate = max(floor * 2.4, 1050.0)
+                    loud = if (level > speechGate) loud + 1 else (loud - 1).coerceAtLeast(0)
+                    if (loud >= 4) {
                         monitoring = false
                         main.post {
                             if (id == generation) {
