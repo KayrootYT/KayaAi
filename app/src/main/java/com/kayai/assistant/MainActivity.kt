@@ -118,6 +118,7 @@ import com.kayai.assistant.ai.ProviderApiClient
 import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
+import com.kayai.assistant.guardian.VoiceGuardianSettings
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LegacyVoiceModelCleanup
 import kotlinx.coroutines.Dispatchers
@@ -912,6 +913,12 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                     }, enabled = wakeEnabled) { Text("Stop") }
                 }
                 wakeStatus?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                VoiceGuardianSettings()
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
