@@ -11,7 +11,8 @@ import java.security.MessageDigest
 
 /**
  * Stores, verifies, activates, and exports Kaya-owned CTC checkpoints and models.
- * Never marks an untrained random checkpoint as trained.
+ * Never marks an untrained or partially trained checkpoint as trained, and refuses to
+ * activate a model that has not cleared speaker-independent validation/test quality gates.
  */
 class KayaModelStore(context: Context) {
     private val app = context.applicationContext
@@ -26,11 +27,34 @@ class KayaModelStore(context: Context) {
         val trainingSteps: Int,
         val lastLoss: Float,
         val validationCer: Float,
+        val validationWer: Float,
+        val testCer: Float,
+        val testWer: Float,
+        val trainSamples: Int,
+        val validationSamples: Int,
+        val testSamples: Int,
+        val trainSpeakers: Int,
+        val validationSpeakers: Int,
+        val testSpeakers: Int,
+        val epochsCompleted: Int,
+        val totalEpochs: Int,
         val sampleCount: Int,
         val isTrained: Boolean,
+        val isComplete: Boolean,
         val sha256: String,
-        val isActive: Boolean
-    )
+        val isActive: Boolean,
+        val languageMetrics: Map<String, KayaSpeechMetrics> = emptyMap(),
+    ) {
+        val meetsQualityGate: Boolean
+            get() = isComplete && KayaModelQuality.passes(validationCer, validationWer, testCer, testWer, testSamples)
+
+        val qualityRejectionReason: String?
+            get() = when {
+                !isTrained || trainingSteps <= 0 -> "Model abhi train nahi hua."
+                !isComplete -> "Checkpoint incomplete hai (epochs $epochsCompleted/$totalEpochs). Training resume karo."
+                else -> KayaModelQuality.rejectionReason(validationCer, validationWer, testCer, testWer, testSamples)
+            }
+    }
 
     fun activeModelId(): String = prefs.getString(KEY_ACTIVE_MODEL, "").orEmpty()
 
@@ -45,21 +69,37 @@ class KayaModelStore(context: Context) {
         require(info.isTrained && info.trainingSteps > 0) {
             "Untrained model ko live recognition ke liye activate nahi kar sakte."
         }
+        require(info.isComplete) {
+            "Adhura checkpoint activate nahi ho sakta. Pehle training complete/resume karo."
+        }
+        KayaModelQuality.rejectionReason(info.validationCer, info.validationWer, info.testCer, info.testWer, info.testSamples)?.let {
+            error("Model quality gate pass nahi karta: $it")
+        }
+        check(verifyIntegrity(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }
         prefs.edit().putString(KEY_ACTIVE_MODEL, clean).apply()
     }
 
     @Synchronized
-    fun saveModel(modelId: String, model: KayaAcousticModel, sampleCount: Int): ModelInfo {
+    fun saveModel(
+        modelId: String,
+        model: KayaAcousticModel,
+        sampleCount: Int,
+        metadata: JSONObject = JSONObject(),
+    ): ModelInfo {
         require(modelId.matches(Regex("[a-zA-Z0-9._-]{2,64}"))) { "Invalid model ID." }
         val file = File(root, "$modelId.json")
         val now = System.currentTimeMillis()
-        val payload = model.toJson(modelId, now, sampleCount).toString(2)
+        val payload = model.toJson(modelId, now, sampleCount, metadata).toString(2)
         val tmp = File(root, "$modelId.json.tmp")
         tmp.writeText(payload, Charsets.UTF_8)
         if (file.exists()) file.delete()
         check(tmp.renameTo(file)) { "Model save nahi ho paya." }
         val sha = sha256(file)
-        File(root, "$modelId.sha256").writeText(sha, Charsets.UTF_8)
+        val hashTmp = File(root, "$modelId.sha256.tmp")
+        hashTmp.writeText(sha, Charsets.UTF_8)
+        val hashFile = File(root, "$modelId.sha256")
+        if (hashFile.exists()) hashFile.delete()
+        check(hashTmp.renameTo(hashFile)) { "Model hash save nahi ho paya." }
         return inspectFile(file) ?: error("Saved model readable nahi hai.")
     }
 
@@ -80,10 +120,29 @@ class KayaModelStore(context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Loads a verified model for live recognition only if it is complete, quality-gated, and
+     * still the active model. Returns null when any check fails.
+     */
     fun loadActiveTrainedModel(): KayaAcousticModel? {
         val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
-        return loadModel(id)?.takeIf { it.isTrained && it.trainingSteps > 0 }
+        val info = listModels().firstOrNull { it.id == id } ?: return null
+        if (!info.isTrained || info.trainingSteps <= 0 || !info.isComplete || !info.meetsQualityGate) return null
+        val model = loadModel(id) ?: return null
+        return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
+
+    /** Loads a verified incomplete checkpoint so training can resume from it. */
+    fun loadCheckpointForResume(modelId: String): KayaAcousticModel? {
+        val info = listModels().firstOrNull { it.id == modelId } ?: return null
+        if (!info.isTrained || info.trainingSteps <= 0 || info.isComplete) return null
+        return loadModel(modelId)
+    }
+
+    fun latestIncompleteCheckpoint(): ModelInfo? =
+        listModels().firstOrNull { it.isTrained && it.trainingSteps > 0 && !it.isComplete }
+
+    fun modelFingerprint(modelId: String): String? = listModels().firstOrNull { it.id == modelId }?.sha256
 
     fun verifyIntegrity(modelId: String): Boolean {
         val file = File(root, "$modelId.json")
@@ -139,7 +198,27 @@ class KayaModelStore(context: Context) {
         val steps = json.optInt("trainingSteps", 0)
         val trained = json.optBoolean("isTrained", false) && steps > 0
         val cer = json.optDouble("validationCer", -1.0).toFloat()
-        ModelInfo(
+        val valWer = json.optDouble("validationWer", -1.0).toFloat()
+        val testCer = json.optDouble("testCer", -1.0).toFloat()
+        val testWer = json.optDouble("testWer", -1.0).toFloat()
+        val testSamples = json.optInt("testSamples", 0)
+        val completed = json.optBoolean("completed", false) && trained && testSamples > 0 &&
+            cer.isFinite() && cer >= 0f && testCer.isFinite() && testCer >= 0f &&
+            valWer.isFinite() && valWer >= 0f && testWer.isFinite() && testWer >= 0f
+        val metrics = mutableMapOf<String, KayaSpeechMetrics>()
+        json.optJSONObject("languageMetrics")?.let { obj ->
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val item = obj.optJSONObject(key) ?: continue
+                metrics[key] = KayaSpeechMetrics(
+                    cer = item.optDouble("cer", 1.0).toFloat(),
+                    wer = item.optDouble("wer", 1.0).toFloat(),
+                    samples = item.optInt("samples", 0),
+                )
+            }
+        }
+        val info = ModelInfo(
             id = id,
             fileName = file.name,
             createdAt = json.optLong("createdAt", file.lastModified()),
@@ -147,11 +226,25 @@ class KayaModelStore(context: Context) {
             trainingSteps = steps,
             lastLoss = json.optDouble("lastLoss", Double.NaN).toFloat(),
             validationCer = if (cer >= 0f) cer else Float.NaN,
+            validationWer = if (valWer >= 0f) valWer else Float.NaN,
+            testCer = if (testCer >= 0f) testCer else Float.NaN,
+            testWer = if (testWer >= 0f) testWer else Float.NaN,
+            trainSamples = json.optInt("trainSamples", 0),
+            validationSamples = json.optInt("validationSamples", 0),
+            testSamples = testSamples,
+            trainSpeakers = json.optInt("trainSpeakers", 0),
+            validationSpeakers = json.optInt("validationSpeakers", 0),
+            testSpeakers = json.optInt("testSpeakers", 0),
+            epochsCompleted = json.optInt("epochsCompleted", 0),
+            totalEpochs = json.optInt("totalEpochs", 0),
             sampleCount = json.optInt("sampleCount", 0),
             isTrained = trained,
+            isComplete = completed,
             sha256 = sha256(file),
-            isActive = id == activeId && trained
+            isActive = id == activeId && completed,
+            languageMetrics = metrics,
         )
+        if (info.isActive && !info.meetsQualityGate) info.copy(isActive = false) else info
     }.getOrNull()
 
     private fun sha256(file: File): String {

@@ -1204,7 +1204,7 @@ private fun SettingsScreen(
                     KayaTag(if (wakeEnabled) "ON" else "OFF", if (wakeEnabled) colors.tertiary else colors.onSurfaceVariant)
                 }
                 Text(
-                    "Ye Android ki awaaz pehchaan se chalta hai. Battery optimisation band rakhein, warna phone ise rok deta hai.",
+                    "Ye Kaya ke apne on-device VAD + active trained CTC model se chalta hai (koi Android system recognizer nahi). Active verified model ke bina service clear error ke saath ruk jaati hai. Battery optimisation band rakhein, warna phone ise rok deta hai.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )

@@ -1,6 +1,9 @@
 package com.kayai.assistant.ai
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,6 +11,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.coroutines.coroutineContext
 
 data class GeminiTurn(val role: String, val text: String)
 
@@ -52,7 +56,12 @@ class GeminiClient(
             setRequestProperty("x-goog-api-key", apiKey)
         }
 
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
+
         try {
+            coroutineContext.ensureActive()
             val payload = JSONObject()
                 .put("model", model)
                 .put("input", input)
@@ -65,14 +74,17 @@ class GeminiClient(
             if (webSearch) payload.put("tools", JSONArray().put(JSONObject().put("type", "google_search")))
 
             connection.outputStream.use {
+                coroutineContext.ensureActive()
                 it.write(payload.toString().toByteArray(Charsets.UTF_8))
             }
 
+            coroutineContext.ensureActive()
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.use { inputStream ->
                 BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { it.readText() }
             }.orEmpty()
+            coroutineContext.ensureActive()
 
             val json = runCatching { JSONObject(response) }.getOrNull()
                 ?: throw GeminiException("Gemini returned an unreadable response (HTTP $status)")
@@ -89,7 +101,11 @@ class GeminiClient(
                 throw GeminiException("Gemini returned no text. Please try again.")
             }
             answer
+        } catch (cancelled: CancellationException) {
+            runCatching { connection.disconnect() }
+            throw cancelled
         } finally {
+            cancelHook?.dispose()
             connection.disconnect()
         }
     }

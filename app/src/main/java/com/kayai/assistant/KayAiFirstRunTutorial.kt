@@ -51,25 +51,17 @@ private val Mist = Color(0xFF93A0BD)
 
 private class Perm(val title: String, val why: String, val icon: ImageVector, val names: List<String>)
 
-private fun runtimePerms(): List<Perm> {
-    val photos = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-    return listOf(
-        Perm("Microphone", "Taaki tum KayAI se baat kar sako. Zaroori hai.", Icons.Outlined.Mic, listOf(Manifest.permission.RECORD_AUDIO)),
-        Perm("Notifications", "KayAI ki apni notification, jo use background me chalu rakhti hai.", Icons.Outlined.Notifications,
-            if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()),
-        Perm("Camera", "Taaki wo photo le sake ya jo tum dikhao wo dekh sake.", Icons.Outlined.CameraAlt, listOf(Manifest.permission.CAMERA)),
-        Perm("Phone calls", "Taaki wo tumhare liye call laga sake.", Icons.Outlined.Call, listOf(Manifest.permission.CALL_PHONE)),
-        Perm("Contacts", "Taaki sirf naam kaafi ho, number wo khud dhoondh legi.", Icons.Outlined.Contacts, listOf(Manifest.permission.READ_CONTACTS)),
-        Perm("SMS", "Taaki wo text message bhej sake.", Icons.Outlined.Sms, listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS)),
-        Perm("Location", "Mausam, raasta, aur tum kahan ho.", Icons.Outlined.LocationOn,
-            listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)),
-        Perm("Gallery aur files", "Taaki wo koi photo ya file dhoondh kar bhej sake.", Icons.Outlined.Photo, listOf(photos)),
-        Perm("Call uthana aur sambhalna", "Taaki wo bata sake kaun call kar raha hai aur call utha ya kaat sake.", Icons.Outlined.Headset,
-            listOf(Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE)),
-        Perm("Bluetooth", "Taaki uski awaaz tumhare earbuds ya speaker par aaye.", Icons.Outlined.Bluetooth,
-            if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList()),
-    )
-}
+private fun runtimePerms(): List<Perm> = listOf(
+    Perm("Microphone", "Taaki tum KayAI se baat kar sako. Zaroori hai.", Icons.Outlined.Mic, listOf(Manifest.permission.RECORD_AUDIO)),
+    Perm("Notifications", "KayAI ki apni notification, jo use background me chalu rakhti hai.", Icons.Outlined.Notifications,
+        if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()),
+    Perm("Camera", "Camera kholne aur photo lene ke liye.", Icons.Outlined.CameraAlt, listOf(Manifest.permission.CAMERA)),
+    Perm("Phone calls", "Taaki wo tumhare liye call laga sake.", Icons.Outlined.Call, listOf(Manifest.permission.CALL_PHONE)),
+    Perm("Contacts", "Taaki sirf naam kaafi ho, number wo khud dhoondh legi.", Icons.Outlined.Contacts, listOf(Manifest.permission.READ_CONTACTS)),
+    Perm("SMS", "Taaki wo text message bhej sake.", Icons.Outlined.Sms, listOf(Manifest.permission.SEND_SMS)),
+    Perm("Call uthana aur sambhalna", "Taaki wo call utha ya kaat sake.", Icons.Outlined.Headset,
+        listOf(Manifest.permission.ANSWER_PHONE_CALLS)),
+)
 
 private fun granted(context: Context, p: Perm) =
     p.names.all { ContextCompat.checkSelfPermission(context, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }

@@ -31,6 +31,12 @@ class KayaAcousticModel(
         private set
     var validationCer: Float = Float.NaN
         private set
+    var validationWer: Float = Float.NaN
+        private set
+    var testCer: Float = Float.NaN
+        private set
+    var testWer: Float = Float.NaN
+        private set
     var isTrained: Boolean = false
         private set
 
@@ -81,10 +87,21 @@ class KayaAcousticModel(
         return logProbs
     }
 
-    fun transcribe(features: Array<FloatArray>): String {
-        if (features.isEmpty()) return ""
+    data class Detail(val text: String, val confidence: Float, val frames: Int)
+
+    fun transcribe(features: Array<FloatArray>): String = transcribeDetailed(features).text
+
+    /**
+     * Greedy CTC decode plus a mean per-frame peak-probability confidence. A randomly
+     * initialized / poorly trained model produces very low confidence, which lets callers
+     * reject noise-like output instead of acting on junk text.
+     */
+    fun transcribeDetailed(features: Array<FloatArray>): Detail {
+        if (features.isEmpty()) return Detail("", 0f, 0)
         val logProbs = forwardLogProbs(features)
-        val bestIds = IntArray(logProbs.size) { t ->
+        val bestIds = IntArray(logProbs.size)
+        var confidenceSum = 0.0
+        for (t in logProbs.indices) {
             var bestIdx = 0
             var bestVal = Float.NEGATIVE_INFINITY
             val row = logProbs[t]
@@ -94,9 +111,14 @@ class KayaAcousticModel(
                     bestIdx = v
                 }
             }
-            bestIdx
+            bestIds[t] = bestIdx
+            confidenceSum += exp(bestVal.toDouble())
         }
-        return tokenizer.decodeCtc(bestIds)
+        return Detail(
+            text = tokenizer.decodeCtc(bestIds),
+            confidence = (confidenceSum / logProbs.size).toFloat(),
+            frames = logProbs.size,
+        )
     }
 
     /**
@@ -233,24 +255,51 @@ class KayaAcousticModel(
         validationCer = cer
     }
 
-    fun toJson(modelId: String, createdAt: Long, sampleCount: Int): JSONObject = JSONObject().apply {
+    fun markEvaluation(validationCer: Float, validationWer: Float, testCer: Float, testWer: Float) {
+        this.validationCer = validationCer
+        this.validationWer = validationWer
+        this.testCer = testCer
+        this.testWer = testWer
+    }
+
+    fun toJson(
+        modelId: String,
+        createdAt: Long,
+        sampleCount: Int,
+        metadata: JSONObject = JSONObject(),
+    ): JSONObject = JSONObject().apply {
         put("format", "kaya-ctc-asr")
-        put("schemaVersion", 1)
+        put("schemaVersion", 2)
         put("modelId", modelId)
         put("createdAt", createdAt)
         put("inputDim", inputDim)
         put("hiddenDim", hiddenDim)
+        put("vocabSize", vocabSize)
         put("trainingSteps", trainingSteps)
         put("isTrained", isTrained && trainingSteps > 0)
         put("lastLoss", if (lastLoss.isFinite()) lastLoss.toDouble() else 0.0)
         put("validationCer", if (validationCer.isFinite()) validationCer.toDouble() else -1.0)
+        put("validationWer", if (validationWer.isFinite()) validationWer.toDouble() else -1.0)
+        put("testCer", if (testCer.isFinite()) testCer.toDouble() else -1.0)
+        put("testWer", if (testWer.isFinite()) testWer.toDouble() else -1.0)
         put("sampleCount", sampleCount)
         put("tokenizer", tokenizer.toJson())
         put("w1", floatArrayToJson(w1))
         put("b1", floatArrayToJson(b1))
         put("w2", floatArrayToJson(w2))
         put("b2", floatArrayToJson(b2))
+        val keys = metadata.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key !in RESERVED_KEYS) put(key, metadata.get(key))
+        }
     }
+
+    private val RESERVED_KEYS = setOf(
+        "format", "schemaVersion", "modelId", "createdAt", "inputDim", "hiddenDim", "vocabSize",
+        "trainingSteps", "isTrained", "lastLoss", "validationCer", "validationWer", "testCer",
+        "testWer", "sampleCount", "tokenizer", "w1", "b1", "w2", "b2",
+    )
 
     companion object {
         private fun logAddExp(a: Double, b: Double): Double {
@@ -280,6 +329,12 @@ class KayaAcousticModel(
                 lastLoss = json.optDouble("lastLoss", Double.NaN).toFloat()
                 val cer = json.optDouble("validationCer", -1.0).toFloat()
                 validationCer = if (cer >= 0f) cer else Float.NaN
+                val wer = json.optDouble("validationWer", -1.0).toFloat()
+                validationWer = if (wer >= 0f) wer else Float.NaN
+                val tCer = json.optDouble("testCer", -1.0).toFloat()
+                testCer = if (tCer >= 0f) tCer else Float.NaN
+                val tWer = json.optDouble("testWer", -1.0).toFloat()
+                testWer = if (tWer >= 0f) tWer else Float.NaN
                 isTrained = json.optBoolean("isTrained", false) && trainingSteps > 0
             }
         }

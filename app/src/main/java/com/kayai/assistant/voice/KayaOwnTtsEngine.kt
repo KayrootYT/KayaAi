@@ -1,0 +1,258 @@
+package com.kayai.assistant.voice
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import com.kayai.assistant.FormantSynth
+import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.ai.KayAiVoiceProfile
+import kotlin.math.max
+
+/**
+ * Kaya's own offline TTS engine (no Android TextToSpeech, no network voice, no model file).
+ *
+ * - Sentence/clause planner ([KayaSpeechText]) shapes pauses, rate and pitch per punctuation.
+ * - Pure-Kotlin formant synthesizer ([FormantSynth]) produces 16 kHz mono PCM16 on a worker.
+ * - [AudioTrack] streams PCM with assistant usage + transient audio focus.
+ * - [stop] bumps the generation, flushes the track and interrupts the worker for instant
+ *   barge-in; stale completion callbacks are dropped.
+ *
+ * Voice quality is rule-based/robotic (not a neural TTS model); it is honest about that limit.
+ */
+class KayaOwnTtsEngine(context: Context) {
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+    private val audioManager = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+
+    private var generation = 0L
+    private var playing = false
+    private var activeTrack: AudioTrack? = null
+    private var worker: Thread? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val audioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    fun isReady(): Boolean = true
+
+    fun isSpeaking(): Boolean = synchronized(lock) { playing }
+
+    /** Speaks text with sentence-level prosody and streaming AudioTrack playback. */
+    fun speak(
+        text: String,
+        style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
+        applyProfileOffset: Boolean = true,
+        finished: () -> Unit
+    ): Boolean {
+        val resolved = if (applyProfileOffset) KayAiVoiceProfile.speechStyle(app, style) else style
+        // Map emotion multipliers around the neutral baseline so default voice stays natural.
+        val relativeStyle = resolved.copy(
+            rate = (resolved.rate / KayAiSpeechStyle.NEUTRAL.rate).let { if (it.isFinite()) it else 1f }
+                .coerceIn(0.72f, 1.38f),
+            pitch = (resolved.pitch / KayAiSpeechStyle.NEUTRAL.pitch).let { if (it.isFinite()) it else 1f }
+                .coerceIn(0.75f, 1.32f),
+        )
+        val baseRate = prefs.getFloat(KEY_BASE_RATE, DEFAULT_BASE_RATE).coerceIn(0.80f, 1.25f)
+        val basePitch = prefs.getFloat(KEY_BASE_PITCH, DEFAULT_BASE_PITCH).coerceIn(0.85f, 1.20f)
+        val units = KayaSpeechText.plan(text.take(3_900), relativeStyle, baseRate, basePitch)
+        if (units.isEmpty()) return false
+
+        val track = createTrack() ?: return false
+        stopInternal()
+        val myGen: Long
+        synchronized(lock) {
+            generation += 1
+            myGen = generation
+            activeTrack = track
+            playing = true
+        }
+        requestFocus()
+        runCatching { track.play() }.onFailure {
+            releaseTrack(track)
+            synchronized(lock) { if (generation == myGen) { playing = false; activeTrack = null } }
+            abandonFocus()
+            return false
+        }
+        val thread = Thread({
+            var completed = false
+            try {
+                for (unit in units) {
+                    if (!isActive(myGen)) return@Thread
+                    val synth = FormantSynth(SAMPLE_RATE).apply {
+                        pitch = DEFAULT_SYNTH_PITCH * unit.pitchMultiplier
+                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
+                    }
+                    val pcm = synth.synth(unit.text)
+                    if (!writePcm(track, pcm, myGen)) return@Thread
+                    if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
+                }
+                if (isActive(myGen)) {
+                    // In MODE_STREAM, stop() lets already-written audio finish before halting.
+                    runCatching { track.stop() }
+                    completed = true
+                }
+            } catch (_: Throwable) {
+                completed = false
+            } finally {
+                releaseTrack(track)
+                abandonFocus()
+                val shouldNotify = synchronized(lock) {
+                    if (generation == myGen && playing) {
+                        playing = false
+                        activeTrack = null
+                        worker = null
+                        true
+                    } else {
+                        if (generation == myGen) {
+                            playing = false
+                            activeTrack = null
+                            worker = null
+                        }
+                        completed && generation == myGen
+                    }
+                }
+                if (completed && shouldNotify) {
+                    main.post { finished() }
+                }
+            }
+        }, "KayaOwnTts").apply { isDaemon = true }
+        synchronized(lock) {
+            if (generation == myGen) worker = thread else return false
+        }
+        thread.start()
+        return true
+    }
+
+    private fun isActive(id: Long): Boolean = synchronized(lock) { playing && generation == id }
+
+    private fun writePcm(track: AudioTrack, pcm: ShortArray, id: Long): Boolean {
+        if (pcm.isEmpty()) return true
+        var offset = 0
+        while (offset < pcm.size) {
+            if (!isActive(id)) return false
+            val count = minOf(512, pcm.size - offset)
+            val written = runCatching {
+                track.write(pcm, offset, count, AudioTrack.WRITE_BLOCKING)
+            }.getOrDefault(-1)
+            if (written <= 0) return false
+            offset += written
+        }
+        return isActive(id)
+    }
+
+    private fun sleepWhileActive(ms: Long, id: Long): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (!isActive(id)) return false
+            val remaining = end - System.currentTimeMillis()
+            if (remaining <= 0) break
+            if (runCatching { Thread.sleep(minOf(remaining, 25L)) }.isFailure) return false
+        }
+        return isActive(id)
+    }
+
+    fun stop() {
+        val id: Long
+        val track: AudioTrack?
+        val thread: Thread?
+        synchronized(lock) {
+            generation += 1
+            id = generation
+            playing = false
+            track = activeTrack
+            activeTrack = null
+            thread = worker
+            worker = null
+        }
+        if (track != null) {
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.stop() }
+            releaseTrack(track)
+        }
+        thread?.interrupt()
+        abandonFocus()
+    }
+
+    private fun stopInternal() = stop()
+
+    fun release() = stop()
+
+    private fun createTrack(): AudioTrack? {
+        val minBuffer = AudioTrack.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuffer <= 0) return null
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(audioAttributes)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(max(minBuffer * 2, 8_192))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.getOrNull() ?: return null
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            releaseTrack(track)
+            return null
+        }
+        return track
+    }
+
+    private fun releaseTrack(track: AudioTrack?) {
+        if (track == null) return
+        runCatching { track.pause() }
+        runCatching { track.flush() }
+        runCatching { track.release() }
+    }
+
+    private fun requestFocus() {
+        val manager = audioManager ?: return
+        if (focusRequest != null) return
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(audioAttributes)
+            .setAcceptsDelayedFocusGain(false)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { }
+            .build()
+        runCatching { manager.requestAudioFocus(request) }
+        focusRequest = request
+    }
+
+    private fun abandonFocus() {
+        val request = synchronized(lock) {
+            val current = focusRequest
+            focusRequest = null
+            current
+        }
+        if (request != null) runCatching { audioManager?.abandonAudioFocusRequest(request) }
+    }
+
+    companion object {
+        const val VOICE_PREFS = "kayai_voice_studio"
+        const val KEY_VOICE_ID = "tts_voice_id"
+        const val KEY_ALLOW_NETWORK_VOICE = "tts_allow_network"
+        const val KEY_BASE_RATE = "tts_base_rate"
+        const val KEY_BASE_PITCH = "tts_base_pitch"
+        const val DEFAULT_BASE_RATE = 0.94f
+        const val DEFAULT_BASE_PITCH = 1.03f
+        private const val SAMPLE_RATE = 16_000
+        private const val DEFAULT_SYNTH_PITCH = 118f
+    }
+}

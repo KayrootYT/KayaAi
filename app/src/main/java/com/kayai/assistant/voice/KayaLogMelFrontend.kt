@@ -68,6 +68,42 @@ object KayaLogMelFrontend {
 
     fun extract(wavFile: File): Array<FloatArray> = extractFromFloat(readMono16kWav(wavFile))
 
+    /** Reads 16 kHz mono PCM16 WAV samples (as written by the decoder and sample recorder). */
+    fun readPcm16(file: File): ShortArray {
+        require(file.isFile && file.length() > 44L) { "${file.name}: WAV file is empty or missing." }
+        val pcmBytes = ByteArray((file.length() - 44L).toInt())
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(44)
+            raf.readFully(header)
+            require(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(header, 8, 4, Charsets.US_ASCII) == "WAVE") {
+                "${file.name}: Not a valid WAV file."
+            }
+            val channels = ((header[23].toInt() and 0xff) shl 8) or (header[22].toInt() and 0xff)
+            val rate = (header[24].toInt() and 0xff) or
+                ((header[25].toInt() and 0xff) shl 8) or
+                ((header[26].toInt() and 0xff) shl 16) or
+                ((header[27].toInt() and 0xff) shl 24)
+            val bits = ((header[35].toInt() and 0xff) shl 8) or (header[34].toInt() and 0xff)
+            require(rate == SAMPLE_RATE && channels == 1 && bits == 16) {
+                "${file.name}: Expected 16 kHz mono PCM16 WAV (got $rate Hz, $channels ch, $bits-bit)."
+            }
+            raf.readFully(pcmBytes)
+        }
+        return ShortArray(pcmBytes.size / 2) { i ->
+            val lo = pcmBytes[i * 2].toInt() and 0xff
+            val hi = pcmBytes[i * 2 + 1].toInt()
+            ((hi shl 8) or lo).toShort()
+        }
+    }
+
+    /** Extracts normalized log-mel features directly from 16 kHz mono PCM16 samples. */
+    fun extractFromPcm16(samples: ShortArray): Array<FloatArray> {
+        if (samples.size < FRAME_LEN) return emptyArray()
+        val floats = FloatArray(samples.size) { samples[it] / 32768f }
+        return extractFromFloat(floats)
+    }
+
     fun extractFromFloat(samples: FloatArray): Array<FloatArray> {
         if (samples.size < FRAME_LEN) return emptyArray()
         // Pre-emphasis

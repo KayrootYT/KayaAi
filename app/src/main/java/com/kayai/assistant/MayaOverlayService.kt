@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.*
 import android.os.*
-import android.speech.*
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.*
@@ -20,38 +19,31 @@ import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.StoredMessage
-import com.kayai.assistant.voice.KayAiConversationTurnController
-import kotlinx.coroutines.*
+import com.kayai.assistant.voice.KayaOverlayWakeGate
+import com.kayai.assistant.voice.KayaSharedVoiceSession
+import com.kayai.assistant.voice.KayaVoiceReply
+import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.abs
 
 /**
- * Floating animated Kaya orb + edge glow + live status caption + background "Hey Kaya" wake listener.
- * Automatically activates when the user backgrounds the app (when enabled & permissions granted).
+ * Floating animated Kaya orb + edge glow + live status caption + background "Hey Kaya" listener.
+ * Uses the same shared voice session as Jarvis (own VAD, own STT, own TTS) instead of a
+ * second independent speech-recognizer loop.
  */
 class MayaOverlayService : Service() {
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val main = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var recognizer: SpeechRecognizer? = null
-    private var voiceEngine: VoiceEngine? = null
+    private var session: KayaSharedVoiceSession? = null
+    private val wakeGate = KayaOverlayWakeGate(autoArmMs = 15_000L, confirmArmMs = 25_000L)
     private var container: LinearLayout? = null
     private var orbView: KayaOrbView? = null
     private var captionView: TextView? = null
     private var glow: GlowView? = null
     private var orbParams: WindowManager.LayoutParams? = null
-    private var armedUntil = 0L
     private var tappedAt = 0L
-    private var failures = 0
-    private var busy = false
-    private val turnController = KayAiConversationTurnController()
-    private var listeningTurn = turnController.beginListening()
-    private var responseJob: Job? = null
-    private val relisten = Runnable { listen() }
+    private var lastReplyPreview = ""
+    private var lastReplyEmotion = KayAiEmotion.NEUTRAL
     private val hideCaption = Runnable { captionView?.visibility = View.GONE }
-    private val wake = Regex(
-        "^(?:(?:hey|hi|ok|हे|हाय|ओके)\\s*(?:kaya|kay|काया|के|काय)(?:\\s*(?:ai|एआई))?|kaya ?ai|kay ?ai|काया ?एआई|के ?एआई|काया)(?=[\\s,]|$)[\\s,]*",
-        RegexOption.IGNORE_CASE
-    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,76 +87,73 @@ class MayaOverlayService : Service() {
             return START_NOT_STICKY
         }
 
-        voiceEngine = VoiceEngine(this).apply {
-            onBargeIn = {
-                main.post {
-                    if (busy) {
-                        responseJob?.cancel()
-                        responseJob = null
-                        turnController.interruptAndListen()
-                        busy = false
-                        armedUntil = SystemClock.elapsedRealtime() + 15_000L
-                        setVisualState(OverlayState.LISTENING, "Haan, sun rahi hoon...")
-                        listen()
-                    }
+        val voiceSession = KayaSharedVoiceSession(
+            context = this,
+            onState = { state -> handleOverlayState(state) },
+            onRecognized = { text -> if (text.isNotBlank()) showCaption(text, keepOpen = true) },
+            onReply = { item ->
+                lastReplyPreview = if (item.style.emotion == KayAiEmotion.NEUTRAL) {
+                    item.displayText.take(55)
+                } else {
+                    "${KayAiEmotionEngine.displayLabel(item.style.emotion)} • ${item.displayText.take(42)}"
                 }
-            }
-        }
-
-        recognizer = if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            SpeechRecognizer.createSpeechRecognizer(this).apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onResults(results: Bundle?) {
-                        failures = 0
-                        val all = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().map { it.trim() }
-                        heard(all.firstOrNull { wake.containsMatchIn(it) } ?: all.firstOrNull().orEmpty())
-                    }
-
-                    override fun onError(error: Int) {
-                        if (SystemClock.elapsedRealtime() - tappedAt < 800) {
-                            later(400)
-                            return
-                        }
-                        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                            stopSelf()
-                            return
-                        }
-                        val silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                        val busyErr = error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
-                        failures = if (silent || busyErr) 0 else failures + 1
-                        if (SystemClock.elapsedRealtime() > armedUntil && !busy) {
-                            setVisualState(OverlayState.IDLE, null)
-                        }
-                        if (failures >= 10) stopSelf()
-                        else later(
-                            when {
-                                busyErr -> 1000L
-                                silent -> 600L
-                                else -> 1500L * failures
-                            }
-                        )
-                    }
-
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {
-                        orbView?.setLevel((rmsdB / 10f).coerceIn(0f, 1f))
-                    }
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { orbView?.setLevel(0f) }
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        if (SystemClock.elapsedRealtime() < armedUntil) {
-                            partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { showCaption(it, keepOpen = true) }
-                        }
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
-        } else null
-
-        listen()
+                lastReplyEmotion = item.style.emotion
+            },
+            onError = { message -> setVisualState(OverlayState.ERROR, message?.take(90) ?: "Voice error") },
+            responder = { command -> respond(command) },
+        )
+        session = voiceSession
+        voiceSession.start()
         return START_NOT_STICKY
+    }
+
+    private fun handleOverlayState(state: KayaVoiceState) {
+        when (state) {
+            KayaVoiceState.IDLE -> setVisualState(OverlayState.IDLE, null)
+            KayaVoiceState.LISTENING -> setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
+            KayaVoiceState.THINKING -> setVisualState(OverlayState.THINKING, "Soch rahi hoon…")
+            KayaVoiceState.SPEAKING -> setVisualState(
+                OverlayState.SPEAKING,
+                lastReplyPreview.ifBlank { "Bol rahi hoon…" },
+                emotionColor(lastReplyEmotion)
+            )
+            KayaVoiceState.INTERRUPTED -> setVisualState(OverlayState.INTERRUPTED, "Ruk gayi — bolo…")
+            KayaVoiceState.ERROR -> setVisualState(OverlayState.ERROR, "Voice error — orb tap karo")
+        }
+    }
+
+    private suspend fun respond(command: String): KayaVoiceReply? {
+        val now = SystemClock.elapsedRealtime()
+        val clean = wakeGate.commandFor(command, now) ?: return null
+        if (clean.isEmpty()) {
+            wakeGate.armFor(15_000L, SystemClock.elapsedRealtime())
+            return KayaVoiceReply("Haan bolo na, sun rahi hoon!")
+        }
+        wakeGate.disarm()
+        val action = PhoneActionDispatcher.execute(this, clean)
+        if (action.handled) {
+            val nowMs = System.currentTimeMillis()
+            runCatching {
+                val store = ChatStore(this)
+                store.append(StoredMessage(nowMs, clean, true, nowMs))
+                store.append(StoredMessage(nowMs + 1, action.message, false, nowMs + 1))
+            }
+            if (PhoneControl.hasPendingConfirmation()) {
+                wakeGate.armAfterConfirmation(SystemClock.elapsedRealtime())
+            }
+            return KayaVoiceReply(action.message, trace = "Phone action")
+        }
+        val result = FeatureAiService.converse(this, clean, persistToChatStore = true)
+        if (PhoneControl.hasPendingConfirmation()) {
+            wakeGate.armAfterConfirmation(SystemClock.elapsedRealtime())
+        }
+        val seconds = result.durationMs / 1000.0
+        return KayaVoiceReply(
+            speech = result.text,
+            style = result.style,
+            displayText = result.text,
+            trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s",
+        )
     }
 
     private fun emotionColor(emotion: KayAiEmotion): Int = when (emotion) {
@@ -185,12 +174,15 @@ class MayaOverlayService : Service() {
             OverlayState.LISTENING -> Color.parseColor("#4CE1FF")
             OverlayState.THINKING -> Color.parseColor("#FFC46B")
             OverlayState.SPEAKING -> Color.parseColor("#C59BFF")
+            OverlayState.INTERRUPTED -> Color.parseColor("#FFA552")
+            OverlayState.ERROR -> Color.parseColor("#FF7A85")
         }
         orbView?.setState(state, color)
         glow?.setAccent(color)
         glow?.on(state != OverlayState.IDLE)
-        if (!caption.isNullOrBlank()) showCaption(caption, keepOpen = state != OverlayState.IDLE)
-        else if (state == OverlayState.IDLE) {
+        if (!caption.isNullOrBlank()) {
+            showCaption(caption, keepOpen = state != OverlayState.IDLE)
+        } else if (state == OverlayState.IDLE) {
             main.removeCallbacks(hideCaption)
             main.postDelayed(hideCaption, 1800L)
         }
@@ -282,17 +274,16 @@ class MayaOverlayService : Service() {
                     val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
                     if (moved < 20) {
                         tappedAt = SystemClock.elapsedRealtime()
-                        if (busy) {
-                            responseJob?.cancel()
-                            responseJob = null
-                            turnController.interruptAndListen()
-                            busy = false
-                            voiceEngine?.stop()
+                        val controller = session
+                        if (controller != null) {
+                            val action = controller.onMicTap()
+                            if (action != com.kayai.assistant.voice.KayaMicTapAction.IGNORED) {
+                                wakeGate.armFor(15_000L, tappedAt)
+                            }
+                            if (action == com.kayai.assistant.voice.KayaMicTapAction.START_LISTENING) {
+                                setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon…")
+                            }
                         }
-                        armedUntil = tappedAt + 12_000L
-                        setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon...")
-                        recognizer?.cancel()
-                        later(350)
                     } else {
                         // Smooth snap to nearest screen edge so Kaya never blocks the center.
                         val screenW = resources.displayMetrics.widthPixels
@@ -320,98 +311,11 @@ class MayaOverlayService : Service() {
         orbParams = p
     }
 
-    private fun listen() {
-        if (busy || recognizer == null) return
-        listeningTurn = turnController.beginListening()
-        runCatching {
-            recognizer?.startListening(
-                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            )
-        }
-    }
-
-    private fun later(ms: Long) {
-        main.removeCallbacks(relisten)
-        main.postDelayed(relisten, ms)
-    }
-
-    private fun done() {
-        turnController.finishSpeaking()
-        busy = false
-        setVisualState(OverlayState.IDLE, null)
-        later(400)
-    }
-
-    private fun say(text: String, style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL) {
-        if (!turnController.beginSpeaking()) return
-        val mood = KayAiEmotionEngine.displayLabel(style.emotion)
-        val preview = if (style.emotion == KayAiEmotion.NEUTRAL) text.take(55) else "$mood • ${text.take(45)}"
-        setVisualState(OverlayState.SPEAKING, preview, emotionColor(style.emotion))
-        val started = voiceEngine?.speak(text.take(3900), style, applyProfileOffset = true) { main.post { done() } } == true
-        if (!started) done()
-    }
-
-    private fun heard(text: String) {
-        val match = wake.find(text)
-        val armed = SystemClock.elapsedRealtime() < armedUntil
-        if (!armed && match == null) {
-            later(300)
-            return
-        }
-        val turn = listeningTurn
-        if (!turnController.acceptFinalResult(turn, text)) {
-            later(300)
-            return
-        }
-        val command = if (match != null) text.substring(match.range.last + 1).trim() else text
-        busy = true
-        if (command.isEmpty()) {
-            armedUntil = SystemClock.elapsedRealtime() + 15_000L
-            say("Haan bolo na, sun rahi hoon!")
-            return
-        }
-        armedUntil = 0L
-        setVisualState(OverlayState.THINKING, "Soch rahi hoon...")
-        val action = PhoneActionDispatcher.execute(this, command)
-        if (action.handled) {
-            val now = System.currentTimeMillis()
-            runCatching {
-                val store = ChatStore(this)
-                store.append(StoredMessage(now, command, true, now))
-                store.append(StoredMessage(now + 1, action.message, false, now + 1))
-            }
-            if (PhoneControl.hasPendingConfirmation()) armedUntil = SystemClock.elapsedRealtime() + 25_000L
-            say(action.message)
-            return
-        }
-        responseJob = scope.launch {
-            try {
-                val result = FeatureAiService.converse(this@MayaOverlayService, command, persistToChatStore = true)
-                if (!turnController.isCurrent(turn)) return@launch
-                if (PhoneControl.hasPendingConfirmation()) armedUntil = SystemClock.elapsedRealtime() + 25_000L
-                say(result.text, result.style)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (e: Exception) {
-                if (turnController.isCurrent(turn)) say("Jawab nahi mila, internet aur API key check kar lo.")
-            }
-        }
-    }
-
     override fun onDestroy() {
         isRunning = false
         main.removeCallbacksAndMessages(null)
-        turnController.stop()
-        responseJob?.cancel()
-        responseJob = null
-        voiceEngine?.release()
-        voiceEngine = null
-        scope.cancel()
-        recognizer?.destroy()
+        session?.release()
+        session = null
         container?.let { runCatching { wm.removeView(it) } }
         glow?.let { runCatching { wm.removeView(it) } }
         container = null
@@ -421,7 +325,7 @@ class MayaOverlayService : Service() {
         super.onDestroy()
     }
 
-    private enum class OverlayState { IDLE, LISTENING, THINKING, SPEAKING }
+    private enum class OverlayState { IDLE, LISTENING, THINKING, SPEAKING, INTERRUPTED, ERROR }
 
     private class KayaOrbView(context: android.content.Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -457,6 +361,8 @@ class MayaOverlayService : Service() {
                 OverlayState.LISTENING -> 3.0f
                 OverlayState.THINKING -> 5.0f
                 OverlayState.SPEAKING -> 3.5f
+                OverlayState.INTERRUPTED -> 4.2f
+                OverlayState.ERROR -> 0.8f
             }
             angle = (angle + speed) % 360f
 
@@ -482,7 +388,13 @@ class MayaOverlayService : Service() {
             ringPaint.color = accent
             ringPaint.strokeWidth = r * 0.07f
             val d = r * 0.72f
-            canvas.drawArc(cx - d, cy - d, cx + d, cy + d, angle, if (state == OverlayState.THINKING) 140f else 220f, false, ringPaint)
+            val sweep = when (state) {
+                OverlayState.THINKING -> 140f
+                OverlayState.INTERRUPTED -> 90f
+                OverlayState.ERROR -> 210f
+                else -> 220f
+            }
+            canvas.drawArc(cx - d, cy - d, cx + d, cy + d, angle, sweep, false, ringPaint)
 
             if (state != OverlayState.IDLE || abs(wave) > 0.01f) {
                 postInvalidateOnAnimation()

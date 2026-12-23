@@ -1,35 +1,43 @@
 package com.kayai.assistant.voice
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.kayai.assistant.MainActivity
 import com.kayai.assistant.WakeSignal
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Always-on "Hey Kaya" listener.
- *
- * Uses Android's installed speech-recognition service for wake phrase detection.
- * KayaAI does not download or bundle a third-party wake-word model.
+ * Always-on "Hey Kaya" listener powered only by Kaya's own VAD + active trained CTC model.
+ * Android SpeechRecognizer is not used and never acts as a fallback: if no verified active
+ * model is available the service stops with an explicit message.
  */
 class WakeWordService : Service() {
     private val handler = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var running = false
-
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val wakeWordGate = KayAiWakeWordGate()
+    private var vad: KayAiLiveAudioVad? = null
+    private var model: KayaAcousticModel? = null
+    private var running = false
+    private var busy = false
 
     override fun onCreate() {
         super.onCreate()
@@ -53,7 +61,7 @@ class WakeWordService : Service() {
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("KayaAi sun rahi hai")
-            .setContentText("\"Hey Kaya\" boliye")
+            .setContentText("\"Hey Kaya\" boliye (Kaya own model)")
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -67,65 +75,65 @@ class WakeWordService : Service() {
             startForeground(NOTIFICATION_ID, notification)
         }
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
-            .edit().putBoolean("enabled", true).apply()
+            .edit().putBoolean("enabled", true).remove("last_error").apply()
 
-        if (!running) {
-            running = true
-            handler.post { listenWithSpeechRecognizer() }
+        if (running) return START_STICKY
+        running = true
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            reportErrorAndStop("Wake word ke liye microphone permission chahiye.")
+            return START_NOT_STICKY
+        }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    KayaModelStore(this@WakeWordService).loadActiveTrainedModel()
+                        ?: error(KayaLiveRecognitionRouter.ERROR_NO_MODEL)
+                }
+            }
+            if (!running) return@launch
+            result.onSuccess { beginCapture(it) }
+                .onFailure { reportErrorAndStop(it.message ?: "Wake word model load nahi hua.") }
         }
         return START_STICKY
     }
 
-    private fun listenWithSpeechRecognizer() {
+    private fun beginCapture(activeModel: KayaAcousticModel) {
         if (!running) return
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            shutDown()
-            stopSelf()
-            return
-        }
-        recognizer?.destroy()
-        val r = SpeechRecognizer.createSpeechRecognizer(this)
-        recognizer = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onResults(results: Bundle?) = check(results, final = true)
-            override fun onPartialResults(partialResults: Bundle?) = check(partialResults, final = false)
-            override fun onError(error: Int) {
-                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                    shutDown()
-                    stopSelf()
-                    return
-                }
-                handler.postDelayed(
-                    { listenWithSpeechRecognizer() },
-                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 2000 else 500
-                )
-            }
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-
-            private fun check(bundle: Bundle?, final: Boolean) {
-                val heard = bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.joinToString(" ").orEmpty()
-                if (wakeWordGate.shouldActivate(heard, android.os.SystemClock.elapsedRealtime())) wakeUp()
-                else if (final) handler.postDelayed({ listenWithSpeechRecognizer() }, 250)
-            }
-        })
-        r.startListening(
-            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        model = activeModel
+        busy = false
+        val capture = KayAiLiveAudioVad(
+            context = this,
+            onState = {},
+            onPcmUtterance = { pcm -> handleUtterance(pcm) },
+            onError = { message -> handler.post { if (running) reportErrorAndStop("Wake word mic error: $message") } },
         )
+        vad = capture
+        runCatching { capture.start() }.onFailure {
+            reportErrorAndStop(it.message ?: "Wake word microphone start nahi hua.")
+        }
+    }
+
+    private fun handleUtterance(pcm: ShortArray) {
+        if (!running || busy) return
+        val activeModel = model ?: return
+        busy = true
+        scope.launch {
+            val detail = withContext(Dispatchers.Default) {
+                runCatching { KayaLiveRecognitionRouter.transcribePcm16(activeModel, pcm) }.getOrNull()
+            }
+            busy = false
+            if (!running) return@launch
+            val text = detail?.text?.trim().orEmpty()
+            if (text.isBlank() || detail == null || detail.confidence < MIN_WAKE_CONFIDENCE) return@launch
+            if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
+        }
     }
 
     private fun wakeUp() {
-        recognizer?.destroy()
-        recognizer = null
+        busy = true
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
         WakeSignal.requested = true
         runCatching {
             startActivity(
@@ -133,20 +141,37 @@ class WakeWordService : Service() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }
-        handler.postDelayed({ listenWithSpeechRecognizer() }, RESTART_DELAY_MS)
+        handler.postDelayed({
+            if (running) {
+                val activeModel = model
+                if (activeModel != null) beginCapture(activeModel)
+            }
+        }, RESTART_DELAY_MS)
+    }
+
+    private fun reportErrorAndStop(message: String) {
+        getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
+            .edit().putBoolean("enabled", false).putString("last_error", message).apply()
+        runCatching { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
+        shutDown()
+        stopSelf()
     }
 
     private fun shutDown() {
         running = false
+        busy = false
         handler.removeCallbacksAndMessages(null)
-        recognizer?.destroy()
-        recognizer = null
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
+        model = null
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }
 
     override fun onDestroy() {
         shutDown()
+        scope.cancel()
         super.onDestroy()
     }
 
@@ -158,5 +183,6 @@ class WakeWordService : Service() {
         private const val CHANNEL_ID = "kayai_listen"
         private const val NOTIFICATION_ID = 4201
         private const val RESTART_DELAY_MS = 25_000L
+        private const val MIN_WAKE_CONFIDENCE = 0.25f
     }
 }

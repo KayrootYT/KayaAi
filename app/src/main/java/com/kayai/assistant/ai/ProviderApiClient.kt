@@ -1,6 +1,9 @@
 package com.kayai.assistant.ai
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,6 +11,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.coroutines.coroutineContext
 
 /**
  * BYOK provider router. Compatible providers use their documented OpenAI-style
@@ -88,13 +92,19 @@ class ProviderApiClient(
                 setRequestProperty("X-Title", "KayAI Android")
             }
         }
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
         try {
+            coroutineContext.ensureActive()
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            coroutineContext.ensureActive()
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.use {
                 BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
             }.orEmpty()
+            coroutineContext.ensureActive()
             val json = runCatching { JSONObject(body) }.getOrNull()
                 ?: throw ProviderApiException("${provider.title} returned an unreadable response (HTTP $status).")
             if (status !in 200..299) {
@@ -126,7 +136,11 @@ class ProviderApiClient(
                 }?.toString()?.trim().orEmpty()
             if (answer.isBlank()) throw ProviderApiException("${provider.title} returned no text.")
             answer
+        } catch (cancelled: CancellationException) {
+            runCatching { connection.disconnect() }
+            throw cancelled
         } finally {
+            cancelHook?.dispose()
             connection.disconnect()
         }
     }

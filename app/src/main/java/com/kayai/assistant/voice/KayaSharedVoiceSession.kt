@@ -1,0 +1,361 @@
+package com.kayai.assistant.voice
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.kayai.assistant.ai.KayAiSpeechStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Result of a single voice command execution; [null] from a responder means "ignore utterance". */
+data class KayaVoiceReply(
+    val speech: String,
+    val style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
+    val displayText: String = speech,
+    val trace: String = "",
+)
+
+/**
+ * Shared live voice session for Jarvis (in-app) and the Maya floating overlay.
+ *
+ * Owns exactly one microphone capture ([KayAiLiveAudioVad]), one own-STT model handle
+ * (Kaya CTC), one own-TTS engine ([KayaOwnTtsEngine]) and the generation-guarded state
+ * machine ([KayaVoiceSessionCore]).
+ *
+ * Interruption flow:
+ *  - echo-gated VAD detects real user speech over TTS -> TTS stops immediately, AI job is
+ *    cancelled, state flashes [KayaVoiceState.INTERRUPTED], then a fresh listening turn starts;
+ *  - user speech while THINKING cancels the HTTP request (socket disconnect) and starts a
+ *    fresh listening turn;
+ *  - mic taps are debounced; taps in THINKING/SPEAKING/INTERRUPTED stop output and restart
+ *    listening; taps in LISTENING stop the session;
+ *  - every callback carries a turn id and stale results are dropped.
+ */
+class KayaSharedVoiceSession(
+    context: Context,
+    private val onState: (KayaVoiceState) -> Unit,
+    private val onRecognized: (String) -> Unit = {},
+    private val onReply: (KayaVoiceReply) -> Unit = {},
+    private val onError: (String?) -> Unit = {},
+    private val onLevel: (Float) -> Unit = {},
+    private val responder: suspend (String) -> KayaVoiceReply?,
+) {
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val core = KayaVoiceSessionCore()
+    private val tapPolicy = KayaMicTapPolicy()
+    private val tts = KayaOwnTtsEngine(app)
+
+    @Volatile private var active = false
+    @Volatile private var released = false
+    @Volatile private var activeJob: Job? = null
+    private var startingJob: Job? = null
+    private var activeModel: KayaAcousticModel? = null
+    private var vad: KayAiLiveAudioVad? = null
+    private var pendingManual: Pair<String, String?>? = null
+
+    private val relistenRunnable = Runnable {
+        if (!active || released) return@Runnable
+        if (core.state() == KayaVoiceState.INTERRUPTED) {
+            core.listenAfterInterrupt()
+            onState(KayaVoiceState.LISTENING)
+        }
+    }
+
+    fun isActive(): Boolean = active
+
+    fun state(): KayaVoiceState = core.state()
+
+    /**
+     * Opens the microphone and loads the verified active Kaya model off the main thread.
+     * Shows an explicit error (never falls back to Android SpeechRecognizer) when the
+     * microphone permission or trained model is missing.
+     */
+    fun start(): Boolean {
+        if (released) return false
+        if (active) return true
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            failSession("Microphone permission chahiye.")
+            return false
+        }
+        active = true
+        core.clearError()
+        startingJob?.cancel()
+        startingJob = scope.launch {
+            val modelResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    KayaModelStore(app).loadActiveTrainedModel()
+                        ?: error(KayaLiveRecognitionRouter.ERROR_NO_MODEL)
+                }
+            }
+            if (!active || released) return@launch
+            modelResult.onSuccess { model -> beginCapture(model) }
+                .onFailure { error -> failSession(error.message ?: "Kaya model load nahi hua.") }
+        }
+        return true
+    }
+
+    private fun beginCapture(model: KayaAcousticModel) {
+        if (!active || released) return
+        activeModel = model
+        val capture = KayAiLiveAudioVad(
+            context = app,
+            onState = {},
+            onError = { message ->
+                main.post { if (active && !released) failSession("Microphone error: $message") }
+            },
+            onSpeechStart = { handleSpeechStart() },
+            onPcmUtterance = { pcm -> main.post { handleUtterance(pcm) } },
+            onBargeIn = { interruptForNewSpeech() },
+            onLevel = { level -> main.post { if (!released) onLevel(level) } },
+        )
+        vad = capture
+        val started = runCatching { capture.start() }
+        if (started.isFailure) {
+            vad = null
+            failSession(started.exceptionOrNull()?.message ?: "Microphone start nahi hua.")
+            return
+        }
+        core.startListening()
+        onState(KayaVoiceState.LISTENING)
+        val manual = pendingManual
+        pendingManual = null
+        if (manual != null) runManualOnMain(manual.first, manual.second)
+    }
+
+    /** Debounced mic tap shared by Jarvis UI and overlay orb. */
+    fun onMicTap(): KayaMicTapAction {
+        if (released) return KayaMicTapAction.IGNORED
+        val action = tapPolicy.decide(core.state(), SystemClock.elapsedRealtime())
+        when (action) {
+            KayaMicTapAction.START_LISTENING -> start()
+            KayaMicTapAction.STOP -> stop()
+            KayaMicTapAction.INTERRUPT_AND_LISTEN -> interruptAndListen()
+            KayaMicTapAction.IGNORED -> Unit
+        }
+        return action
+    }
+
+    /** Stops current output/thinking and immediately opens a fresh listening turn. */
+    fun interruptAndListen() {
+        if (released) return
+        when (core.state()) {
+            KayaVoiceState.IDLE, KayaVoiceState.ERROR -> start()
+            KayaVoiceState.LISTENING -> Unit
+            KayaVoiceState.INTERRUPTED -> {
+                main.removeCallbacks(relistenRunnable)
+                relistenRunnable.run()
+            }
+            KayaVoiceState.THINKING, KayaVoiceState.SPEAKING -> interruptForNewSpeech()
+        }
+    }
+
+    /** Submits a typed/preset command through the same session; starts the mic if needed. */
+    fun submitManual(command: String, label: String? = null): Boolean {
+        if (command.isBlank() || released) return false
+        if (!active || vad == null) {
+            pendingManual = command to label
+            val ok = start()
+            if (!ok) pendingManual = null
+            return ok
+        }
+        runManualOnMain(command, label)
+        return true
+    }
+
+    private fun runManualOnMain(command: String, label: String?) {
+        if (!active || released) return
+        main.removeCallbacks(relistenRunnable)
+        activeJob?.cancel()
+        activeJob = null
+        tts.stop()
+        runCatching { vad?.setTtsActive(false) }
+        core.interrupt()
+        val turn = core.listenAfterInterrupt()
+        if (!core.acceptFinalTranscript(turn, command)) return
+        onRecognized(label ?: command)
+        onState(KayaVoiceState.THINKING)
+        executeCommand(turn, command)
+    }
+
+    @Synchronized
+    private fun interruptForNewSpeech() {
+        if (released) return
+        val state = core.state()
+        if (state != KayaVoiceState.THINKING && state != KayaVoiceState.SPEAKING) return
+        activeJob?.cancel()
+        activeJob = null
+        tts.stop()
+        runCatching { vad?.setTtsActive(false) }
+        core.interrupt()
+        main.post {
+            if (!active || released) return@post
+            if (core.state() == KayaVoiceState.INTERRUPTED) {
+                onState(KayaVoiceState.INTERRUPTED)
+                main.removeCallbacks(relistenRunnable)
+                main.postDelayed(relistenRunnable, RELISTEN_DELAY_MS)
+            }
+        }
+    }
+
+    private fun handleSpeechStart() {
+        val state = core.state()
+        if (state == KayaVoiceState.THINKING || state == KayaVoiceState.SPEAKING) {
+            interruptForNewSpeech()
+        }
+    }
+
+    private fun handleUtterance(pcm: ShortArray) {
+        if (!active || released) return
+        var state = core.state()
+        if (state == KayaVoiceState.THINKING || state == KayaVoiceState.SPEAKING) {
+            interruptForNewSpeech()
+            main.removeCallbacks(relistenRunnable)
+            core.listenAfterInterrupt()
+            onState(KayaVoiceState.LISTENING)
+        } else if (state == KayaVoiceState.INTERRUPTED) {
+            main.removeCallbacks(relistenRunnable)
+            core.listenAfterInterrupt()
+            onState(KayaVoiceState.LISTENING)
+        }
+        state = core.state()
+        if (state != KayaVoiceState.LISTENING) return
+        val turn = core.currentTurn() ?: return
+        val model = activeModel ?: return
+        scope.launch {
+            val detailResult = withContext(Dispatchers.Default) {
+                runCatching { KayaLiveRecognitionRouter.transcribePcm16(model, pcm) }
+            }
+            if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) {
+                return@launch
+            }
+            val detail = detailResult.getOrNull() ?: return@launch
+            val text = detail.text.trim()
+            // Reject silence/noise/low-confidence CTC junk so only complete utterances count.
+            if (text.isBlank() || detail.frames <= 0 || detail.confidence < MIN_ASR_CONFIDENCE) {
+                return@launch
+            }
+            if (!core.acceptFinalTranscript(turn, text)) return@launch
+            onRecognized(text)
+            onState(KayaVoiceState.THINKING)
+            executeCommand(turn, text)
+        }
+    }
+
+    private fun executeCommand(turn: KayaVoiceTurn, command: String) {
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            try {
+                val reply = responder(command)
+                if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.THINKING) {
+                    return@launch
+                }
+                if (reply == null) {
+                    // Responder ignored the utterance (e.g. wake phrase not armed): resume listening.
+                    core.interrupt()
+                    if (active && !released && core.state() == KayaVoiceState.INTERRUPTED) {
+                        core.listenAfterInterrupt()
+                        onState(KayaVoiceState.LISTENING)
+                    }
+                    return@launch
+                }
+                val speech = reply.speech.trim().ifBlank { reply.displayText.trim() }
+                if (speech.isBlank()) {
+                    failSession("AI reply khali tha.")
+                    return@launch
+                }
+                val resolved = if (reply.speech.isBlank()) reply.copy(speech = speech) else reply
+                onReply(resolved)
+                if (!core.acceptAiResult(turn, speech)) return@launch
+                onState(KayaVoiceState.SPEAKING)
+                runCatching { vad?.setTtsActive(true) }
+                val started = tts.speak(resolved.speech, resolved.style, applyProfileOffset = true) {
+                    main.post { onTtsFinished(turn) }
+                }
+                if (!started) {
+                    failSession("Voice output start nahi hua (audio device busy).")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Throwable) {
+                if (active && !released && core.isCurrent(turn) && core.state() == KayaVoiceState.THINKING) {
+                    failSession(e.message ?: "Jawab nahi mila.")
+                }
+            }
+        }
+    }
+
+    private fun onTtsFinished(turn: KayaVoiceTurn) {
+        if (released) return
+        if (!core.finishSpeaking(turn)) return
+        runCatching { vad?.setTtsActive(false) }
+        if (!active) {
+            onState(KayaVoiceState.IDLE)
+            return
+        }
+        core.startListening()
+        onState(KayaVoiceState.LISTENING)
+    }
+
+    fun stop() {
+        if (released) return
+        active = false
+        startingJob?.cancel()
+        startingJob = null
+        pendingManual = null
+        main.removeCallbacks(relistenRunnable)
+        activeJob?.cancel()
+        activeJob = null
+        tts.stop()
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
+        activeModel = null
+        core.stop()
+        onState(KayaVoiceState.IDLE)
+    }
+
+    private fun failSession(message: String?) {
+        active = false
+        startingJob?.cancel()
+        startingJob = null
+        pendingManual = null
+        main.removeCallbacks(relistenRunnable)
+        activeJob?.cancel()
+        activeJob = null
+        tts.stop()
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
+        activeModel = null
+        core.fail()
+        onState(KayaVoiceState.ERROR)
+        onError(message ?: "Voice session error.")
+    }
+
+    fun release() {
+        if (released) return
+        stop()
+        released = true
+        tts.release()
+        scope.cancel()
+    }
+
+    companion object {
+        private const val RELISTEN_DELAY_MS = 140L
+        private const val MIN_ASR_CONFIDENCE = 0.25f
+    }
+}

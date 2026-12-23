@@ -4,41 +4,61 @@ import android.content.Context
 import java.io.File
 
 /**
- * Foundations for Kaya's independent live recognition, offline TTS, and wake-word pipeline.
- * Clearly separates Kaya's own trained model from Android's system SpeechRecognizer.
+ * Foundations for Kaya's independent live recognition and TTS pipeline.
+ * The live pipeline is intentionally single-backend: Kaya's own trained CTC model.
+ * Android SpeechRecognizer is never used as a hidden fallback.
  */
-enum class LiveSpeechBackend(val title: String, val isKayaOwned: Boolean) {
-    KAYA_MODEL("Kaya Own CTC Model (On-Device)", true),
-    ANDROID_SYSTEM("Android System Speech (Platform)", false)
-}
-
 object KayaLiveRecognitionRouter {
-    private const val PREFS = "kayai_voice_studio"
-    private const val KEY_BACKEND = "live_speech_backend"
-
-    fun selectedBackend(context: Context): LiveSpeechBackend {
-        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_BACKEND, LiveSpeechBackend.ANDROID_SYSTEM.name)
-        return runCatching { LiveSpeechBackend.valueOf(raw!!) }.getOrDefault(LiveSpeechBackend.ANDROID_SYSTEM)
+    // Live pipeline is single-backend: Kaya's own trained CTC model. Clear any legacy
+    // Android-system preference from old installs so it can never be used as a fallback.
+    init {
+        // no-op; kept for binary compatibility with older preference keys
     }
 
-    fun setSelectedBackend(context: Context, backend: LiveSpeechBackend) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_BACKEND, backend.name).apply()
+    fun clearLegacyBackendPreference(context: Context) {
+        context.applicationContext.getSharedPreferences("kayai_voice_studio", Context.MODE_PRIVATE)
+            .edit().remove("live_speech_backend").apply()
+    }
+
+    fun activeModelInfo(context: Context): KayaModelStore.ModelInfo? =
+        KayaModelStore(context).listModels().firstOrNull {
+            it.isActive && it.isTrained && it.meetsQualityGate
+        }
+
+    fun hasUsableActiveModel(context: Context): Boolean {
+        val store = KayaModelStore(context)
+        val info = activeModelInfo(context) ?: return false
+        return store.verifyIntegrity(info.id)
     }
 
     /**
-     * Transcribes a detected VAD utterance WAV using Kaya's active trained model.
-     * Returns an honest error message if no verified trained model is active.
+     * Transcribes a detected VAD utterance WAV using Kaya's active trained + verified model.
+     * Returns an honest error message if no verified/quality-gated model is active.
      */
     fun transcribeWithKayaModel(context: Context, wavFile: File): Result<String> = runCatching {
-        val store = KayaModelStore(context)
-        val model = store.loadActiveTrainedModel()
-            ?: error("Koi trained Kaya model active nahi hai. Pehle Training Center mein model train karke My Models mein activate karo.")
+        val model = KayaModelStore(context).loadActiveTrainedModel()
+            ?: error(ERROR_NO_MODEL)
+        transcribeWithModel(model, wavFile)
+    }
+
+    fun transcribeWithModel(model: KayaAcousticModel, wavFile: File): String {
         val features = KayaLogMelFrontend.extract(wavFile)
         require(features.isNotEmpty()) { "Audio bahut chhota tha." }
-        model.transcribe(features)
+        return model.transcribe(features)
     }
+
+    /**
+     * Streaming-friendly entry point: transcribes an in-memory 16 kHz mono PCM16 utterance
+     * with an already verified model, avoiding repeated model I/O per turn.
+     */
+    fun transcribePcm16(model: KayaAcousticModel, samples: ShortArray): KayaAcousticModel.Detail {
+        val features = KayaLogMelFrontend.extractFromPcm16(samples)
+        if (features.isEmpty()) return KayaAcousticModel.Detail("", 0f, 0)
+        return model.transcribeDetailed(features)
+    }
+
+    const val ERROR_NO_MODEL =
+        "Koi trained aur verified Kaya model active nahi hai. Pehle Training Center mein model train karke My Models mein activate karo."
 }
 
 /** Foundation wrapper for Kaya's own rule-based offline formant TTS (no external weights). */

@@ -78,10 +78,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.voice.KayAiLiveAudioVad
 import com.kayai.assistant.voice.KayaCtcTrainer
+import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.voice.KayaOwnTtsEngine
 import com.kayai.assistant.voice.KayaVoiceTrainingExporter
-import com.kayai.assistant.voice.LiveSpeechBackend
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import com.kayai.assistant.voice.SttSampleRecorder
 import kotlinx.coroutines.Dispatchers
@@ -131,7 +132,6 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
     }
     var samples by remember { mutableStateOf<List<LocalVoiceLearningStore.Sample>>(emptyList()) }
     var models by remember { mutableStateOf<List<KayaModelStore.ModelInfo>>(emptyList()) }
-    var selectedBackend by remember { mutableStateOf(KayaLiveRecognitionRouter.selectedBackend(context)) }
 
     fun refreshAll() {
         samples = store.listSamples()
@@ -197,16 +197,10 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
             StudioTab.DASHBOARD -> VoiceDashboardTab(
                 samples = samples,
                 models = models,
-                backend = selectedBackend,
                 onNavigate = { activeTab = it }
             )
             StudioTab.LIVE -> LiveVoiceTab(
-                backend = selectedBackend,
                 hasTrainedModel = models.any { it.isActive && it.isTrained },
-                onBackendChanged = {
-                    selectedBackend = it
-                    KayaLiveRecognitionRouter.setSelectedBackend(context, it)
-                },
                 onOpenModels = { activeTab = StudioTab.MODELS }
             )
             StudioTab.TRAINING_DATA -> LanguageTrainingTab(
@@ -222,6 +216,7 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
                 store = store,
                 modelStore = modelStore,
                 labeledCount = samples.count { it.transcript.isNotBlank() },
+                speakerCount = samples.map { it.speakerId.trim() }.filter { it.isNotEmpty() }.distinct().size,
                 onTrained = { refreshAll() },
                 onOpenModels = { activeTab = StudioTab.MODELS }
             )
@@ -246,7 +241,6 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
 private fun VoiceDashboardTab(
     samples: List<LocalVoiceLearningStore.Sample>,
     models: List<KayaModelStore.ModelInfo>,
-    backend: LiveSpeechBackend,
     onNavigate: (StudioTab) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -264,10 +258,10 @@ private fun VoiceDashboardTab(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Engine Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Engine: ${backend.title}", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Engine: Kaya Own Offline Pipeline (VAD • CTC STT • Formant TTS)", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
                     KayaStatusDot(
-                        text = if (trainedModels > 0) "Ready" else "Android Engine",
+                        text = if (trainedModels > 0) "Ready" else "Model Needed",
                         color = if (trainedModels > 0) colors.tertiary else colors.primary
                     )
                 }
@@ -406,9 +400,7 @@ private fun QuickStudioAction(
 
 @Composable
 private fun LiveVoiceTab(
-    backend: LiveSpeechBackend,
     hasTrainedModel: Boolean,
-    onBackendChanged: (LiveSpeechBackend) -> Unit,
     onOpenModels: () -> Unit
 ) {
     val context = LocalContext.current
@@ -454,24 +446,14 @@ private fun LiveVoiceTab(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Live Voice Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Engine honesty: Android System Speech platform service hai. Kaya Own CTC Model tabhi run hoga jab tum Training Center mein model train karke activate karoge.",
+                "Engine: Kaya ka apna offline pipeline — 16 kHz VAD capture, trained CTC acoustic model aur rule-based formant TTS. Android SpeechRecognizer ya system TTS live voice mein use nahi hota; agar active verified model nahi hai to yahan clear error dikhega, chhupa hua fallback nahi.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LiveSpeechBackend.entries.forEach { option ->
-                    val selected = backend == option
-                    GlassPill(
-                        label = if (option.isKayaOwned) "Kaya Own Model" else "Android System",
-                        accent = if (selected) colors.primary else colors.onSurfaceVariant,
-                        active = selected,
-                        onClick = { onBackendChanged(option) }
-                    )
-                }
-            }
-            if (backend == LiveSpeechBackend.KAYA_MODEL && !hasTrainedModel) {
+            GlassPill(label = "Kaya Own CTC Model", accent = colors.primary, active = true, onClick = {})
+            if (!hasTrainedModel) {
                 Text(
-                    "Abhi koi trained Kaya model active nahi hai. Pehle Training Center mein train karo ya My Models mein activate karo.",
+                    "Abhi koi trained + quality-gated Kaya model active nahi hai. Pehle Training Center mein model train karo aur My Models mein activate karo.",
                     color = colors.error,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -724,38 +706,89 @@ private fun TrainingCenterTab(
     store: LocalVoiceLearningStore,
     modelStore: KayaModelStore,
     labeledCount: Int,
+    speakerCount: Int,
     onTrained: () -> Unit,
     onOpenModels: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var epochs by remember { mutableIntStateOf(4) }
+    var epochs by remember { mutableIntStateOf(5) }
     var training by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<KayaCtcTrainer.Progress?>(null) }
     var resultText by remember { mutableStateOf<String?>(null) }
+    var lastResult by remember { mutableStateOf<KayaCtcTrainer.Result?>(null) }
+    var incomplete by remember { mutableStateOf<KayaModelStore.ModelInfo?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
+
+    LaunchedEffect(Unit) {
+        incomplete = withContext(Dispatchers.IO) { modelStore.latestIncompleteCheckpoint() }
+    }
+
+    fun runTraining(resume: Boolean) {
+        training = true
+        cancelFlag.set(false)
+        resultText = null
+        lastResult = null
+        progress = null
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    KayaCtcTrainer.train(
+                        context = context,
+                        learningStore = store,
+                        modelStore = modelStore,
+                        epochs = epochs,
+                        cancelled = cancelFlag,
+                        resume = resume
+                    ) { p -> scope.launch(Dispatchers.Main.immediate) { progress = p } }
+                }
+            }
+            training = false
+            incomplete = modelStore.latestIncompleteCheckpoint()
+            res.onSuccess { r ->
+                lastResult = r
+                onTrained()
+                resultText = "Model saved: ${r.modelId} • ${r.stepsCompleted} CTC steps"
+            }.onFailure { err ->
+                resultText = err.message ?: "Training fail hua."
+            }
+        }
+    }
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Training Center (Real CTC)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Randomly initialized neural CTC acoustic model ko tumhare labeled WAV/Video samples par train karta hai. Koi fake progress nahi — real CTC loss aur validation CER compute hota hai.",
+                "Speaker-independent train/validation/test split, 16 kHz PCM validation, duplicate rejection, gain+noise augmentation aur real CTC loss updates. Model sirf quality gate pass hone par activate ho sakta hai.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
-            Text("Epochs: $epochs • Labeled samples: $labeledCount", style = MaterialTheme.typography.labelMedium)
+            Text(
+                "Epochs: $epochs • Labeled samples: $labeledCount • Distinct speakers: $speakerCount (min 3)",
+                style = MaterialTheme.typography.labelMedium
+            )
             Slider(
                 value = epochs.toFloat(),
-                onValueChange = { if (!training) epochs = it.toInt().coerceIn(1, 15) },
-                valueRange = 1f..15f
+                onValueChange = { if (!training) epochs = it.toInt().coerceIn(1, 30) },
+                valueRange = 1f..30f
             )
             if (training) {
                 progress?.let { p ->
-                    val frac = if (p.totalSteps > 0) p.step.toFloat() / p.totalSteps else 0f
-                    LinearProgressIndicator(progress = { frac.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    val fraction = if (p.totalSteps > 0) {
+                        ((p.epoch - 1).coerceAtLeast(0) * p.totalSteps + p.step).toFloat() /
+                            (p.totalEpochs.coerceAtLeast(1) * p.totalSteps)
+                    } else 0f
+                    LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     Text(p.status, style = MaterialTheme.typography.bodySmall)
                     if (p.loss.isFinite()) {
-                        Text("Loss: ${"%.3f".format(p.loss)} • Val CER: ${"%.1f".format(p.validationCer * 100)}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Loss: ${"%.3f".format(p.loss)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                    if (p.validationCer.isFinite() && p.testCer.isFinite()) {
+                        Text(
+                            "Val CER ${"%.1f".format(p.validationCer * 100)}% • WER ${"%.1f".format(p.validationWer * 100)}%  |  Test CER ${"%.1f".format(p.testCer * 100)}% • WER ${"%.1f".format(p.testWer * 100)}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 OutlinedButton(
@@ -764,36 +797,52 @@ private fun TrainingCenterTab(
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Cancel Training") }
             } else {
+                val canTrain = labeledCount >= 3 && speakerCount >= 3
                 Button(
-                    onClick = {
-                        training = true
-                        cancelFlag.set(false)
-                        resultText = null
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    KayaCtcTrainer.train(
-                                        context = context,
-                                        learningStore = store,
-                                        modelStore = modelStore,
-                                        epochs = epochs,
-                                        cancelled = cancelFlag
-                                    ) { p -> progress = p }
-                                }
-                            }
-                            training = false
-                            res.onSuccess { r ->
-                                onTrained()
-                                resultText = "Model trained & saved: ${r.modelId} (${r.stepsCompleted} steps, Loss ${"%.3f".format(r.finalLoss)}, Val CER ${"%.1f".format(r.validationCer * 100)}%)"
-                            }.onFailure { err ->
-                                resultText = err.message ?: "Training fail hua."
-                            }
-                        }
-                    },
-                    enabled = labeledCount >= 2,
+                    onClick = { runTraining(resume = false) },
+                    enabled = canTrain,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
-                ) { Text(if (labeledCount < 2) "Need at least 2 labeled samples" else "Start Real CTC Training") }
+                ) {
+                    Text(
+                        if (canTrain) "Start Real CTC Training"
+                        else "Need >= 3 labeled samples from >= 3 speakers"
+                    )
+                }
+                incomplete?.let { cp ->
+                    OutlinedButton(
+                        onClick = { runTraining(resume = true) },
+                        enabled = labeledCount >= 3 && speakerCount >= 3,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Resume Checkpoint ${cp.id} (${cp.epochsCompleted}/${cp.totalEpochs} epochs)") }
+                }
+            }
+            lastResult?.let { r ->
+                Text(
+                    "${r.stepsCompleted} steps • ${r.sampleCount} valid samples • Train ${r.trainSamples} / Val ${r.validationSamples} / Test ${r.testSamples}",
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
+                    "Val CER ${"%.1f".format(r.validationCer * 100)}% • WER ${"%.1f".format(r.validationWer * 100)}%  |  Test CER ${"%.1f".format(r.testCer * 100)}% • WER ${"%.1f".format(r.testWer * 100)}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                r.languageMetrics.forEach { (lang, m) ->
+                    Text(
+                        "${lang.uppercase()}: CER ${"%.1f".format(m.cer * 100)}% • WER ${"%.1f".format(m.wer * 100)}% • ${m.samples} samples",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (r.rejectedSamples > 0) {
+                    Text("Rejected invalid/duplicate/low-quality samples: ${r.rejectedSamples}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                Text(
+                    r.qualityNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (r.passesQualityGate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                )
             }
             resultText?.let {
                 Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
@@ -834,6 +883,24 @@ private fun MyModelsTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (m.isTrained) {
+                            Text(
+                                "Val CER ${"%.1f".format(m.validationCer * 100)}% • WER ${"%.1f".format(m.validationWer * 100)}%  |  Test CER ${"%.1f".format(m.testCer * 100)}% • WER ${"%.1f".format(m.testWer * 100)}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "Samples train/val/test: ${m.trainSamples}/${m.validationSamples}/${m.testSamples} • Speakers: ${m.trainSpeakers}/${m.validationSpeakers}/${m.testSpeakers} • Epochs: ${m.epochsCompleted}/${m.totalEpochs}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                if (m.meetsQualityGate) "Quality gate PASS — live voice ke liye eligible."
+                                else "Activate nahi ho sakta: ${m.qualityRejectionReason ?: "quality gate fail"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (m.meetsQualityGate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = {
                                 runCatching { modelStore.setActiveModel(if (m.isActive) null else m.id) }
@@ -869,7 +936,7 @@ private fun MyModelsTab(
 private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
-    val previewEngine = remember { VoiceEngine(context) }
+    val ttsEngine = remember { KayaOwnTtsEngine(context) }
 
     var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
     var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
@@ -881,65 +948,55 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
             ).orEmpty()
         )
     }
-    var allowNetworkVoice by remember { mutableStateOf(prefs.getBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, true)) }
-    var selectedVoiceId by remember { mutableStateOf(prefs.getString(VoiceEngine.KEY_VOICE_ID, "").orEmpty()) }
-    var baseRate by remember { mutableFloatStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_RATE, VoiceEngine.DEFAULT_BASE_RATE)) }
-    var basePitch by remember { mutableFloatStateOf(prefs.getFloat(VoiceEngine.KEY_BASE_PITCH, VoiceEngine.DEFAULT_BASE_PITCH)) }
+    var baseRate by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_RATE, KayaOwnTtsEngine.DEFAULT_BASE_RATE)) }
+    var basePitch by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, KayaOwnTtsEngine.DEFAULT_BASE_PITCH)) }
     var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
-    var voiceMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf(false) }
-    var installedVoices by remember { mutableStateOf<List<VoiceEngine.InstalledVoiceOption>>(emptyList()) }
     var status by remember { mutableStateOf<String?>(null) }
 
-    DisposableEffect(previewEngine) { onDispose { previewEngine.release() } }
+    DisposableEffect(ttsEngine) { onDispose { ttsEngine.release() } }
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Voice Personality & Natural TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Natural Neural Voice (Online)", fontWeight = FontWeight.Medium)
-                    Text("HD Hindi female voice priority", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = allowNetworkVoice, onCheckedChange = {
-                    allowNetworkVoice = it
-                    prefs.edit().putBoolean(VoiceEngine.KEY_ALLOW_NETWORK_VOICE, it).apply()
-                })
-            }
-            Box {
-                val label = installedVoices.firstOrNull { it.id == selectedVoiceId }?.label
-                    ?: if (selectedVoiceId.isBlank()) "Auto-select best Hindi voice" else selectedVoiceId.substringAfterLast('-')
-                OutlinedButton(onClick = { installedVoices = previewEngine.availableVoices(); voiceMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Text(label, maxLines = 1)
-                }
-                DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
-                    DropdownMenuItem(text = { Text("Auto-select best Hindi voice") }, onClick = {
-                        selectedVoiceId = ""; prefs.edit().remove(VoiceEngine.KEY_VOICE_ID).apply(); voiceMenu = false
-                    })
-                    installedVoices.forEach { v ->
-                        DropdownMenuItem(text = { Text(v.label) }, onClick = {
-                            selectedVoiceId = v.id; prefs.edit().putString(VoiceEngine.KEY_VOICE_ID, v.id).apply(); voiceMenu = false
-                        })
-                    }
-                }
-            }
+            Text("Voice Personality & Own TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Kaya ka apna offline TTS: sentence punctuation ke hisaab se pauses, speed aur pitch plan hote hain, phir pure-Kotlin formant synthesizer PCM AudioTrack par stream karta hai. Ye rule-based robotic voice hai, neural model nahi; Android system TTS ya online voice use nahi hota.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
             Text("Speed: ${"%.2f".format(baseRate)}x • Pitch: ${"%.2f".format(basePitch)}x", style = MaterialTheme.typography.labelMedium)
-            Slider(value = baseRate, onValueChange = { baseRate = it }, onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_RATE, baseRate).apply() }, valueRange = 0.80f..1.25f)
-            Slider(value = basePitch, onValueChange = { basePitch = it }, onValueChangeFinished = { prefs.edit().putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch).apply() }, valueRange = 0.85f..1.20f)
-
+            Slider(
+                value = baseRate,
+                onValueChange = { baseRate = it },
+                onValueChangeFinished = { prefs.edit().putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate).apply() },
+                valueRange = 0.80f..1.25f
+            )
+            Slider(
+                value = basePitch,
+                onValueChange = { basePitch = it },
+                onValueChangeFinished = { prefs.edit().putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch).apply() },
+                valueRange = 0.85f..1.20f
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    val ok = previewEngine.speak("Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?") { status = "Preview done." }
-                    status = if (ok) "Speaking…" else "TTS starting…"
+                    val ok = ttsEngine.speak(
+                        "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                        applyProfileOffset = false
+                    ) { status = "Preview done." }
+                    status = if (ok) "Speaking…" else "AudioTrack start nahi hua."
                 }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Voice") }
                 OutlinedButton(onClick = {
-                    baseRate = VoiceEngine.DEFAULT_BASE_RATE; basePitch = VoiceEngine.DEFAULT_BASE_PITCH; selectedVoiceId = ""
-                    prefs.edit().putFloat(VoiceEngine.KEY_BASE_RATE, baseRate).putFloat(VoiceEngine.KEY_BASE_PITCH, basePitch).remove(VoiceEngine.KEY_VOICE_ID).apply()
+                    ttsEngine.stop()
+                    baseRate = KayaOwnTtsEngine.DEFAULT_BASE_RATE
+                    basePitch = KayaOwnTtsEngine.DEFAULT_BASE_PITCH
+                    prefs.edit()
+                        .putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate)
+                        .putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch)
+                        .apply()
                     status = "Reset to defaults."
-                }, shape = RoundedCornerShape(16.dp)) { Text("Reset") }
+                }, shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
             }
-
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-learn my style", fontWeight = FontWeight.Medium)
@@ -947,7 +1004,6 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 }
                 Switch(checked = autoLearn, onCheckedChange = { autoLearn = it; store.setAutoLearningEnabled(it) })
             }
-
             Box {
                 OutlinedButton(onClick = { modeMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Text("Character Mode: ${voiceModes.firstOrNull { it.first == mode }?.second ?: "Chulbuli"}")

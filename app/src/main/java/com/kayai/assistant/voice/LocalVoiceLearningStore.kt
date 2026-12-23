@@ -81,12 +81,12 @@ class LocalVoiceLearningStore(context: Context) {
 
     @Synchronized
     fun importSample(uri: Uri, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
-        val cleanSpeakerId = speakerId.trim().take(80)
-        val cleanLanguage = language.takeIf {
-            it in setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
-        } ?: "other"
-        // Transcript can be added later from the sample list, so Record/Import works immediately.
-        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        val cleanSpeakerId = KayaDatasetPolicy.sanitizeSpeaker(speakerId)
+            ?: throw IllegalArgumentException("Speaker ID zaroori hai.")
+        KayaDatasetPolicy.validateLanguage(language)?.let { throw IllegalArgumentException(it) }
+        val cleanLanguage = language.trim().lowercase()
+        val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
+        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
         val resolver = app.contentResolver
         val mime = resolver.getType(uri).orEmpty().lowercase()
         val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -141,20 +141,40 @@ class LocalVoiceLearningStore(context: Context) {
             target.delete()
             throw failure
         }
+        val validated = try {
+            validateAudioFile(target, fromDecodedWav = false)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
         val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
         val manifest = readSamplesManifest()
-        manifest.put(JSONObject().put("name", sample.name).put("transcript", cleanTranscript).put("speakerId", cleanSpeakerId).put("language", cleanLanguage).put("mediaType", if (mime.startsWith("video/")) "video" else "audio").put("mimeType", mime).put("addedAt", sample.addedAt))
+        manifest.put(
+            JSONObject()
+                .put("name", sample.name)
+                .put("transcript", cleanTranscript)
+                .put("speakerId", cleanSpeakerId)
+                .put("language", cleanLanguage)
+                .put("mediaType", if (mime.startsWith("video/")) "video" else "audio")
+                .put("mimeType", mime)
+                .put("addedAt", sample.addedAt)
+                .put("audioSha256", validated.first)
+                .put("durationMs", validated.second.durationMs)
+                .put("rms", validated.second.rms)
+                .put("speechRatio", validated.second.speechRatio)
+        )
         prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
         return sample
     }
 
     @Synchronized
     fun importRecordedWav(source: File, transcript: String, speakerId: String = "", language: String = "hinglish"): Sample {
-        val cleanSpeakerId = speakerId.trim().take(80)
-        val cleanLanguage = language.takeIf {
-            it in setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
-        } ?: "other"
-        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        val cleanSpeakerId = KayaDatasetPolicy.sanitizeSpeaker(speakerId)
+            ?: throw IllegalArgumentException("Speaker ID zaroori hai.")
+        KayaDatasetPolicy.validateLanguage(language)?.let { throw IllegalArgumentException(it) }
+        val cleanLanguage = language.trim().lowercase()
+        val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
+        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
         require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) { "The recorded WAV file is missing or exceeds the sample limit." }
         source.inputStream().use { input ->
             val header = ByteArray(12)
@@ -166,6 +186,12 @@ class LocalVoiceLearningStore(context: Context) {
         val target = File(samples, "${UUID.randomUUID()}.wav")
         source.inputStream().buffered().use { input ->
             target.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        val validated = try {
+            validateAudioFile(target, fromDecodedWav = true)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
         }
         val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
         val manifest = readSamplesManifest()
@@ -179,11 +205,55 @@ class LocalVoiceLearningStore(context: Context) {
                 .put("sampleRateHz", SttSampleRecorder.SAMPLE_RATE)
                 .put("channels", 1)
                 .put("encoding", "pcm_s16le")
+                .put("audioSha256", validated.first)
+                .put("durationMs", validated.second.durationMs)
+                .put("rms", validated.second.rms)
+                .put("speechRatio", validated.second.speechRatio)
         )
         prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
         source.delete()
         return sample
     }
+
+    /**
+     * Decodes and validates a stored sample's audio (quality, format, duplicate hash).
+     * Returns (decoded PCM SHA-256, audio stats) so callers can persist them in the manifest.
+     */
+    private fun validateAudioFile(
+        target: File,
+        fromDecodedWav: Boolean
+    ): Pair<String, KayaDatasetPolicy.AudioStats> {
+        val tempWav = File(app.cacheDir, "kaya-import-${UUID.randomUUID()}.wav")
+        try {
+            val pcm: ShortArray = if (fromDecodedWav) {
+                KayaLogMelFrontend.readPcm16(target)
+            } else {
+                if (!KayaMediaAudioDecoder.decodeFileToWav(target, tempWav)) {
+                    throw IllegalArgumentException("Audio/video decode nahi hua (corrupt ya unsupported codec).")
+                }
+                KayaLogMelFrontend.readPcm16(tempWav)
+            }
+            val stats = KayaDatasetPolicy.analyzePcm16(pcm)
+            KayaDatasetPolicy.validateAudio(stats)?.let { throw IllegalArgumentException(it) }
+            val hash = KayaDatasetPolicy.sha256Hex(pcmToBytes(pcm))
+            val manifest = readSamplesManifest()
+            for (i in 0 until manifest.length()) {
+                val item = manifest.optJSONObject(i) ?: continue
+                if (item.optString("audioSha256") == hash) {
+                    throw IllegalArgumentException("Duplicate audio sample pehle se dataset mein maujood hai.")
+                }
+            }
+            return hash to stats
+        } finally {
+            tempWav.delete()
+        }
+    }
+
+    private fun pcmToBytes(pcm: ShortArray): ByteArray =
+        ByteArray(pcm.size * 2) { i ->
+            val sample = pcm[i / 2].toInt()
+            if (i % 2 == 0) (sample and 0xff).toByte() else ((sample shr 8) and 0xff).toByte()
+        }
 
     fun sampleFile(name: String): File? {
         if (!name.matches(Regex("[a-f0-9-]{36}\\.[a-z0-9]{1,8}"))) return null
@@ -231,8 +301,8 @@ class LocalVoiceLearningStore(context: Context) {
                 val item = manifest.optJSONObject(i) ?: continue
                 val name = item.optString("name")
                 val file = available[name] ?: continue
-                val transcript = item.optString("transcript").trim()
-                if (transcript.isBlank()) continue
+                val transcript = KayaDatasetPolicy.sanitizeTranscript(item.optString("transcript"))
+                if (KayaDatasetPolicy.validateTranscript(transcript) != null) continue
                 entries.put(
                     JSONObject()
                         .put("file", "media/" + file.name)
@@ -246,11 +316,15 @@ class LocalVoiceLearningStore(context: Context) {
                         .put("sampleRateHz", item.optInt("sampleRateHz", 0))
                         .put("channels", item.optInt("channels", 0))
                         .put("encoding", item.optString("encoding", "source_format_unknown"))
+                        .put("audioSha256", item.optString("audioSha256", ""))
+                        .put("durationMs", item.optLong("durationMs", 0))
+                        .put("rms", item.optDouble("rms", 0.0))
+                        .put("speechRatio", item.optDouble("speechRatio", 0.0))
                 )
             }
             require(entries.length() > 0) { "Add at least one labeled audio sample before exporting." }
             val metadata = JSONObject()
-                .put("schemaVersion", 1)
+                .put("schemaVersion", 2)
                 .put("dataset", "KayaAI Hindi-Hinglish speech corpus")
                 .put("languages", JSONArray().put("Hindi").put("Hinglish").put("English"))
                 .put("recordedAudioProfile", "16000 Hz mono PCM16 little-endian")
@@ -323,7 +397,8 @@ class LocalVoiceLearningStore(context: Context) {
     @Synchronized
     fun updateSampleTranscript(name: String, transcript: String) {
         require(name.matches(Regex("[a-f0-9-]{36}\\.[a-z0-9]{1,8}"))) { "Invalid sample name." }
-        val cleanTranscript = transcript.trim().replace(Regex("\\s+"), " ").take(2_000)
+        val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
+        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
         val old = readSamplesManifest()
         val next = JSONArray()
         var found = false

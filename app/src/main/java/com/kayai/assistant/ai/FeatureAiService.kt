@@ -6,6 +6,9 @@ import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LocalVoiceLearningStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 internal data class KayaConversationReply(
     val text: String,
@@ -36,6 +39,8 @@ object FeatureAiService {
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
             answer
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             runtime.record(provider.id, plan, startedAt, success = false)
             throw error
@@ -67,9 +72,14 @@ object FeatureAiService {
         val plan = KayAiAgentPlanner.plan(cleanInput)
 
         val rawResponse = generateConversationResponse(appContext, requestHistory)
+        // Cancellation is cooperative: the HTTP layer disconnects the socket on cancel, and we
+        // must never run actions or persist chat turns for an interrupted/stale voice turn.
+        coroutineContext.ensureActive()
         val actionParsed = KayAiActionEngine.parse(rawResponse)
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
+        coroutineContext.ensureActive()
         val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions)
+        coroutineContext.ensureActive()
         val finalText = emotionParsed.text.ifBlank {
             actionNotes.firstOrNull() ?: "Theek hai."
         }
@@ -79,6 +89,7 @@ object FeatureAiService {
 
         // Keep Chat, Voice, and Overlay sharing one continuous conversation memory.
         if (persistToChatStore) {
+            coroutineContext.ensureActive()
             val now = System.currentTimeMillis()
             runCatching {
                 chatStore.append(StoredMessage(now, cleanInput, true, now))
@@ -129,6 +140,8 @@ object FeatureAiService {
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
             answer
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
             runtime.record(provider.id, plan, startedAt, success = false)
             throw error

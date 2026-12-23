@@ -16,15 +16,23 @@ import kotlin.math.sqrt
 /**
  * Screen-scoped live microphone capture with frame-based energy VAD.
  *
- * Captures 16 kHz mono PCM16 in 20 ms frames, keeps a short pre-roll,
- * and emits one WAV per detected utterance after trailing silence.
- * This is a lightweight baseline VAD; it is not a neural/noise-robust VAD.
+ * Captures 16 kHz mono PCM16 in 20 ms frames, keeps a short pre-roll, and emits one
+ * utterance (WAV file or in-memory PCM) per detected speech segment. While Kaya's own TTS
+ * is active, frames pass through [KayaEchoGate]: residual echo is ignored, while confirmed
+ * user speech fires [onBargeIn] immediately so playback stops and the same turn continues
+ * as a fresh listening turn.
+ *
+ * This is an energy VAD plus echo gate, not a neural/noise-robust VAD.
  */
 class KayAiLiveAudioVad(
     private val context: Context,
-    private val onUtterance: (File) -> Unit,
+    private val onUtterance: (File) -> Unit = {},
     private val onState: (State) -> Unit = {},
     private val onError: (String) -> Unit = {},
+    private val onSpeechStart: () -> Unit = {},
+    private val onPcmUtterance: ((ShortArray) -> Unit)? = null,
+    private val onBargeIn: (() -> Unit)? = null,
+    private val onLevel: (Float) -> Unit = {},
 ) {
     enum class State { IDLE, LISTENING, SPEECH, PROCESSING }
 
@@ -47,6 +55,24 @@ class KayAiLiveAudioVad(
     private var silenceFrames = 0
     private var speechFrames = 0
     private var inSpeech = false
+    private val echoGate = KayaEchoGate()
+
+    /** Enables/disables echo-gated barge-in mode while Kaya TTS is playing. */
+    @Synchronized
+    fun setTtsActive(active: Boolean) {
+        echoGate.setTtsActive(active, android.os.SystemClock.elapsedRealtime())
+        if (active) {
+            // Discard any half-captured listening frame; TTS starts only after a completed turn.
+            utterance.clear()
+            preRoll.clear()
+            inSpeech = false
+            silenceFrames = 0
+            speechFrames = 0
+        }
+    }
+
+    @Synchronized
+    fun echoFloorRms(): Double = echoGate.echoFloorRms()
 
     fun start() {
         check(!running.get()) { "Live audio capture is already running." }
@@ -127,6 +153,25 @@ class KayAiLiveAudioVad(
     @Synchronized
     private fun processFrame(frame: ShortArray) {
         val rms = sqrt(frame.sumOf { it.toDouble() * it.toDouble() } / frame.size.coerceAtLeast(1))
+        onLevel((rms / 5_000.0).coerceIn(0.0, 1.0).toFloat())
+        val now = android.os.SystemClock.elapsedRealtime()
+        val echoDecision = echoGate.observe(rms, now)
+        if (echoDecision == KayaEchoGate.Decision.IGNORE) return
+        if (echoDecision == KayaEchoGate.Decision.BARGE_IN) {
+            // Confirmed user speech over TTS: accept barge-in and capture this frame as speech.
+            echoGate.onBargeInAccepted()
+            preRoll.clear()
+            utterance.clear()
+            noiseFloor = 180.0
+            inSpeech = true
+            speechFrames = 1
+            silenceFrames = 0
+            utterance.add(frame)
+            onBargeIn?.invoke()
+            onState(State.SPEECH)
+            onSpeechStart()
+            return
+        }
         val threshold = maxOf(520.0, noiseFloor * 2.7)
         val voiced = rms >= threshold
 
@@ -144,6 +189,7 @@ class KayAiLiveAudioVad(
                 // The current frame is already the last pre-roll frame; do not duplicate it.
                 preRoll.forEach { utterance.add(it) }
                 onState(State.SPEECH)
+                onSpeechStart()
             }
             return
         }
@@ -173,9 +219,23 @@ class KayAiLiveAudioVad(
         onState(State.LISTENING)
         if (!valid) return
         try {
-            val file = File(context.cacheDir, "kayaai-utterance-${System.currentTimeMillis()}.wav")
-            writeWav(file, frames)
-            onUtterance(file)
+            val totalSamples = frames.sumOf { it.size }
+            val pcm = ShortArray(totalSamples)
+            var cursor = 0
+            frames.forEach { chunk ->
+                chunk.copyInto(pcm, cursor)
+                cursor += chunk.size
+            }
+            val sink = onPcmUtterance
+            if (sink != null) {
+                onLevel(0f)
+                sink(pcm)
+            } else {
+                val file = File(context.cacheDir, "kayaai-utterance-${System.currentTimeMillis()}.wav")
+                writeWav(file, frames)
+                onLevel(0f)
+                onUtterance(file)
+            }
         } catch (t: Throwable) {
             onError(t.message ?: "Could not save detected speech.")
         }
