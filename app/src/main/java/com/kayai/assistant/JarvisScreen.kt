@@ -64,11 +64,13 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     val engine = remember { VoiceEngine(context) }
 
     fun listen() {
-        if (!active) return
+        if (!active || recognizer == null) return
+        // Cancel the previous recognition session before opening a fresh microphone turn.
+        runCatching { recognizer.cancel() }
         listeningTurn = turnController.beginListening()
         state = "LISTENING"
         runCatching {
-            recognizer?.startListening(
+            recognizer.startListening(
                 Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
@@ -95,6 +97,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     }
     fun handle(text: String, label: String? = null) {
         if (busy) return
+        val responseTurn = listeningTurn
         heard = label ?: text
         reply = ""
         trace = ""
@@ -117,6 +120,8 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         scope.launch {
             try {
                 val result = FeatureAiService.converse(context, text, persistToChatStore = true)
+                // Ignore an AI result if the user tapped or spoke over the assistant meanwhile.
+                if (responseTurn == null || !turnController.isCurrent(responseTurn)) return@launch
                 val seconds = result.durationMs / 1000.0
                 val actionSummary = if (result.actionNotes.isNotEmpty()) " • " + result.actionNotes.joinToString(" | ") else ""
                 trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary"
@@ -160,7 +165,16 @@ internal fun JarvisScreen(onClose: () -> Unit) {
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) { if (active) stop() }
 
     DisposableEffect(Unit) {
-        engine.onBargeIn = { scope.launch { listen() } }
+        engine.onBargeIn = {
+            mainThreadBargeIn@ run {
+                if (active) {
+                    recognizer?.cancel()
+                    turnController.interruptAndListen()
+                    listeningTurn = null
+                    listen()
+                }
+            }
+        }
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -204,9 +218,22 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         handle(prompt, label)
     }
     fun toggleMic() {
-        if (active) stop()
-        else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
+        if (!active) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
+            else permission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        // While Kaya is talking/thinking, a tap means "stop and listen to me", not "turn off".
+        if (state == "SPEAKING" || state == "THINKING") {
+            engine.stop()
+            recognizer?.cancel()
+            turnController.interruptAndListen()
+            listeningTurn = null
+            busy = false
+            listen()
+        } else {
+            stop()
+        }
     }
     LaunchedEffect(Unit) { if (WakeSignal.consume() && !active) toggleMic() }
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
