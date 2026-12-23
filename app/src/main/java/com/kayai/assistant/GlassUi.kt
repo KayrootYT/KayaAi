@@ -46,8 +46,27 @@ data class GlassPalette(
 internal fun rememberGlassPalette(): GlassPalette {
     val colors = MaterialTheme.colorScheme
     val dark = colors.background.luminance() < 0.5f
-    return remember(colors, dark) {
-        if (dark) {
+    val glassMode = colors.background == Color(0xFF0A1424)
+    return remember(colors, dark, glassMode) {
+        if (glassMode) {
+            GlassPalette(
+                isDark = true,
+                surface = colors.surface.copy(alpha = 0.25f),
+                surfaceStrong = colors.surface.copy(alpha = 0.40f),
+                border = Color(0xFFBCEBFF).copy(alpha = 0.24f),
+                innerBorder = Color.Black.copy(alpha = 0.18f),
+                highlight = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.015f), colors.primary.copy(alpha = 0.08f))
+                ),
+                backdrop = Brush.verticalGradient(
+                    listOf(Color(0xFF07111F), Color(0xFF102A43), Color(0xFF10172B))
+                ),
+                glowPrimary = colors.primary.copy(alpha = 0.13f),
+                glowSecondary = colors.secondary.copy(alpha = 0.10f),
+                glowTertiary = colors.tertiary.copy(alpha = 0.07f),
+                shadow = Color.Black.copy(alpha = 0.20f)
+            )
+        } else if (dark) {
             GlassPalette(
                 isDark = true,
                 surface = colors.surface.copy(alpha = 0.42f),
