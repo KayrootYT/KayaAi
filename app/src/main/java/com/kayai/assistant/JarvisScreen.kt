@@ -166,13 +166,11 @@ internal fun JarvisScreen(onClose: () -> Unit) {
 
     DisposableEffect(Unit) {
         engine.onBargeIn = {
-            mainThreadBargeIn@ run {
-                if (active) {
-                    recognizer?.cancel()
-                    turnController.interruptAndListen()
-                    listeningTurn = null
-                    listen()
-                }
+            if (active) {
+                recognizer?.cancel()
+                turnController.interruptAndListen()
+                listeningTurn = null
+                listen()
             }
         }
         recognizer?.setRecognitionListener(object : RecognitionListener {
