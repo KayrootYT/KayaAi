@@ -29,7 +29,7 @@ class KayaDatasetPolicyTest {
 
     @Test
     fun speakerAndLanguageValidation() {
-        assertNull(KayaDatasetPolicy.sanitizeSpeaker("speaker_a"))
+        assertEquals("speaker_a", KayaDatasetPolicy.sanitizeSpeaker("speaker_a"))
         assertNull(KayaDatasetPolicy.sanitizeSpeaker("  "))
         assertNull(KayaDatasetPolicy.sanitizeSpeaker("bad\u0000id"))
         assertEquals("speaker_a", KayaDatasetPolicy.sanitizeSpeaker(" speaker_a "))
