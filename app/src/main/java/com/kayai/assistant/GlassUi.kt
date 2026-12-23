@@ -2,6 +2,7 @@ package com.kayai.assistant
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -14,25 +15,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Theme-aware iOS Liquid Glass palette shared across all screens.
+ * Theme-aware blue frosted-glass palette shared across all screens.
  */
 data class GlassPalette(
     val isDark: Boolean,
     val surface: Color,
     val surfaceStrong: Color,
     val border: Color,
+    val glassBorder: Brush,
     val innerBorder: Color,
     val highlight: Brush,
     val backdrop: Brush,
@@ -45,115 +45,77 @@ data class GlassPalette(
 @Composable
 internal fun rememberGlassPalette(): GlassPalette {
     val colors = MaterialTheme.colorScheme
-    val dark = colors.background.luminance() < 0.5f
-    val glassMode = colors.background == Color(0xFF0A1424)
-    return remember(colors, dark, glassMode) {
-        if (glassMode) {
-            GlassPalette(
-                isDark = true,
-                surface = colors.surface.copy(alpha = 0.25f),
-                surfaceStrong = colors.surface.copy(alpha = 0.40f),
-                border = Color(0xFFBCEBFF).copy(alpha = 0.24f),
-                innerBorder = Color.Black.copy(alpha = 0.18f),
-                highlight = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.015f), colors.primary.copy(alpha = 0.08f))
-                ),
-                backdrop = Brush.verticalGradient(
-                    listOf(Color(0xFF07111F), Color(0xFF102A43), Color(0xFF10172B))
-                ),
-                glowPrimary = colors.primary.copy(alpha = 0.13f),
-                glowSecondary = colors.secondary.copy(alpha = 0.10f),
-                glowTertiary = colors.tertiary.copy(alpha = 0.07f),
-                shadow = Color.Black.copy(alpha = 0.20f)
-            )
-        } else if (dark) {
-            GlassPalette(
-                isDark = true,
-                surface = colors.surface.copy(alpha = 0.42f),
-                surfaceStrong = colors.surface.copy(alpha = 0.64f),
-                border = Color.White.copy(alpha = 0.18f),
-                innerBorder = Color.Black.copy(alpha = 0.24f),
-                highlight = Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        Color.White.copy(alpha = 0.03f),
-                        colors.primary.copy(alpha = 0.07f)
-                    )
-                ),
-                backdrop = Brush.verticalGradient(
-                    listOf(colors.background, colors.surfaceVariant.copy(alpha = 0.60f), colors.background)
-                ),
-                glowPrimary = colors.primary.copy(alpha = 0.18f),
-                glowSecondary = colors.secondary.copy(alpha = 0.14f),
-                glowTertiary = colors.tertiary.copy(alpha = 0.10f),
-                shadow = Color.Black.copy(alpha = 0.32f)
-            )
-        } else {
-            GlassPalette(
+    val mode = LocalKayaThemeMode.current
+    return remember(mode, colors) {
+        when (mode) {
+            "light" -> GlassPalette(
                 isDark = false,
-                surface = Color.White.copy(alpha = 0.54f),
+                surface = Color.White.copy(alpha = 0.56f),
                 surfaceStrong = Color.White.copy(alpha = 0.76f),
-                border = Color.White.copy(alpha = 0.90f),
+                border = Color.White.copy(alpha = 0.86f),
+                glassBorder = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.45f), colors.primary.copy(alpha = 0.22f))
+                ),
                 innerBorder = Color(0xFF213154).copy(alpha = 0.08f),
                 highlight = Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.78f),
-                        Color.White.copy(alpha = 0.16f),
-                        colors.primary.copy(alpha = 0.06f)
-                    )
+                    listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.10f), colors.primary.copy(alpha = 0.04f))
                 ),
-                backdrop = Brush.verticalGradient(
-                    listOf(Color(0xFFEEF4FF), Color(0xFFE4EDFF), Color(0xFFF5F1FF))
-                ),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFFEAF4FF), Color(0xFFD6E9FF), Color(0xFFF4F9FF))),
                 glowPrimary = colors.primary.copy(alpha = 0.18f),
                 glowSecondary = colors.secondary.copy(alpha = 0.15f),
                 glowTertiary = colors.tertiary.copy(alpha = 0.12f),
-                shadow = Color(0xFF314268).copy(alpha = 0.08f)
+                shadow = Color(0xFF23417A).copy(alpha = 0.16f)
+            )
+            "dark" -> GlassPalette(
+                isDark = true,
+                surface = Color(0xFF0D2145).copy(alpha = 0.66f),
+                surfaceStrong = Color(0xFF112B57).copy(alpha = 0.80f),
+                border = Color.White.copy(alpha = 0.16f),
+                glassBorder = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f), colors.primary.copy(alpha = 0.28f))
+                ),
+                innerBorder = Color.Black.copy(alpha = 0.28f),
+                highlight = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f), colors.primary.copy(alpha = 0.05f))
+                ),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF050E20), Color(0xFF0A1D3F), Color(0xFF050E20))),
+                glowPrimary = colors.primary.copy(alpha = 0.16f),
+                glowSecondary = colors.secondary.copy(alpha = 0.12f),
+                glowTertiary = colors.tertiary.copy(alpha = 0.08f),
+                shadow = Color.Black.copy(alpha = 0.42f)
+            )
+            else -> GlassPalette(
+                isDark = true,
+                surface = Color(0xFF1B4C9C).copy(alpha = 0.36f),
+                surfaceStrong = Color(0xFF225AB6).copy(alpha = 0.52f),
+                border = Color.White.copy(alpha = 0.26f),
+                glassBorder = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.12f), KayaCyan.copy(alpha = 0.40f), KayaViolet.copy(alpha = 0.30f))
+                ),
+                innerBorder = Color(0xFF031533).copy(alpha = 0.30f),
+                highlight = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.17f), Color.White.copy(alpha = 0.03f), KayaCyan.copy(alpha = 0.05f))
+                ),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF0A2B69), Color(0xFF164B9E), Color(0xFF071B46))),
+                glowPrimary = KayaCyan.copy(alpha = 0.18f),
+                glowSecondary = KayaViolet.copy(alpha = 0.16f),
+                glowTertiary = Color(0xFF45E6C2).copy(alpha = 0.10f),
+                shadow = Color(0xFF021331).copy(alpha = 0.40f)
             )
         }
     }
 }
 
-/**
- * Full-screen liquid-glass ambient backdrop using drawWithCache so gradients are
- * allocated only on size/theme change (zero per-frame allocations, 60fps smooth).
- */
+/** Full-screen scenic backdrop (landscape + theme scrim). */
 @Composable
 internal fun GlassBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
-    val palette = rememberGlassPalette()
-    Box(
-        modifier
-            .background(palette.backdrop)
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val c1 = Offset(w * 0.12f, h * 0.16f)
-                val r1 = w * 0.85f
-                val b1 = Brush.radialGradient(listOf(palette.glowPrimary, Color.Transparent), center = c1, radius = r1)
-
-                val c2 = Offset(w * 0.90f, h * 0.38f)
-                val r2 = w * 0.75f
-                val b2 = Brush.radialGradient(listOf(palette.glowSecondary, Color.Transparent), center = c2, radius = r2)
-
-                val c3 = Offset(w * 0.48f, h * 0.90f)
-                val r3 = w * 0.90f
-                val b3 = Brush.radialGradient(listOf(palette.glowTertiary, Color.Transparent), center = c3, radius = r3)
-
-                onDrawBehind {
-                    drawCircle(brush = b1, radius = r1, center = c1)
-                    drawCircle(brush = b2, radius = r2, center = c2)
-                    drawCircle(brush = b3, radius = r3, center = c3)
-                }
-            }
-    ) {
-        content()
-    }
+    KayaScenicBackdrop(modifier = modifier, content = content)
 }
 
-/** Translucent frosted liquid-glass card with specular highlight rim. */
+/** Translucent frosted glass card with a gradient specular rim. */
 @Composable
 internal fun GlassCard(
     modifier: Modifier = Modifier,
@@ -164,16 +126,32 @@ internal fun GlassCard(
     content: @Composable () -> Unit
 ) {
     val palette = rememberGlassPalette()
+    val blurOn = LocalKayaBlurEnabled.current
     val effectiveShape = if (corner != 24.dp) RoundedCornerShape(corner) else shape
-    Surface(
-        modifier = modifier,
-        shape = effectiveShape,
-        color = if (strong) palette.surfaceStrong else palette.surface,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = if (borderBrush != null) BorderStroke(1.dp, borderBrush) else BorderStroke(1.dp, palette.border)
+    val fill = if (strong) palette.surfaceStrong else palette.surface
+    // When the optional blur effect is off, cards become slightly more opaque so text keeps contrast.
+    val alphaBoost = if (blurOn) 1f else 1.5f
+    val fillBrush = Brush.verticalGradient(
+        listOf(
+            fill.copy(alpha = (fill.alpha * 1.08f * alphaBoost).coerceAtMost(0.95f)),
+            fill.copy(alpha = (fill.alpha * 0.86f * alphaBoost).coerceAtMost(0.90f).coerceAtLeast(0.22f))
+        )
+    )
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = if (strong) 14.dp else 10.dp,
+                shape = effectiveShape,
+                clip = false,
+                ambientColor = palette.shadow,
+                spotColor = palette.shadow
+            )
+            .clip(effectiveShape)
+            .background(fillBrush)
+            .background(palette.highlight)
+            .border(BorderStroke(1.dp, borderBrush ?: palette.glassBorder), effectiveShape)
     ) {
-        Box(Modifier.background(palette.highlight)) { content() }
+        content()
     }
 }
 
@@ -187,18 +165,25 @@ internal fun GlassPill(
 ) {
     val palette = rememberGlassPalette()
     val shape = RoundedCornerShape(999.dp)
-    Surface(
+    val bg: Brush = if (active) {
+        Brush.verticalGradient(
+            listOf(accent.copy(alpha = if (palette.isDark) 0.34f else 0.20f), accent.copy(alpha = if (palette.isDark) 0.18f else 0.10f))
+        )
+    } else {
+        Brush.verticalGradient(listOf(palette.surface, palette.surface.copy(alpha = 0.28f)))
+    }
+    Box(
         modifier = modifier
             .clip(shape)
-            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
-        shape = shape,
-        color = if (active) accent.copy(alpha = if (palette.isDark) 0.20f else 0.14f) else palette.surface,
-        border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.45f) else palette.border)
+            .background(bg)
+            .border(1.dp, if (active) accent.copy(alpha = 0.62f) else palette.border, shape)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         Text(
             label,
-            Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-            color = accent,
+            color = if (active) accent else MaterialTheme.colorScheme.onSurface,
             fontSize = 12.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1

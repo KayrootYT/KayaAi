@@ -1,11 +1,5 @@
 package com.kayai.assistant
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,19 +13,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Chat
-import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.ModelTraining
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -47,19 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kayai.assistant.data.MemoryStore
@@ -72,10 +72,15 @@ import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 
 @Composable
-internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
+internal fun HomeScreen(
+    openVoice: () -> Unit,
+    askChat: (String) -> Unit,
+    onOpenVoiceStudio: (String) -> Unit = { openVoice() },
+    onOpenMemory: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
+) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val palette = rememberGlassPalette()
     var question by remember { mutableStateOf("") }
     var brief by remember { mutableStateOf("") }
     var reminderCount by remember { mutableIntStateOf(0) }
@@ -105,109 +110,199 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
             .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
     }
 
-    // GPU-accelerated rotation via graphicsLayer so Canvas is never re-recorded every frame.
-    val spin by rememberInfiniteTransition(label = "orb").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(26000, easing = LinearEasing)), label = "spin"
-    )
-
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 18.dp),
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp)
     ) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // ---- Brand + status header ----
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                Text(greeting, color = colors.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text("Kaya AI", color = colors.onBackground, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            KayaBrandMark(logoSize = 32, fontSize = 23)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill(
+                    label = if (autoOverlayOn) "BG Voice ON" else "BG Voice OFF",
+                    accent = if (autoOverlayOn) colors.tertiary else colors.onSurfaceVariant,
+                    active = autoOverlayOn,
+                    onClick = onOpenSettings
+                )
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF5FD7FF), Color(0xFF8E7CFF), Color(0xFFCF7BFF))))
+                        .clickable(onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("K", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
             }
-            GlassPill(
-                label = if (autoOverlayOn) "BG Voice ON" else "BG Voice OFF",
-                accent = if (autoOverlayOn) colors.primary else colors.onSurfaceVariant,
-                active = autoOverlayOn
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // ---- Greeting glass card ----
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "$greeting 👋",
+                        color = colors.onSurface,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Have a great day! Aaj main kaise help karun?",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                }
+                KayaIconBadge(
+                    icon = Icons.Outlined.AutoAwesome,
+                    colors = listOf(Color(0xFF5FD7FF), Color(0xFF8C7BFF)),
+                    size = 40.dp,
+                    iconSize = 19.dp
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // ---- Hero voice orb ----
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (brief.isBlank()) {
+                Box(contentAlignment = Alignment.Center) {
+                    // Soft halo behind the orb
+                    Box(
+                        Modifier
+                            .size(230.dp)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(Color(0xFF58DCFF).copy(alpha = 0.26f), Color(0xFF8A5CFF).copy(alpha = 0.14f), Color.Transparent)
+                                ),
+                                CircleShape
+                            )
+                    )
+                    KayaVoiceOrb(
+                        size = 186.dp,
+                        onClick = openVoice,
+                        iconSize = 46.dp
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                KayaWaveform(
+                    modifier = Modifier.width(168.dp).height(30.dp),
+                    barCount = 24,
+                    level = 0.12f,
+                    active = false
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Tap to Talk",
+                    color = colors.onBackground,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Say \"Hey Kaya\"",
+                    color = colors.primary.copy(alpha = 0.92f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            } else {
+                GlassCard(Modifier.fillMaxWidth().clickable { brief = "" }, corner = 24.dp, strong = true) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            KayaIconBadge(
+                                icon = Icons.Outlined.AutoAwesome,
+                                colors = listOf(Color(0xFF5FD7FF), Color(0xFF8C7BFF)),
+                                size = 30.dp, iconSize = 15.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Kaya Digest", color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text("Tap to close", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                        Text(brief, color = colors.onSurface, lineHeight = 22.sp, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // ---- Feature tiles (2 columns) ----
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KayaFeatureTile(
+                title = "Voice Studio",
+                subtitle = "Kaya ki apni awaaz ka ghar",
+                icon = Icons.Outlined.GraphicEq,
+                colors = listOf(Color(0xFF4FD8FF), Color(0xFF4C8DFF)),
+                onClick = { onOpenVoiceStudio("overview") },
+                modifier = Modifier.weight(1f)
+            )
+            KayaFeatureTile(
+                title = "My Dataset",
+                subtitle = "Samples, language aur size",
+                icon = Icons.Outlined.Layers,
+                colors = listOf(Color(0xFF8F7BFF), Color(0xFFC36BFF)),
+                onClick = { onOpenVoiceStudio("dataset") },
+                modifier = Modifier.weight(1f)
+            )
+            KayaFeatureTile(
+                title = "Training Center",
+                subtitle = "Apna model train karo",
+                icon = Icons.Outlined.ModelTraining,
+                colors = listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)),
+                onClick = { onOpenVoiceStudio("train") },
+                modifier = Modifier.weight(1f)
+            )
+            KayaFeatureTile(
+                title = "My Models",
+                subtitle = "Trained models manage karo",
+                icon = Icons.Outlined.Memory,
+                colors = listOf(Color(0xFFFFB35C), Color(0xFFFF7E9E)),
+                onClick = { onOpenVoiceStudio("models") },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KayaFeatureTile(
+                title = "Voice Personality",
+                subtitle = "Sweet, Chulbuli, Calm…",
+                icon = Icons.Outlined.RecordVoiceOver,
+                colors = listOf(Color(0xFFFF86C2), Color(0xFFB57BFF)),
+                onClick = { onOpenVoiceStudio("personality") },
+                modifier = Modifier.weight(1f)
+            )
+            KayaFeatureTile(
+                title = "Memory & Skills",
+                subtitle = "Yaadein aur custom kaam",
+                icon = Icons.Outlined.Favorite,
+                colors = listOf(Color(0xFFFF8A8A), Color(0xFFFFB05C)),
+                onClick = onOpenMemory,
+                modifier = Modifier.weight(1f)
             )
         }
 
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (brief.isBlank()) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .size(214.dp)
-                            .clip(CircleShape)
-                            .clickable(onClickLabel = "Voice shuru karo") { openVoice() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Cached static glass sphere
-                        Box(
-                            Modifier.fillMaxSize().drawWithCache {
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val r = size.minDimension / 2f
-                                val core = r * 0.58f
-                                val halo = Brush.radialGradient(listOf(colors.primary.copy(alpha = 0.28f), Color.Transparent), radius = r)
-                                val sphere = Brush.radialGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (palette.isDark) 0.94f else 0.85f),
-                                        colors.primary.copy(alpha = 0.82f),
-                                        colors.secondary.copy(alpha = 0.36f)
-                                    ),
-                                    center = Offset(cx - core * 0.26f, cy - core * 0.28f),
-                                    radius = core * 1.45f
-                                )
-                                onDrawBehind {
-                                    drawCircle(halo, r)
-                                    drawCircle(sphere, core)
-                                    drawCircle(Color.White.copy(alpha = 0.35f), core, style = Stroke(width = 1.5.dp.toPx()))
-                                    drawCircle(
-                                        Color.White.copy(alpha = 0.58f),
-                                        radius = core * 0.20f,
-                                        center = Offset(cx - core * 0.32f, cy - core * 0.34f)
-                                    )
-                                }
-                            }
-                        )
-                        // GPU-rotated ring layer
-                        Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = spin }) {
-                            val r = size.minDimension / 2
-                            val d1 = r * 0.72f
-                            val d2 = r * 0.88f
-                            drawArc(
-                                colors.primary.copy(alpha = 0.65f), 0f, 130f, false,
-                                topLeft = Offset(center.x - d1, center.y - d1), size = Size(d1 * 2, d1 * 2),
-                                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                colors.secondary.copy(alpha = 0.55f), 190f, 110f, false,
-                                topLeft = Offset(center.x - d2, center.y - d2), size = Size(d2 * 2, d2 * 2),
-                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                            )
-                        }
-                        Icon(
-                            Icons.Outlined.Mic,
-                            contentDescription = "Voice",
-                            tint = Color.White,
-                            modifier = Modifier.size(40.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Tap orb to talk with Kaya",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            } else {
-                GlassCard(Modifier.fillMaxWidth().clickable { brief = "" }, corner = 24.dp, strong = true) {
-                    Text(brief, Modifier.padding(20.dp), color = colors.onSurface, lineHeight = 22.sp)
-                }
-            }
-        }
+        Spacer(Modifier.height(14.dp))
 
-        // Quick 1-tap Liquid Glass Actions
+        // ---- Quick 1-tap glass actions ----
+        Text("Quick Actions", color = colors.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -217,85 +312,92 @@ internal fun HomeScreen(openVoice: () -> Unit, askChat: (String) -> Unit) {
             QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
             QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) { brief = LocalSkills.run(context, "digest") ?: "" }
         }
-        Spacer(Modifier.height(12.dp))
 
-        // Compact Bento Glass Stats
+        Spacer(Modifier.height(14.dp))
+
+        // ---- Bento glass stats ----
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            GlassTile(
-                "Aaj", "${today.dayOfMonth}",
-                today.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault()),
-                colors.primary, Modifier.weight(1f)
+            KayaStatTile(
+                title = "Aaj",
+                value = "${today.dayOfMonth}",
+                caption = today.dayOfWeek.getDisplayName(DateTextStyle.SHORT, Locale.getDefault()),
+                accent = colors.primary,
+                icon = Icons.Outlined.CalendarToday,
+                modifier = Modifier.weight(1f)
             )
-            GlassTile("Reminders", "$reminderCount", "pending", colors.secondary, Modifier.weight(1f))
-            GlassTile("Yaadein", "$memoryCount", "saved", colors.tertiary, Modifier.weight(1f))
+            KayaStatTile(
+                title = "Reminders",
+                value = "$reminderCount",
+                caption = "pending",
+                accent = colors.secondary,
+                icon = Icons.Outlined.NotificationsNone,
+                modifier = Modifier.weight(1f)
+            )
+            KayaStatTile(
+                title = "Yaadein",
+                value = "$memoryCount",
+                caption = "saved",
+                accent = colors.tertiary,
+                icon = Icons.Outlined.Favorite,
+                modifier = Modifier.weight(1f)
+            )
         }
-        Spacer(Modifier.height(12.dp))
 
-        fun send() { if (question.isNotBlank()) { askChat(question.trim()); question = "" } }
+        Spacer(Modifier.height(14.dp))
+
+        // ---- Ask input dock ----
+        fun send() {
+            if (question.isNotBlank()) {
+                askChat(question.trim())
+                question = ""
+            }
+        }
         GlassCard(Modifier.fillMaxWidth(), corner = 28.dp, strong = true) {
-            Row(Modifier.padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 BasicTextField(
                     value = question,
                     onValueChange = { question = it },
-                    modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                     singleLine = true,
                     textStyle = TextStyle(color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
                     decorationBox = { inner ->
-                        if (question.isBlank()) Text("Kaya se kuch bhi poochho…", color = colors.onSurfaceVariant, fontSize = 15.sp)
+                        if (question.isBlank()) Text("Kaya se kuch bhi poochho…", color = colors.onSurfaceVariant, fontSize = 14.sp)
                         inner()
                     }
                 )
                 FilledIconButton(
                     onClick = { send() },
                     shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary)
-                ) { Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Bhejo", tint = colors.onPrimary) }
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Bhejo", modifier = Modifier.size(19.dp))
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
     }
 }
 
 @Composable
-private fun QuickGlassAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun QuickGlassAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    GlassCard(
-        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(onClick = onClick),
-        corner = 999.dp
+    val shape = RoundedCornerShape(999.dp)
+    val palette = rememberGlassPalette()
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(palette.surface, palette.surface.copy(alpha = 0.62f))))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
-            Text(label, color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun GlassTile(title: String, value: String, caption: String, accent: Color, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    GlassCard(modifier, corner = 22.dp) {
-        Column(Modifier.padding(horizontal = 13.dp, vertical = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).background(accent.copy(alpha = 0.85f), CircleShape))
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    title.uppercase(Locale.getDefault()),
-                    color = colors.onSurfaceVariant,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp,
-                    maxLines = 1
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(value, color = colors.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(caption, color = colors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
-        }
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+        Text(label, color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }

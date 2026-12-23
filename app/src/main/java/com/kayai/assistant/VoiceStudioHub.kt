@@ -1,5 +1,7 @@
 package com.kayai.assistant
 
+import androidx.compose.ui.graphics.Brush
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -87,15 +90,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-private enum class StudioTab(val title: String, val icon: ImageVector) {
-    DASHBOARD("Dashboard", Icons.Outlined.Dashboard),
-    LIVE("Live Voice", Icons.Outlined.GraphicEq),
-    TRAINING_DATA("Language Training", Icons.Outlined.Mic),
-    DATASET("Dataset", Icons.Outlined.Layers),
-    TRAIN("Training Center", Icons.Outlined.ModelTraining),
-    MODELS("My Models", Icons.Outlined.Memory),
-    PERSONALITY("Personality", Icons.Outlined.RecordVoiceOver),
-    STORAGE("Settings & Storage", Icons.Outlined.Storage)
+private enum class StudioTab(val key: String, val title: String, val icon: ImageVector) {
+    DASHBOARD("overview", "Overview", Icons.Outlined.Dashboard),
+    LIVE("live", "Live Voice", Icons.Outlined.GraphicEq),
+    TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
+    DATASET("dataset", "My Dataset", Icons.Outlined.Layers),
+    TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
+    MODELS("models", "My Models", Icons.Outlined.Memory),
+    PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
+    STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
 }
 
 private val studioLanguages = listOf(
@@ -116,15 +119,16 @@ private val voiceModes = listOf(
 )
 
 @Composable
-internal fun VoiceStudioHub() {
+internal fun VoiceStudioHub(initialTab: String = "overview") {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    val palette = rememberGlassPalette()
 
     val store = remember { LocalVoiceLearningStore(context) }
     val modelStore = remember { KayaModelStore(context) }
 
-    var activeTab by remember { mutableStateOf(StudioTab.DASHBOARD) }
+    var activeTab by remember(initialTab) {
+        mutableStateOf(StudioTab.entries.firstOrNull { it.key == initialTab } ?: StudioTab.DASHBOARD)
+    }
     var samples by remember { mutableStateOf<List<LocalVoiceLearningStore.Sample>>(emptyList()) }
     var models by remember { mutableStateOf<List<KayaModelStore.ModelInfo>>(emptyList()) }
     var selectedBackend by remember { mutableStateOf(KayaLiveRecognitionRouter.selectedBackend(context)) }
@@ -141,7 +145,7 @@ internal fun VoiceStudioHub() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Futuristic iOS Liquid Glass Studio Header + 8-Screen Selector
+        // Frosted-glass Studio header + 8-section chip selector
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -149,56 +153,41 @@ internal fun VoiceStudioHub() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("Kaya Voice Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Independent Hindi / Hinglish / English Engine",
-                            color = colors.onSurfaceVariant,
-                            fontSize = 11.sp
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KayaIconBadge(
+                            icon = Icons.Outlined.GraphicEq,
+                            colors = listOf(Color(0xFF4FD8FF), Color(0xFF7C6BFF), Color(0xFFC36BFF)),
+                            size = 38.dp,
+                            iconSize = 18.dp
                         )
+                        Spacer(Modifier.size(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Kaya Voice Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Hindi • Hinglish • English",
+                                color = colors.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                     val trainedActive = models.any { it.isActive && it.isTrained }
-                    GlassPill(
-                        label = if (trainedActive) "Kaya Model Ready" else "Untrained",
-                        accent = if (trainedActive) colors.tertiary else colors.primary,
-                        active = trainedActive
+                    KayaTag(
+                        text = if (trainedActive) "Model Ready" else "Untrained",
+                        color = if (trainedActive) colors.tertiary else colors.primary
                     )
                 }
 
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     StudioTab.entries.forEach { tab ->
-                        val selected = activeTab == tab
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable { activeTab = tab },
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selected) colors.primary.copy(alpha = if (palette.isDark) 0.24f else 0.16f) else palette.surface,
-                            border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.55f) else palette.border)
-                        ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    tab.icon,
-                                    contentDescription = null,
-                                    tint = if (selected) colors.primary else colors.onSurfaceVariant,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    tab.title,
-                                    color = if (selected) colors.primary else colors.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                        KayaChip(
+                            label = tab.title,
+                            selected = activeTab == tab,
+                            icon = tab.icon,
+                            onClick = { activeTab = tab }
+                        )
                     }
                 }
             }
@@ -264,42 +253,154 @@ private fun VoiceDashboardTab(
     val labeled = samples.count { it.transcript.isNotBlank() }
     val trainedModels = models.count { it.isTrained }
     val activeModel = models.firstOrNull { it.isActive }
+    val totalSizeMb = samples.sumOf { it.sizeBytes } / (1024.0 * 1024.0)
+    val totalSamples = samples.size.coerceAtLeast(1)
+    val readyFraction = ((labeled.toFloat() / totalSamples) * 0.6f + (if (trainedModels > 0) 0.4f else 0f)).coerceIn(0f, 1f)
 
-    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Voice Dashboard", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricBox("Samples", "$labeled / ${samples.size}", colors.primary, Modifier.weight(1f))
-                MetricBox("Trained Models", "$trainedModels", colors.secondary, Modifier.weight(1f))
-                MetricBox("Active", activeModel?.id?.take(10) ?: "None", colors.tertiary, Modifier.weight(1f))
-            }
-            Text(
-                "Live Engine: ${backend.title}",
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                "Kaya bina kisi third-party pretrained model ke tumhare local recordings & audio/video corpus se apna CTC acoustic model train karta hai.",
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onNavigate(StudioTab.TRAINING_DATA) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Text("Add Voice Data", maxLines = 1)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // ---- Engine Status hero card ----
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Engine Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Engine: ${backend.title}", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    KayaStatusDot(
+                        text = if (trainedModels > 0) "Ready" else "Android Engine",
+                        color = if (trainedModels > 0) colors.tertiary else colors.primary
+                    )
                 }
-                OutlinedButton(onClick = { onNavigate(StudioTab.TRAIN) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Text("Train Model", maxLines = 1)
+                // Engine waveform visual
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(Color(0xFF1D6BFF).copy(alpha = 0.36f), Color(0xFF7C4DFF).copy(alpha = 0.30f))
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KayaVoiceOrb(size = 62.dp, iconSize = 20.dp, active = true)
+                        Spacer(Modifier.size(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            KayaWaveform(
+                                modifier = Modifier.fillMaxWidth().height(30.dp),
+                                barCount = 20
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (trainedModels > 0) "Kaya ka apna model active hai — Live Voice mein test karo."
+                                else "Apni recordings se Kaya ka apna voice model banao.",
+                                color = colors.onSurface,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { onNavigate(StudioTab.LIVE) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Text("Live Voice Test", maxLines = 1)
-                }
-                OutlinedButton(onClick = { onNavigate(StudioTab.PERSONALITY) }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
-                    Text("Voice Style", maxLines = 1)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KayaTag("Hindi", colors.primary)
+                    KayaTag("Hinglish", colors.secondary)
+                    KayaTag("English", colors.tertiary)
                 }
             }
         }
+
+        // ---- Quick Actions ----
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Quick Actions", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickStudioAction(
+                        "Add Audio / Video", Icons.Outlined.AudioFile,
+                        listOf(Color(0xFF4FD8FF), Color(0xFF4C8DFF)),
+                        Modifier.weight(1f)
+                    ) { onNavigate(StudioTab.TRAINING_DATA) }
+                    QuickStudioAction(
+                        "Record Sample", Icons.Outlined.Mic,
+                        listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)),
+                        Modifier.weight(1f)
+                    ) { onNavigate(StudioTab.TRAINING_DATA) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickStudioAction(
+                        "Manage Dataset", Icons.Outlined.Layers,
+                        listOf(Color(0xFF8F7BFF), Color(0xFFC36BFF)),
+                        Modifier.weight(1f)
+                    ) { onNavigate(StudioTab.DATASET) }
+                    QuickStudioAction(
+                        "Start Training", Icons.Outlined.ModelTraining,
+                        listOf(Color(0xFFFFB35C), Color(0xFFF0709B)),
+                        Modifier.weight(1f)
+                    ) { onNavigate(StudioTab.TRAIN) }
+                }
+            }
+        }
+
+        // ---- Your Progress ----
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Your Progress", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(
+                            "$labeled labeled • $trainedModels trained • ${"%.1f".format(totalSizeMb)} MB",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        "${(readyFraction * 100).toInt()}%",
+                        color = colors.primary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { readyFraction },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
+                    color = colors.primary,
+                    trackColor = colors.onSurface.copy(alpha = 0.10f)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricBox("Labeled", "$labeled / ${samples.size}", colors.primary, Modifier.weight(1f))
+                    MetricBox("Trained", "$trainedModels", colors.secondary, Modifier.weight(1f))
+                    MetricBox("Active", activeModel?.id?.take(8) ?: "None", colors.tertiary, Modifier.weight(1f))
+                }
+                Text(
+                    "Kaya bina kisi third-party pretrained model ke tumhare local recordings & audio/video corpus se apna CTC acoustic model train karta hai.",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickStudioAction(
+    label: String,
+    icon: ImageVector,
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        KayaIconBadge(icon = icon, colors = colors, size = 36.dp, iconSize = 17.dp)
+        Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
     }
 }
 

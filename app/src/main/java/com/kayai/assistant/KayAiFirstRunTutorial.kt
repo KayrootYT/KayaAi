@@ -83,7 +83,7 @@ internal fun KayAiFirstRunTutorial(onFinished: () -> Unit) {
         context.getSharedPreferences("kayai_onboarding", Context.MODE_PRIVATE).edit().putBoolean("complete", true).putInt("version", 3).apply()
         onFinished()
     }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05070F), Color(0xFF0B1630))))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05102A).copy(alpha = 0.74f), Color(0xFF0B2452).copy(alpha = 0.58f), Color(0xFF040C1E).copy(alpha = 0.82f))))) {
         Canvas(Modifier.fillMaxSize()) {
             stars.forEach { (x, y, r) -> drawCircle(Color.White.copy(alpha = 0.15f + r / 4f), r, Offset(x * size.width, y * size.height)) }
         }
@@ -98,12 +98,11 @@ internal fun KayAiFirstRunTutorial(onFinished: () -> Unit) {
                 }
             }
             if (page == 0 || page == 3) {
-                Button(
+                KayaGradientButton(
+                    text = if (page == 0) "Shuru karein" else "Ho gaya",
                     onClick = { if (page == 0) page = 1 else finish() },
-                    Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(27.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Ice.copy(alpha = 0.18f), contentColor = Ink),
-                    border = BorderStroke(1.dp, Ice.copy(alpha = 0.6f)),
-                ) { Text(if (page == 0) "Shuru karein" else "Ho gaya", fontSize = 17.sp) }
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), Arrangement.Center) {
