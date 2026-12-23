@@ -795,7 +795,7 @@ private fun TrainingCenterTab(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                "Epochs: $epochs • Labeled samples: $labeledCount • Distinct speakers: $speakerCount (min 3)",
+                "Epochs: $epochs • Labeled samples: $labeledCount • Speakers: $speakerCount",
                 style = MaterialTheme.typography.labelMedium
             )
             Slider(
@@ -828,7 +828,7 @@ private fun TrainingCenterTab(
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Cancel Training") }
             } else {
-                val canTrain = labeledCount >= 3 && speakerCount >= 3
+                val canTrain = labeledCount >= 2 && speakerCount >= 1
                 Button(
                     onClick = { runTraining(resume = false) },
                     enabled = canTrain,
@@ -837,13 +837,13 @@ private fun TrainingCenterTab(
                 ) {
                     Text(
                         if (canTrain) "Start Real CTC Training"
-                        else "Need >= 3 labeled samples from >= 3 speakers"
+                        else "Need >= 2 labeled samples to train"
                     )
                 }
                 incomplete?.let { cp ->
                     OutlinedButton(
                         onClick = { runTraining(resume = true) },
-                        enabled = labeledCount >= 3 && speakerCount >= 3,
+                        enabled = canTrain,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)
                     ) { Text("Resume Checkpoint ${cp.id} (${cp.epochsCompleted}/${cp.totalEpochs} epochs)") }

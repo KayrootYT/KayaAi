@@ -267,7 +267,8 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                 state = state,
                 level = level,
                 accent = accent,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                emotion = activeEmotion
             )
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

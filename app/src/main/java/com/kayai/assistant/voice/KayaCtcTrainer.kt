@@ -168,17 +168,43 @@ object KayaCtcTrainer {
                 )
             }
 
+            require(valid.size >= 2) {
+                "Training ke liye kam se kam 2 valid labeled audio/video samples chahiye (abhi ${valid.size} mile). " +
+                    rejectedNoteSuffix(rejectedNotes)
+            }
             val split = KayaDatasetPolicy.partitionSpeakers(valid.map { it.speaker })
-                ?: error(
-                    "Speaker-independent train/validation/test split ke liye kam se kam 3 alag speaker IDs chahiye. " +
-                        "Abhi ${valid.map { it.speaker }.distinct().size} valid speaker mile. " +
-                        rejectedNoteSuffix(rejectedNotes)
-                )
-            val trainCandidates = valid.filter { it.speaker in split.trainSpeakers }
-            val validationCandidates = valid.filter { it.speaker in split.validationSpeakers }
-            val testCandidates = valid.filter { it.speaker in split.testSpeakers }
+            val trainCandidates: List<Candidate>
+            val validationCandidates: List<Candidate>
+            val testCandidates: List<Candidate>
+            val trainSpeakerCount: Int
+            val valSpeakerCount: Int
+            val testSpeakerCount: Int
+            if (split != null) {
+                trainCandidates = valid.filter { it.speaker in split.trainSpeakers }
+                validationCandidates = valid.filter { it.speaker in split.validationSpeakers }
+                testCandidates = valid.filter { it.speaker in split.testSpeakers }
+                trainSpeakerCount = split.trainSpeakers.size
+                valSpeakerCount = split.validationSpeakers.size
+                testSpeakerCount = split.testSpeakers.size
+            } else {
+                // Single or dual speaker: deterministic utterance-level split so a user can train on their own voice.
+                val ordered = valid.sortedBy { it.audioSha }
+                if (ordered.size == 2) {
+                    trainCandidates = listOf(ordered[0])
+                    validationCandidates = listOf(ordered[1])
+                    testCandidates = listOf(ordered[1])
+                } else {
+                    val evalCount = max(1, ordered.size / 6)
+                    trainCandidates = ordered.dropLast(evalCount * 2)
+                    validationCandidates = ordered.dropLast(evalCount).takeLast(evalCount)
+                    testCandidates = ordered.takeLast(evalCount)
+                }
+                trainSpeakerCount = trainCandidates.map { it.speaker }.distinct().size
+                valSpeakerCount = validationCandidates.map { it.speaker }.distinct().size
+                testSpeakerCount = testCandidates.map { it.speaker }.distinct().size
+            }
             check(trainCandidates.isNotEmpty() && validationCandidates.isNotEmpty() && testCandidates.isNotEmpty()) {
-                "Speaker split mein train/validation/test khali hai. ${
+                "Dataset split mein train/validation/test khali hai. ${
                     rejectedNoteSuffix(rejectedNotes)
                 }"
             }
@@ -325,9 +351,9 @@ object KayaCtcTrainer {
                         trainRows = trainRows.size,
                         validationRows = validationRows.size,
                         testRows = testRows.size,
-                        trainSpeakers = split.trainSpeakers.size,
-                        validationSpeakers = split.validationSpeakers.size,
-                        testSpeakers = split.testSpeakers.size,
+                        trainSpeakers = trainSpeakerCount,
+                        validationSpeakers = valSpeakerCount,
+                        testSpeakers = testSpeakerCount,
                         rejectedNotes = rejectedNotes,
                         languageMetrics = languageMetrics,
                     )
@@ -350,9 +376,9 @@ object KayaCtcTrainer {
                 trainRows = trainRows.size,
                 validationRows = validationRows.size,
                 testRows = testRows.size,
-                trainSpeakers = split.trainSpeakers.size,
-                validationSpeakers = split.validationSpeakers.size,
-                testSpeakers = split.testSpeakers.size,
+                trainSpeakers = trainSpeakerCount,
+                validationSpeakers = valSpeakerCount,
+                testSpeakers = testSpeakerCount,
                 rejectedNotes = rejectedNotes,
                 languageMetrics = languageMetrics,
             )
