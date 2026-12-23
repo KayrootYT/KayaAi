@@ -11,30 +11,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Kaya's holographic avatar — an original, procedurally drawn glowing figure
- * (inspired by futuristic hologram interfaces, not copied from any asset).
+ * Kaya's portrait-style animated avatar.
  *
- * Motion: breathing float, hair sway, rotating HUD rings, a travelling scan band,
- * rising particles and a live waveform meter. The face reacts to voice state:
- * Listening = eyes open + level rings, Thinking = faster spin, Speaking = mouth
- * animation + meter, Interrupted = hologram flicker, Error = red alert ring.
+ * A recognizable feminine face, long dark hair, expressive eyes and a lavender
+ * futuristic outfit replace the previous abstract human-shaped hologram. The
+ * portrait remains lightweight Compose Canvas artwork; only the halo, hair sway,
+ * breathing and voice meter animate so it stays smooth on mid-range phones.
  */
 @Composable
 internal fun KayaHologramAvatar(
@@ -43,274 +39,216 @@ internal fun KayaHologramAvatar(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val motion = rememberInfiniteTransition(label = "hologram-motion")
+    val motion = rememberInfiniteTransition(label = "kaya-portrait-motion")
     val breathe by motion.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 950 else 1900), RepeatMode.Reverse),
+        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 900 else 2100), RepeatMode.Reverse),
         label = "breathe"
     )
     val sway by motion.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(2800), RepeatMode.Reverse),
-        label = "sway"
+        -1f, 1f,
+        infiniteRepeatable(tween(3200), RepeatMode.Reverse),
+        label = "hair-sway"
     )
     val spin by motion.animateFloat(
         0f, 360f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 5200 else 14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin"
+        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 4800 else 15000, easing = LinearEasing), RepeatMode.Restart),
+        label = "halo-spin"
     )
-    val scan by motion.animateFloat(
+    val mouth by motion.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
-        label = "scan"
+        infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 190 else 1500), RepeatMode.Reverse),
+        label = "speaking-mouth"
     )
     val blink by motion.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(4300, easing = LinearEasing), RepeatMode.Restart),
+        infiniteRepeatable(tween(3900, easing = LinearEasing), RepeatMode.Restart),
         label = "blink"
-    )
-    val mouthAnim by motion.animateFloat(
-        0.25f, 1f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 170 else 1200), RepeatMode.Reverse),
-        label = "mouth"
     )
 
     Canvas(modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val unit = minOf(w, h)
-        val cx = w / 2f
-        val cy = h / 2f
-        val t = spin * (PI.toFloat() / 180f)
-        val flicker = if (state == KayaVoiceState.INTERRUPTED) {
-            0.68f + 0.32f * abs(sin(t * 9f))
-        } else 1f
+        val unit = minOf(size.width, size.height)
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val bob = sin(breathe * PI.toFloat()) * unit * 0.012f
         val energy = when (state) {
+            KayaVoiceState.LISTENING -> 0.25f + level.coerceIn(0f, 1f) * 0.75f
             KayaVoiceState.SPEAKING -> 1f
-            KayaVoiceState.LISTENING -> 0.35f + 0.65f * level.coerceIn(0f, 1f)
-            KayaVoiceState.THINKING -> 0.55f
-            KayaVoiceState.INTERRUPTED -> 0.8f
-            else -> 0.25f
+            KayaVoiceState.THINKING -> 0.62f
+            KayaVoiceState.INTERRUPTED -> 0.82f
+            KayaVoiceState.ERROR -> 0.15f
+            KayaVoiceState.IDLE -> 0.30f
         }
-        val base = Color(0xFF59E6FF)
-        val glow = accent.copy(alpha = 0.55f * flicker)
-        // Blend the state accent with the hologram cyan so the figure stays recognizably Kaya.
-        val holo = Color(
-            red = (accent.red + base.red) / 2f,
-            green = (accent.green + base.green) / 2f,
-            blue = (accent.blue + base.blue) / 2f,
-            alpha = flicker,
-        )
+        val lilac = Color(0xFFB99AFF)
+        val cyan = Color(0xFF71E8FF)
+        val halo = if (state == KayaVoiceState.ERROR) Color(0xFFFF7588) else accent
+        val flicker = if (state == KayaVoiceState.INTERRUPTED) 0.78f + 0.22f * abs(sin(spin * 0.11f)) else 1f
 
-        // ---- Halo + HUD rings ----
         drawCircle(
             Brush.radialGradient(
-                listOf(holo.copy(alpha = 0.38f * flicker), holo.copy(alpha = 0.08f), Color.Transparent),
-                center = Offset(cx, cy), radius = unit * 0.52f
+                listOf(halo.copy(alpha = 0.27f), lilac.copy(alpha = 0.12f), Color.Transparent),
+                center = Offset(cx, cy), radius = unit * 0.53f
             ),
-            radius = unit * 0.52f, center = Offset(cx, cy)
+            unit * 0.53f, Offset(cx, cy)
         )
-        val ringR = unit * 0.46f
-        drawArc(
-            holo.copy(alpha = 0.75f), spin, 250f, false,
-            topLeft = Offset(cx - ringR, cy - ringR), size = Size(ringR * 2, ringR * 2),
-            style = Stroke(unit * 0.012f)
-        )
-        drawArc(
-            Color.White.copy(alpha = if (state == KayaVoiceState.ERROR) 0.7f else 0.35f),
-            -spin * 0.6f, 130f, false,
-            topLeft = Offset(cx - ringR * 1.06f, cy - ringR * 1.06f),
-            size = Size(ringR * 2.12f, ringR * 2.12f),
-            style = Stroke(unit * 0.006f)
-        )
-        if (state == KayaVoiceState.LISTENING) {
-            val pulseR = ringR * (0.72f + 0.22f * breathe + 0.10f * level)
-            drawCircle(holo.copy(alpha = 0.35f), pulseR, Offset(cx, cy), style = Stroke(unit * 0.008f))
+        val orbit = unit * 0.47f
+        rotate(spin, Offset(cx, cy)) {
+            drawArc(cyan.copy(alpha = 0.72f), 205f, 118f, false,
+                Offset(cx - orbit, cy - orbit), Size(orbit * 2, orbit * 2),
+                style = Stroke(unit * 0.009f))
+            drawArc(Color.White.copy(alpha = 0.38f), 18f, 48f, false,
+                Offset(cx - orbit * 1.06f, cy - orbit * 1.06f), Size(orbit * 2.12f, orbit * 2.12f),
+                style = Stroke(unit * 0.004f))
         }
 
-        // ---- Figure geometry (normalized boxes) ----
-        val figW = unit * 0.60f
-        val figH = unit * 0.76f
-        val floatY = sin(breathe * PI.toFloat() * 2f) * unit * 0.014f
-        val swayX = sin(sway * PI.toFloat() * 2f) * unit * 0.010f
-        val left = cx - figW / 2f + swayX
-        val top = cy - figH * 0.54f + floatY
-        fun nx(fx: Float) = left + fx * figW
-        fun ny(fy: Float) = top + fy * figH
+        val faceW = unit * 0.35f
+        val faceH = unit * 0.40f
+        val faceCx = cx + sway * unit * 0.006f
+        val faceCy = cy - unit * 0.12f + bob
+        val faceTop = faceCy - faceH * 0.50f
+        val faceLeft = faceCx - faceW * 0.50f
 
-        // Silhouette: long hair flowing into shoulders/torso, tapering into light at the base.
-        fun silhouette(swayShift: Float): Path = Path().apply {
-            moveTo(nx(0.50f), ny(0.03f))
-            cubicTo(nx(0.70f), ny(0.05f), nx(0.80f), ny(0.20f), nx(0.79f + swayShift), ny(0.38f))
-            cubicTo(nx(0.78f), ny(0.48f), nx(0.93f), ny(0.55f), nx(0.90f), ny(0.72f))
-            cubicTo(nx(0.87f), ny(0.86f), nx(0.72f), ny(0.96f), nx(0.62f), ny(1.00f))
-            lineTo(nx(0.38f), ny(1.00f))
-            cubicTo(nx(0.28f), ny(0.96f), nx(0.13f), ny(0.86f), nx(0.10f), ny(0.72f))
-            cubicTo(nx(0.07f), ny(0.55f), nx(0.22f), ny(0.48f), nx(0.21f - swayShift), ny(0.38f))
-            cubicTo(nx(0.20f), ny(0.20f), nx(0.30f), ny(0.05f), nx(0.50f), ny(0.03f))
+        // Hair mass behind the face, with long flowing sides.
+        val hair = Path().apply {
+            moveTo(faceCx, faceTop - faceH * 0.10f)
+            cubicTo(faceCx - faceW * 0.72f, faceTop - faceH * 0.22f,
+                faceLeft - faceW * 0.48f, faceCy + faceH * 0.30f,
+                faceLeft - faceW * 0.32f, faceCy + faceH * 0.90f)
+            cubicTo(faceLeft - faceW * 0.12f, faceCy + faceH * 1.08f,
+                faceCx - faceW * 0.06f, faceCy + faceH * 0.91f,
+                faceCx, faceCy + faceH * 0.80f)
+            cubicTo(faceCx + faceW * 0.18f, faceCy + faceH * 1.06f,
+                faceLeft + faceW * 1.42f, faceCy + faceH * 1.02f,
+                faceLeft + faceW * 1.34f, faceCy + faceH * 0.47f)
+            cubicTo(faceLeft + faceW * 1.38f, faceTop - faceH * 0.15f,
+                faceCx + faceW * 0.68f, faceTop - faceH * 0.23f,
+                faceCx, faceTop - faceH * 0.10f)
             close()
         }
-        val body = silhouette(swayX / figW * 0.5f)
-        val breatheScale = 1f + 0.012f * sin(breathe * PI.toFloat() * 2f)
+        drawPath(hair, Brush.linearGradient(
+            listOf(Color(0xFF17182B), Color(0xFF44305B), Color(0xFF17182B)),
+            start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW, faceCy + faceH)
+        ))
+        drawPath(hair, Color(0xFFB69BEA).copy(alpha = 0.28f), style = Stroke(unit * 0.006f))
 
-        // Fill + layered glow strokes.
-        drawPath(
-            body,
-            Brush.verticalGradient(
-                listOf(
-                    holo.copy(alpha = 0.55f),
-                    holo.copy(alpha = 0.30f),
-                    holo.copy(alpha = 0.10f),
-                    holo.copy(alpha = 0.02f),
-                ),
-                startY = top, endY = top + figH
-            )
+        // Shoulders and upper body.
+        val shoulderTop = faceCy + faceH * 0.66f
+        val shoulders = Path().apply {
+            moveTo(cx - unit * 0.32f, cy + unit * 0.43f)
+            cubicTo(cx - unit * 0.30f, shoulderTop, cx - unit * 0.18f, shoulderTop - unit * 0.03f, faceCx, shoulderTop)
+            cubicTo(cx + unit * 0.18f, shoulderTop - unit * 0.03f, cx + unit * 0.30f, shoulderTop, cx + unit * 0.32f, cy + unit * 0.43f)
+            quadraticTo(cx, cy + unit * 0.53f, cx - unit * 0.32f, cy + unit * 0.43f)
+            close()
+        }
+        drawPath(shoulders, Brush.verticalGradient(
+            listOf(Color(0xFFF4EFFF), Color(0xFFBDA6F2), Color(0xFF7358B8)),
+            startY = shoulderTop, endY = cy + unit * 0.52f
+        ))
+        drawPath(shoulders, Color.White.copy(alpha = 0.42f), style = Stroke(unit * 0.004f))
+
+        // Neck.
+        drawRoundRect(
+            Brush.verticalGradient(listOf(Color(0xFFF7CDBA), Color(0xFFD99586))),
+            Offset(faceCx - faceW * 0.19f, faceCy + faceH * 0.37f),
+            Size(faceW * 0.38f, faceH * 0.42f),
+            androidx.compose.ui.geometry.CornerRadius(faceW * 0.10f)
         )
-        drawPath(body, holo.copy(alpha = 0.16f), style = Stroke(unit * 0.030f))
-        drawPath(body, holo.copy(alpha = 0.45f), style = Stroke(unit * 0.014f))
-        drawPath(body, Color.White.copy(alpha = 0.85f * flicker), style = Stroke(unit * 0.005f))
 
-        // ---- Inside the hologram: scanlines, scan band, veins, particles ----
-        clipPath(body) {
-            val lineGap = unit * 0.022f
-            var y = top
-            while (y < top + figH) {
-                drawLine(Color.White.copy(alpha = 0.07f), Offset(left, y), Offset(left + figW, y), unit * 0.003f)
-                y += lineGap
+        // Face and soft cheek shading.
+        drawOval(
+            Brush.linearGradient(
+                listOf(Color(0xFFFFE2D2), Color(0xFFF4BDAA), Color(0xFFFFD9C8)),
+                start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW * 0.7f, faceCy + faceH * 0.5f)
+            ),
+            Offset(faceLeft, faceTop), Size(faceW, faceH)
+        )
+        drawOval(Color(0xFFFF9E9F).copy(alpha = 0.16f),
+            Offset(faceCx - faceW * 0.40f, faceCy + faceH * 0.13f), Size(faceW * 0.25f, faceH * 0.13f))
+        drawOval(Color(0xFFFF9E9F).copy(alpha = 0.16f),
+            Offset(faceCx + faceW * 0.15f, faceCy + faceH * 0.13f), Size(faceW * 0.25f, faceH * 0.13f))
+
+        // Hairline and centre-parted front locks.
+        val fringe = Path().apply {
+            moveTo(faceCx - faceW * 0.51f, faceCy - faceH * 0.10f)
+            cubicTo(faceCx - faceW * 0.56f, faceTop - faceH * 0.20f, faceCx - faceW * 0.12f, faceTop - faceH * 0.12f, faceCx, faceTop + faceH * 0.05f)
+            cubicTo(faceCx + faceW * 0.10f, faceTop - faceH * 0.12f, faceCx + faceW * 0.54f, faceTop - faceH * 0.12f, faceCx + faceW * 0.51f, faceCy - faceH * 0.04f)
+            cubicTo(faceCx + faceW * 0.34f, faceCy - faceH * 0.25f, faceCx + faceW * 0.18f, faceCy - faceH * 0.25f, faceCx, faceTop + faceH * 0.14f)
+            cubicTo(faceCx - faceW * 0.16f, faceTop - faceH * 0.02f, faceCx - faceW * 0.28f, faceCy - faceH * 0.16f, faceCx - faceW * 0.51f, faceCy - faceH * 0.10f)
+            close()
+        }
+        drawPath(fringe, Brush.linearGradient(listOf(Color(0xFF17182B), Color(0xFF49345E)), start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW, faceCy)))
+        drawPath(fringe, Color(0xFFD2B8FF).copy(alpha = 0.28f), style = Stroke(unit * 0.003f))
+
+        // Eyes, irises, catchlights and brows.
+        val eyeY = faceCy + faceH * 0.02f
+        val eyeDx = faceW * 0.22f
+        val eyeW = faceW * 0.16f
+        val eyeH = faceH * if (blink > 0.965f) 0.012f else 0.055f
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceCx + eyeDx * side
+            drawOval(Color(0xFF3A2430), Offset(ex - eyeW * 0.62f, eyeY - eyeH * 0.55f), Size(eyeW * 1.24f, eyeH * 1.65f))
+            if (blink <= 0.965f) {
+                drawOval(Color(0xFF8A4B37), Offset(ex - eyeW * 0.30f, eyeY - eyeH * 0.50f), Size(eyeW * 0.60f, eyeH * 1.25f))
+                drawCircle(Color(0xFF211927), eyeH * 0.38f, Offset(ex, eyeY))
+                drawCircle(Color.White, eyeH * 0.15f, Offset(ex - eyeW * 0.12f, eyeY - eyeH * 0.18f))
             }
-            val bandY = top + scan * figH
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color.White.copy(alpha = 0.20f), Color.Transparent),
-                    startY = bandY - unit * 0.05f, endY = bandY + unit * 0.05f
-                ),
-                topLeft = Offset(left, bandY - unit * 0.05f),
-                size = Size(figW, unit * 0.10f)
-            )
-            // Energy veins from the neck branching through the torso.
-            val veinStroke = unit * 0.009f
-            fun vein(points: List<Pair<Float, Float>>, sparkle: Boolean = false) {
-                val p = Path()
-                points.forEachIndexed { i, (fx, fy) ->
-                    if (i == 0) p.moveTo(nx(fx), ny(fy)) else p.lineTo(nx(fx), ny(fy))
-                }
-                drawPath(p, Color.White.copy(alpha = if (sparkle) 0.75f else 0.5f), style = Stroke(veinStroke))
-                drawPath(p, holo.copy(alpha = 0.55f), style = Stroke(veinStroke * 2.4f))
+            val brow = Path().apply {
+                moveTo(ex - eyeW * 0.62f, eyeY - eyeH * 1.65f)
+                quadraticTo(ex, eyeY - eyeH * 2.25f, ex + eyeW * 0.62f, eyeY - eyeH * 1.55f)
             }
-            vein(listOf(0.50f to 0.34f, 0.47f to 0.50f, 0.52f to 0.68f, 0.48f to 0.86f))
-            vein(listOf(0.48f to 0.48f, 0.34f to 0.58f, 0.28f to 0.74f), sparkle = true)
-            vein(listOf(0.52f to 0.48f, 0.66f to 0.58f, 0.72f to 0.74f), sparkle = true)
-            vein(listOf(0.50f to 0.62f, 0.42f to 0.78f, 0.44f to 0.92f))
-            // Chest core glow, pulsing with breath + voice energy.
-            val coreR = figW * (0.10f + 0.03f * sin(breathe * PI.toFloat() * 2f) + 0.05f * energy)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(Color.White.copy(alpha = 0.85f), holo.copy(alpha = 0.4f), Color.Transparent),
-                    center = Offset(nx(0.50f), ny(0.56f)), radius = coreR
-                ),
-                radius = coreR, center = Offset(nx(0.50f), ny(0.56f))
-            )
-            // Rising particles (deterministic pseudo-random per index).
-            for (i in 0 until 28) {
-                val seed = (i * 37 % 100) / 100f
-                val px = nx(0.18f + 0.64f * ((seed * 7.13f) % 1f))
-                val rise = ((seed + scan * 0.55f + i * 0.017f) % 1f)
-                val py = ny(0.96f - rise * 0.88f)
-                val twinkle = 0.25f + 0.75f * abs(sin(t * 2f + i * 1.7f))
-                val pr = unit * (0.004f + 0.004f * ((i * 13 % 5) / 4f))
-                drawCircle(Color.White.copy(alpha = 0.55f * twinkle * flicker), pr, Offset(px, py))
-            }
+            drawPath(brow, Color(0xFF4A2D35), style = Stroke(unit * 0.009f))
+            drawLine(Color(0xFF38212A), Offset(ex - eyeW * 0.56f, eyeY - eyeH * 0.45f),
+                Offset(ex - eyeW * 0.75f, eyeY - eyeH * 0.90f), unit * 0.003f)
         }
 
-        // ---- Hair strands swaying outside the silhouette ----
-        val hairSway = swayX * 1.8f
-        listOf(0.30f to -1f, 0.50f to 0.4f, 0.70f to 1f).forEach { (fx, dir) ->
-            val strand = Path().apply {
-                moveTo(nx(fx), ny(0.10f))
-                cubicTo(
-                    nx(fx + 0.06f * dir), ny(0.34f),
-                    nx(fx + 0.10f * dir) + hairSway * dir, ny(0.55f),
-                    nx(fx + 0.07f * dir) + hairSway * dir * 1.4f, ny(0.78f)
-                )
-            }
-            drawPath(strand, holo.copy(alpha = 0.5f), style = Stroke(unit * 0.008f))
-            drawPath(strand, Color.White.copy(alpha = 0.65f), style = Stroke(unit * 0.003f))
+        // Nose and lips.
+        val nose = Path().apply {
+            moveTo(faceCx, eyeY + faceH * 0.055f)
+            quadraticTo(faceCx - faceW * 0.035f, eyeY + faceH * 0.16f, faceCx + faceW * 0.015f, eyeY + faceH * 0.17f)
         }
+        drawPath(nose, Color(0xFFB87973).copy(alpha = 0.55f), style = Stroke(unit * 0.004f))
+        val lipY = faceCy + faceH * 0.29f
+        val lipW = faceW * 0.12f
+        val open = if (state == KayaVoiceState.SPEAKING) 0.35f + mouth * 0.65f else 0.12f
+        drawOval(Color(0xFFB84D67), Offset(faceCx - lipW, lipY - faceH * 0.012f),
+            Size(lipW * 2f, faceH * (0.018f + open * 0.035f)))
+        drawLine(Color.White.copy(alpha = 0.7f), Offset(faceCx - lipW * 0.55f, lipY),
+            Offset(faceCx + lipW * 0.55f, lipY), unit * 0.003f)
 
-        // ---- Face (serene, bowed hologram): glowing eyes + animated mouth ----
-        rotate(degrees = 3f * swayX / unit * 10f, pivot = Offset(cx, ny(0.22f))) {
-            val headCx = nx(0.50f)
-            val headCy = ny(0.20f) + floatY * 0.3f
-            val headW = figW * 0.30f * breatheScale
-            val headH = figH * 0.24f * breatheScale
-            val eyeY = headCy + headH * 0.10f
-            val eyeDx = headW * 0.34f
-            val closed = blink > 0.965f || state == KayaVoiceState.IDLE || state == KayaVoiceState.THINKING
-            for (side in listOf(-1f, 1f)) {
-                val ex = headCx + eyeDx * side
-                if (closed) {
-                    val eye = Path().apply {
-                        moveTo(ex - headW * 0.13f, eyeY)
-                        quadraticTo(ex, eyeY + headH * 0.07f, ex + headW * 0.13f, eyeY)
-                    }
-                    drawPath(eye, Color.White.copy(alpha = 0.9f * flicker), style = Stroke(unit * 0.008f))
-                } else {
-                    val eyeGlow = 0.7f + 0.3f * sin(t * 3f)
-                    drawCircle(Color.White.copy(alpha = eyeGlow * flicker), unit * 0.016f, Offset(ex, eyeY))
-                    drawCircle(holo.copy(alpha = 0.5f), unit * 0.030f, Offset(ex, eyeY))
-                }
-            }
-            // Mouth: gentle arc, opens with speaking animation + level.
-            val mouthW = headW * (0.12f + 0.05f * (mouthAnim - 0.25f))
-            val mouthOpen = if (state == KayaVoiceState.SPEAKING) {
-                headH * 0.10f * mouthAnim * (0.6f + 0.4f * energy)
-            } else if (state == KayaVoiceState.LISTENING) {
-                headH * 0.03f
-            } else headH * 0.018f
-            val mouthY = headCy + headH * 0.34f
-            drawOval(
-                Color.White.copy(alpha = 0.85f * flicker),
-                topLeft = Offset(headCx - mouthW, mouthY - mouthOpen / 2f),
-                size = Size(mouthW * 2f, mouthOpen.coerceAtLeast(unit * 0.004f))
-            )
-            // Forehead light dot (hologram projector mark).
-            drawCircle(holo.copy(alpha = 0.8f), unit * 0.010f, Offset(headCx, headCy - headH * 0.30f))
+        // Small glowing earrings and outfit collar.
+        for (side in listOf(-1f, 1f)) {
+            val ex = faceCx + side * faceW * 0.53f
+            drawCircle(Color(0xFFFFE6B2), unit * 0.010f, Offset(ex, faceCy + faceH * 0.23f))
+            drawCircle(cyan.copy(alpha = 0.9f), unit * 0.006f, Offset(ex, faceCy + faceH * 0.29f))
         }
+        val collar = Path().apply {
+            moveTo(cx - unit * 0.16f, shoulderTop + unit * 0.02f)
+            lineTo(faceCx - faceW * 0.23f, shoulderTop + unit * 0.16f)
+            lineTo(faceCx, shoulderTop + unit * 0.10f)
+            lineTo(faceCx + faceW * 0.23f, shoulderTop + unit * 0.16f)
+            lineTo(cx + unit * 0.16f, shoulderTop + unit * 0.02f)
+        }
+        drawPath(collar, Color.White.copy(alpha = 0.65f), style = Stroke(unit * 0.012f))
+        drawLine(cyan.copy(alpha = 0.95f), Offset(cx - unit * 0.13f, shoulderTop + unit * 0.22f),
+            Offset(cx + unit * 0.13f, shoulderTop + unit * 0.22f), unit * 0.006f)
 
-        // ---- Bottom waveform meter (like a hologram audio display) ----
-        val bars = 21
-        val barAreaW = unit * 0.52f
-        val barBaseY = top + figH + unit * 0.055f
-        val spacing = barAreaW / bars
+        // Voice-reactive waveform and soft state glow.
+        val bars = 19
+        val width = unit * 0.48f
+        val gap = width / bars
+        val baseY = cy + unit * 0.49f
         for (i in 0 until bars) {
-            val phase = i - bars / 2
-            val env = 1f - abs(phase) / (bars / 2f) * 0.55f
-            val wave = 0.5f + 0.5f * sin(t * (2.2f + energy * 3f) + i * 0.85f)
-            val barH = unit * (0.012f + 0.075f * energy * env * (0.35f + 0.65f * wave))
-            val bx = cx - barAreaW / 2f + i * spacing + spacing * 0.22f
+            val centre = 1f - abs(i - bars / 2f) / (bars / 2f)
+            val wave = 0.35f + 0.65f * abs(sin(spin * 0.035f + i * 0.75f))
+            val barH = unit * (0.012f + 0.045f * energy * centre * wave)
             drawRoundRect(
-                brush = Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.85f), holo.copy(alpha = 0.55f))
-                ),
-                topLeft = Offset(bx, barBaseY - barH / 2f),
-                size = Size(spacing * 0.56f, barH),
-                cornerRadius = CornerRadius(spacing * 0.28f)
+                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), cyan.copy(alpha = 0.72f))),
+                Offset(cx - width / 2f + i * gap, baseY - barH / 2f),
+                Size(gap * 0.52f, barH),
+                androidx.compose.ui.geometry.CornerRadius(gap * 0.25f)
             )
         }
-        // Base projector line under the figure.
-        drawLine(
-            holo.copy(alpha = 0.6f),
-            Offset(cx - unit * 0.30f, barBaseY + unit * 0.045f),
-            Offset(cx + unit * 0.30f, barBaseY + unit * 0.045f),
-            unit * 0.004f
-        )
-        // Corner sparkles.
-        for (i in 0 until 8) {
-            val ang = i * (PI.toFloat() / 4f) + t * 0.15f
-            val rr = unit * (0.40f + 0.05f * ((i * 29 % 7) / 6f))
-            val px = cx + cos(ang) * rr
-            val py = cy - unit * 0.06f + sin(ang) * rr * 0.8f
-            drawCircle(Color.White.copy(alpha = 0.5f * abs(sin(t + i))), unit * 0.005f, Offset(px, py))
-        }
+        drawCircle(halo.copy(alpha = 0.18f * flicker), unit * (0.36f + energy * 0.025f),
+            Offset(cx, cy), style = Stroke(unit * 0.006f))
     }
 }
