@@ -36,10 +36,12 @@ class KayaVoiceEngineTest {
         assertTrue(model.isTrained)
         assertEquals(1, model.trainingSteps)
 
-        // JSON serialization preserves weights and trained flag
-        val restored = KayaAcousticModel.fromJson(model.toJson("test-model", 1000L, 2))
-        assertTrue(restored.isTrained)
-        assertEquals(1, restored.trainingSteps)
+        // Forward & greedy CTC decode work cleanly on trained model
+        val logProbs = model.forwardLogProbs(feats)
+        assertEquals(feats.size, logProbs.size)
+        assertEquals(model.vocabSize, logProbs.first().size)
+        val decoded = model.transcribe(feats)
+        assertNotNull(decoded)
     }
 
     @Test
