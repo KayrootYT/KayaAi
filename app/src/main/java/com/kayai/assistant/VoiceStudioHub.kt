@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.Brush
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -551,6 +553,7 @@ private fun LanguageTrainingTab(
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("My Language Training", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Audio/video pehle upload kar sakte ho; transcript baad mein Dataset Manager se add ya edit karna. Training ke liye labeled transcript zaroori rahega.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
                 value = transcript,
                 onValueChange = { transcript = it.take(4_000) },
@@ -579,7 +582,7 @@ private fun LanguageTrainingTab(
                 }
             }
             Button(
-                onClick = { mediaPicker.launch(arrayOf("*/*")) },
+                onClick = { mediaPicker.launch(arrayOf("audio/*", "video/*")) },
                 enabled = !working && !recording && speakerId.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
@@ -971,6 +974,38 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
     val ttsEngine = remember { KayaOwnTtsEngine(context) }
     val scope = rememberCoroutineScope()
+    var deviceTts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var deviceTtsReady by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context) { result ->
+            if (result == TextToSpeech.SUCCESS) {
+                val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
+                val availability = deviceTts?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                deviceTtsReady = availability >= TextToSpeech.LANG_AVAILABLE
+                deviceTts?.setSpeechRate(baseRate)
+                deviceTts?.setPitch(basePitch)
+            }
+        }
+        deviceTts = engine
+        onDispose {
+            runCatching { engine.stop() }
+            runCatching { engine.shutdown() }
+            deviceTts = null
+            deviceTtsReady = false
+        }
+    }
+    LaunchedEffect(language, baseRate, basePitch, deviceTtsReady) {
+        val engine = deviceTts ?: return@LaunchedEffect
+        if (deviceTtsReady) {
+            engine.setSpeechRate(baseRate)
+            engine.setPitch(basePitch)
+            val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
+            val availability = engine.setLanguage(locale)
+            if (availability < TextToSpeech.LANG_AVAILABLE) {
+                status = "Selected language voice is not installed; device default voice may be used."
+            }
+        }
+    }
 
     var mode by remember { mutableStateOf(prefs.getString("mode", "CHULBULI") ?: "CHULBULI") }
     var language by remember { mutableStateOf(prefs.getString("language", "hinglish") ?: "hinglish") }
@@ -1021,25 +1056,49 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 onValueChangeFinished = { prefs.edit().putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch).apply() },
                 valueRange = 0.85f..1.20f
             )
+            Text(
+                "Natural preview device ke installed speech voice se chalega. Kaya Own TTS abhi experimental formant voice hai; dono ko alag test kar sakte ho.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
+                    ttsEngine.stop()
+                    val engine = deviceTts
+                    if (engine == null || !deviceTtsReady) {
+                        status = "Device voice abhi load ho rahi hai ya selected language installed nahi hai."
+                    } else {
+                        engine.setSpeechRate(baseRate)
+                        engine.setPitch(basePitch)
+                        val result = engine.speak(
+                            "Namaste! Main Kaya hoon. Kaise ho? Chalo aaj kuch achchi baatein karte hain.",
+                            TextToSpeech.QUEUE_FLUSH,
+                            android.os.Bundle(),
+                            "kaya-natural-preview"
+                        )
+                        status = if (result == TextToSpeech.SUCCESS) "Natural device voice preview…" else "Device voice preview start nahi hua."
+                    }
+                }, Modifier.weight(1f), enabled = deviceTtsReady, shape = RoundedCornerShape(16.dp)) { Text("Test Natural Voice") }
+                OutlinedButton(onClick = {
+                    deviceTts?.stop()
                     val ok = ttsEngine.speak(
                         "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
                         applyProfileOffset = false
-                    ) { status = "Preview done." }
-                    status = if (ok) "Speaking…" else "AudioTrack start nahi hua."
-                }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Voice") }
-                OutlinedButton(onClick = {
-                    ttsEngine.stop()
-                    baseRate = KayaOwnTtsEngine.DEFAULT_BASE_RATE
-                    basePitch = KayaOwnTtsEngine.DEFAULT_BASE_PITCH
-                    prefs.edit()
-                        .putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate)
-                        .putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch)
-                        .apply()
-                    status = "Reset to defaults."
-                }, shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
+                    ) { status = "Kaya experimental preview done." }
+                    status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
+                }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Kaya TTS") }
             }
+            OutlinedButton(onClick = {
+                deviceTts?.stop()
+                ttsEngine.stop()
+                baseRate = KayaOwnTtsEngine.DEFAULT_BASE_RATE
+                basePitch = KayaOwnTtsEngine.DEFAULT_BASE_PITCH
+                prefs.edit()
+                    .putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate)
+                    .putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch)
+                    .apply()
+                status = "Reset to defaults."
+            }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
             // ---- Neural voice training (speaker profile + prosody MLP from dataset) ----
             Text("Neural Voice (Apne Dataset Se Train Karo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(

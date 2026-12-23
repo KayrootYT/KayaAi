@@ -86,7 +86,9 @@ class LocalVoiceLearningStore(context: Context) {
         KayaDatasetPolicy.validateLanguage(language)?.let { throw IllegalArgumentException(it) }
         val cleanLanguage = language.trim().lowercase()
         val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
-        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
+        if (cleanTranscript.isNotBlank()) {
+            KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
+        }
         val resolver = app.contentResolver
         val mime = resolver.getType(uri).orEmpty().lowercase()
         val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -174,7 +176,9 @@ class LocalVoiceLearningStore(context: Context) {
         KayaDatasetPolicy.validateLanguage(language)?.let { throw IllegalArgumentException(it) }
         val cleanLanguage = language.trim().lowercase()
         val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
-        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
+        if (cleanTranscript.isNotBlank()) {
+            KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
+        }
         require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) { "The recorded WAV file is missing or exceeds the sample limit." }
         source.inputStream().use { input ->
             val header = ByteArray(12)

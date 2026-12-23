@@ -177,7 +177,7 @@ private fun KayAiApp() {
                 context.getSharedPreferences("kayai_onboarding", android.content.Context.MODE_PRIVATE).getInt("version", 0) >= 3
         )
     }
-    var themeMode by remember { mutableStateOf(normalizeThemeMode(appearancePrefs.getString(THEME_KEY, "transparent"))) }
+    var themeMode by remember { mutableStateOf(normalizeThemeMode(appearancePrefs.getString(THEME_KEY, "dark"))) }
     var blurEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(BLUR_KEY, true)) }
     var motionEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(MOTION_KEY, true)) }
     var pendingPrompt by remember { mutableStateOf<String?>(null) }
@@ -1315,16 +1315,16 @@ private fun AppearanceModeScreen(
         Spacer(Modifier.height(4.dp))
         KayaTopBar(title = "Appearance Mode", subtitle = "Apna favourite look choose karo", onBack = onBack)
         Text(
-            "Light, Dark ya Transparent — teeno modes mein pura KayaAI glass UI same rehta hai, sirf backdrop aur contrast badalta hai.",
+            "Light, Dark ya AMOLED — apne display aur battery preference ke hisaab se theme chuno.",
             color = colors.onSurfaceVariant,
             fontSize = 12.sp,
             lineHeight = 17.sp
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
-                Triple("light", "Light", "Fresh din wala look"),
+                Triple("light", "Light", "Bright clean look"),
                 Triple("dark", "Dark", "Deep blue night look"),
-                Triple("transparent", "Transparent", "Scenic glass wallpaper")
+                Triple("amoled", "AMOLED", "Pure black, OLED friendly")
             ).forEach { (mode, label, desc) ->
                 val selected = selectedMode == mode
                 val shape = RoundedCornerShape(22.dp)
@@ -1416,35 +1416,36 @@ private fun AppearanceModeScreen(
 @Composable
 private fun ThemePreview(mode: String, modifier: Modifier = Modifier) {
     val isLight = mode == "light"
-    val isTransparent = mode == "transparent"
+    val isTransparent = false
+    val isAmoled = mode == "amoled"
     val shape = RoundedCornerShape(16.dp)
     val skyTop = when {
         isLight -> Color(0xFFEAF5FF)
-        isTransparent -> Color(0xFF1F6FE0)
+        isAmoled -> Color.Black
         else -> Color(0xFF07132E)
     }
     val skyBottom = when {
         isLight -> Color(0xFFBFDDFF)
-        isTransparent -> Color(0xFF6FC7FF)
+        isAmoled -> Color(0xFF050505)
         else -> Color(0xFF152C5C)
     }
     val peakColor = when {
         isLight -> Color.White
-        isTransparent -> Color(0xFFE9F5FF)
+        isAmoled -> Color(0xFF222222)
         else -> Color(0xFF9DB6E6)
     }
     val hillColor = when {
         isLight -> Color(0xFF9CC8F5)
-        isTransparent -> Color(0xFF1E8C86)
+        isAmoled -> Color(0xFF080808)
         else -> Color(0xFF0F2B4F)
     }
     val lakeColor = when {
         isLight -> Color(0xFF8FD0FF)
-        isTransparent -> Color(0xFF135FB8)
+        isAmoled -> Color.Black
         else -> Color(0xFF0A1E42)
     }
     val orbColors = if (isLight) listOf(Color(0xFF4FB6FF), Color(0xFF8B6BFF)) else listOf(Color(0xFF7CEBFF), Color(0xFFB45CFF))
-    val cardAlpha = if (isLight) 0.62f else 0.20f
+    val cardAlpha = if (isLight) 0.62f else if (isAmoled) 0.88f else 0.20f
 
     Box(modifier.clip(shape).background(Brush.verticalGradient(listOf(skyTop, skyBottom)))) {
         Canvas(Modifier.fillMaxSize()) {

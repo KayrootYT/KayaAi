@@ -95,8 +95,9 @@ internal val LocalKayaMotionEnabled = staticCompositionLocalOf { true }
 
 internal fun normalizeThemeMode(raw: String?): String = when (raw?.lowercase()) {
     "light" -> "light"
-    "dark", "amoled" -> "dark"
-    else -> "transparent"
+    "amoled" -> "amoled"
+    "dark" -> "dark"
+    else -> "dark"
 }
 
 internal val KayaFontFamily: FontFamily = FontFamily(
@@ -144,6 +145,17 @@ private fun colorSchemeFor(mode: String) = when (mode) {
         outlineVariant = Color(0x262D4A7A),
         error = Color(0xFFC8344A),
         onError = Color.White
+    )
+    "amoled" -> androidx.compose.material3.darkColorScheme(
+        primary = Color(0xFF7CEBFF), onPrimary = Color(0xFF00151D),
+        primaryContainer = Color(0xFF12313C), onPrimaryContainer = Color(0xFFDDF9FF),
+        secondary = Color(0xFFC4A6FF), onSecondary = Color(0xFF1A0C35),
+        tertiary = Color(0xFF70F2CF), onTertiary = Color(0xFF002018),
+        background = Color.Black, onBackground = Color(0xFFF7FAFF),
+        surface = Color(0xFF050505), onSurface = Color(0xFFF7FAFF),
+        surfaceVariant = Color(0xFF111111), onSurfaceVariant = Color(0xFFB8C0CC),
+        outline = Color(0x557CEBFF), outlineVariant = Color(0x263C5960),
+        error = Color(0xFFFF8FA3), onError = Color(0xFF3E0A18)
     )
     "dark" -> androidx.compose.material3.darkColorScheme(
         primary = Color(0xFF6CDFFF),
