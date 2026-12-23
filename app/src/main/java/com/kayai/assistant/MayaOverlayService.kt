@@ -405,6 +405,34 @@ class MayaOverlayService : Service() {
             )
             canvas.drawCircle(cx, cy, coreR, paint)
 
+            // Tiny portrait face keeps the floating overlay visually consistent with Kaya's
+            // new character instead of showing only a generic glowing sphere.
+            val headW = coreR * 0.88f
+            val headH = coreR * 1.02f
+            val headTop = cy - headH * 0.58f
+            paint.shader = null
+            paint.color = Color.rgb(30, 22, 43)
+            canvas.drawOval(cx - headW * 0.62f, headTop - headH * 0.10f,
+                cx + headW * 0.62f, cy + headH * 0.82f, paint)
+            paint.color = Color.rgb(255, 218, 202)
+            canvas.drawOval(cx - headW * 0.43f, headTop, cx + headW * 0.43f,
+                headTop + headH, paint)
+            paint.color = Color.rgb(39, 27, 49)
+            canvas.drawOval(cx - headW * 0.48f, headTop - headH * 0.12f,
+                cx + headW * 0.48f, headTop + headH * 0.30f, paint)
+            // Side locks frame the cheeks.
+            canvas.drawRoundRect(cx - headW * 0.54f, headTop + headH * 0.10f,
+                cx - headW * 0.36f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
+            canvas.drawRoundRect(cx + headW * 0.36f, headTop + headH * 0.10f,
+                cx + headW * 0.54f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
+            paint.color = Color.rgb(63, 38, 43)
+            val eyeY = headTop + headH * 0.48f
+            canvas.drawCircle(cx - headW * 0.18f, eyeY, headW * 0.045f, paint)
+            canvas.drawCircle(cx + headW * 0.18f, eyeY, headW * 0.045f, paint)
+            paint.color = Color.rgb(190, 77, 103)
+            canvas.drawRoundRect(cx - headW * 0.10f, headTop + headH * 0.70f,
+                cx + headW * 0.10f, headTop + headH * 0.75f, headW * 0.05f, headW * 0.05f, paint)
+
             // Orbit arc
             paint.shader = null
             ringPaint.color = accent
