@@ -11,26 +11,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.unit.dp
+import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Kaya's portrait-style animated avatar.
- *
- * A recognizable feminine face, long dark hair, expressive eyes and a lavender
- * futuristic outfit replace the previous abstract human-shaped hologram. The
- * portrait remains lightweight Compose Canvas artwork; only the halo, hair sway,
- * breathing and voice meter animate so it stays smooth on mid-range phones.
+ * Kaya's expressive interactive anime/fairy avatar inspired by a luminous emerald-haired
+ * companion: realistic blinking, eye-gaze tracking, eyebrow & lip-sync expressions,
+ * rosy cheek shimmer, swaying emerald hair with pearl sparkles, and live voice waveform.
  */
 @Composable
 internal fun KayaHologramAvatar(
@@ -38,217 +39,363 @@ internal fun KayaHologramAvatar(
     level: Float,
     accent: Color,
     modifier: Modifier = Modifier,
+    emotion: KayAiEmotion = KayAiEmotion.NEUTRAL
 ) {
-    val motion = rememberInfiniteTransition(label = "kaya-portrait-motion")
+    val motion = rememberInfiniteTransition(label = "kaya-avatar-motion")
     val breathe by motion.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 900 else 2100), RepeatMode.Reverse),
+        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 1050 else 2100), RepeatMode.Reverse),
         label = "breathe"
     )
     val sway by motion.animateFloat(
-        -1f, 1f,
-        infiniteRepeatable(tween(3200), RepeatMode.Reverse),
-        label = "hair-sway"
+        0f, 1f,
+        infiniteRepeatable(tween(3100), RepeatMode.Reverse),
+        label = "sway"
     )
     val spin by motion.animateFloat(
         0f, 360f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 4800 else 15000, easing = LinearEasing), RepeatMode.Restart),
-        label = "halo-spin"
-    )
-    val mouth by motion.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 190 else 1500), RepeatMode.Reverse),
-        label = "speaking-mouth"
+        infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 5400 else 15000, easing = LinearEasing), RepeatMode.Restart),
+        label = "spin"
     )
     val blink by motion.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(3900, easing = LinearEasing), RepeatMode.Restart),
+        infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
         label = "blink"
+    )
+    val gaze by motion.animateFloat(
+        -1f, 1f,
+        infiniteRepeatable(tween(3800), RepeatMode.Reverse),
+        label = "gaze"
+    )
+    val mouthAnim by motion.animateFloat(
+        0.22f, 1f,
+        infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 165 else 1100), RepeatMode.Reverse),
+        label = "mouth"
     )
 
     Canvas(modifier.fillMaxSize()) {
-        val unit = minOf(size.width, size.height)
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val bob = sin(breathe * PI.toFloat()) * unit * 0.012f
+        val w = size.width
+        val h = size.height
+        val unit = minOf(w, h)
+        val cx = w / 2f
+        val cy = h / 2f
+        val t = spin * (PI.toFloat() / 180f)
+        val flicker = if (state == KayaVoiceState.INTERRUPTED) 0.72f + 0.28f * abs(sin(t * 9f)) else 1f
         val energy = when (state) {
-            KayaVoiceState.LISTENING -> 0.25f + level.coerceIn(0f, 1f) * 0.75f
             KayaVoiceState.SPEAKING -> 1f
-            KayaVoiceState.THINKING -> 0.62f
-            KayaVoiceState.INTERRUPTED -> 0.82f
-            KayaVoiceState.ERROR -> 0.15f
-            KayaVoiceState.IDLE -> 0.30f
+            KayaVoiceState.LISTENING -> 0.38f + 0.62f * level.coerceIn(0f, 1f)
+            KayaVoiceState.THINKING -> 0.58f
+            KayaVoiceState.INTERRUPTED -> 0.8f
+            else -> 0.24f
         }
-        val lilac = Color(0xFFB99AFF)
-        val cyan = Color(0xFF71E8FF)
-        val halo = if (state == KayaVoiceState.ERROR) Color(0xFFFF7588) else accent
-        val flicker = if (state == KayaVoiceState.INTERRUPTED) 0.78f + 0.22f * abs(sin(spin * 0.11f)) else 1f
 
+        // Emerald hair & iris palette blended subtly with current mood/state accent.
+        val emeraldLight = Color(0xFF39E69B)
+        val emeraldMid = Color(0xFF0E8F5B)
+        val emeraldDeep = Color(0xFF053827)
+        val irisColor = when (emotion) {
+            KayAiEmotion.ANGER -> Color(0xFFFF5E73)
+            KayAiEmotion.JEALOUS -> Color(0xFFFF5EB3)
+            KayAiEmotion.SADNESS -> Color(0xFF5FB4FF)
+            else -> emeraldLight
+        }
+        val aura = Color(
+            red = (accent.red * 0.45f + emeraldLight.red * 0.55f),
+            green = (accent.green * 0.45f + emeraldLight.green * 0.55f),
+            blue = (accent.blue * 0.45f + emeraldLight.blue * 0.55f),
+            alpha = flicker
+        )
+
+        // ---- Ambient Aura + Subtle HUD Orbit Ring ----
         drawCircle(
             Brush.radialGradient(
-                listOf(halo.copy(alpha = 0.27f), lilac.copy(alpha = 0.12f), Color.Transparent),
-                center = Offset(cx, cy), radius = unit * 0.53f
+                listOf(aura.copy(alpha = 0.38f), aura.copy(alpha = 0.09f), Color.Transparent),
+                center = Offset(cx, cy),
+                radius = unit * 0.52f
             ),
-            unit * 0.53f, Offset(cx, cy)
+            radius = unit * 0.52f,
+            center = Offset(cx, cy)
         )
-        val orbit = unit * 0.47f
-        rotate(spin, Offset(cx, cy)) {
-            drawArc(cyan.copy(alpha = 0.72f), 205f, 118f, false,
-                Offset(cx - orbit, cy - orbit), Size(orbit * 2, orbit * 2),
-                style = Stroke(unit * 0.009f))
-            drawArc(Color.White.copy(alpha = 0.38f), 18f, 48f, false,
-                Offset(cx - orbit * 1.06f, cy - orbit * 1.06f), Size(orbit * 2.12f, orbit * 2.12f),
-                style = Stroke(unit * 0.004f))
-        }
-
-        val faceW = unit * 0.35f
-        val faceH = unit * 0.40f
-        val faceCx = cx + sway * unit * 0.006f
-        val faceCy = cy - unit * 0.12f + bob
-        val faceTop = faceCy - faceH * 0.50f
-        val faceLeft = faceCx - faceW * 0.50f
-
-        // Hair mass behind the face, with long flowing sides.
-        val hair = Path().apply {
-            moveTo(faceCx, faceTop - faceH * 0.10f)
-            cubicTo(faceCx - faceW * 0.72f, faceTop - faceH * 0.22f,
-                faceLeft - faceW * 0.48f, faceCy + faceH * 0.30f,
-                faceLeft - faceW * 0.32f, faceCy + faceH * 0.90f)
-            cubicTo(faceLeft - faceW * 0.12f, faceCy + faceH * 1.08f,
-                faceCx - faceW * 0.06f, faceCy + faceH * 0.91f,
-                faceCx, faceCy + faceH * 0.80f)
-            cubicTo(faceCx + faceW * 0.18f, faceCy + faceH * 1.06f,
-                faceLeft + faceW * 1.42f, faceCy + faceH * 1.02f,
-                faceLeft + faceW * 1.34f, faceCy + faceH * 0.47f)
-            cubicTo(faceLeft + faceW * 1.38f, faceTop - faceH * 0.15f,
-                faceCx + faceW * 0.68f, faceTop - faceH * 0.23f,
-                faceCx, faceTop - faceH * 0.10f)
-            close()
-        }
-        drawPath(hair, Brush.linearGradient(
-            listOf(Color(0xFF17182B), Color(0xFF44305B), Color(0xFF17182B)),
-            start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW, faceCy + faceH)
-        ))
-        drawPath(hair, Color(0xFFB69BEA).copy(alpha = 0.28f), style = Stroke(unit * 0.006f))
-
-        // Shoulders and upper body.
-        val shoulderTop = faceCy + faceH * 0.66f
-        val shoulders = Path().apply {
-            moveTo(cx - unit * 0.32f, cy + unit * 0.43f)
-            cubicTo(cx - unit * 0.30f, shoulderTop, cx - unit * 0.18f, shoulderTop - unit * 0.03f, faceCx, shoulderTop)
-            cubicTo(cx + unit * 0.18f, shoulderTop - unit * 0.03f, cx + unit * 0.30f, shoulderTop, cx + unit * 0.32f, cy + unit * 0.43f)
-            quadraticTo(cx, cy + unit * 0.53f, cx - unit * 0.32f, cy + unit * 0.43f)
-            close()
-        }
-        drawPath(shoulders, Brush.verticalGradient(
-            listOf(Color(0xFFF4EFFF), Color(0xFFBDA6F2), Color(0xFF7358B8)),
-            startY = shoulderTop, endY = cy + unit * 0.52f
-        ))
-        drawPath(shoulders, Color.White.copy(alpha = 0.42f), style = Stroke(unit * 0.004f))
-
-        // Neck.
-        drawRoundRect(
-            Brush.verticalGradient(listOf(Color(0xFFF7CDBA), Color(0xFFD99586))),
-            Offset(faceCx - faceW * 0.19f, faceCy + faceH * 0.37f),
-            Size(faceW * 0.38f, faceH * 0.42f),
-            androidx.compose.ui.geometry.CornerRadius(faceW * 0.10f)
+        val ringR = unit * 0.46f
+        drawArc(
+            aura.copy(alpha = 0.65f), spin, 235f, false,
+            topLeft = Offset(cx - ringR, cy - ringR),
+            size = Size(ringR * 2, ringR * 2),
+            style = Stroke(unit * 0.010f, cap = StrokeCap.Round)
         )
-
-        // Face and soft cheek shading.
-        drawOval(
-            Brush.linearGradient(
-                listOf(Color(0xFFFFE2D2), Color(0xFFF4BDAA), Color(0xFFFFD9C8)),
-                start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW * 0.7f, faceCy + faceH * 0.5f)
-            ),
-            Offset(faceLeft, faceTop), Size(faceW, faceH)
-        )
-        drawOval(Color(0xFFFF9E9F).copy(alpha = 0.16f),
-            Offset(faceCx - faceW * 0.40f, faceCy + faceH * 0.13f), Size(faceW * 0.25f, faceH * 0.13f))
-        drawOval(Color(0xFFFF9E9F).copy(alpha = 0.16f),
-            Offset(faceCx + faceW * 0.15f, faceCy + faceH * 0.13f), Size(faceW * 0.25f, faceH * 0.13f))
-
-        // Hairline and centre-parted front locks.
-        val fringe = Path().apply {
-            moveTo(faceCx - faceW * 0.51f, faceCy - faceH * 0.10f)
-            cubicTo(faceCx - faceW * 0.56f, faceTop - faceH * 0.20f, faceCx - faceW * 0.12f, faceTop - faceH * 0.12f, faceCx, faceTop + faceH * 0.05f)
-            cubicTo(faceCx + faceW * 0.10f, faceTop - faceH * 0.12f, faceCx + faceW * 0.54f, faceTop - faceH * 0.12f, faceCx + faceW * 0.51f, faceCy - faceH * 0.04f)
-            cubicTo(faceCx + faceW * 0.34f, faceCy - faceH * 0.25f, faceCx + faceW * 0.18f, faceCy - faceH * 0.25f, faceCx, faceTop + faceH * 0.14f)
-            cubicTo(faceCx - faceW * 0.16f, faceTop - faceH * 0.02f, faceCx - faceW * 0.28f, faceCy - faceH * 0.16f, faceCx - faceW * 0.51f, faceCy - faceH * 0.10f)
-            close()
+        if (state == KayaVoiceState.LISTENING) {
+            val pulseR = ringR * (0.76f + 0.16f * breathe + 0.08f * level)
+            drawCircle(aura.copy(alpha = 0.34f), pulseR, Offset(cx, cy), style = Stroke(unit * 0.008f))
         }
-        drawPath(fringe, Brush.linearGradient(listOf(Color(0xFF17182B), Color(0xFF49345E)), start = Offset(faceLeft, faceTop), end = Offset(faceCx + faceW, faceCy)))
-        drawPath(fringe, Color(0xFFD2B8FF).copy(alpha = 0.28f), style = Stroke(unit * 0.003f))
 
-        // Eyes, irises, catchlights and brows.
-        val eyeY = faceCy + faceH * 0.02f
-        val eyeDx = faceW * 0.22f
-        val eyeW = faceW * 0.16f
-        val eyeH = faceH * if (blink > 0.965f) 0.012f else 0.055f
-        for (side in listOf(-1f, 1f)) {
-            val ex = faceCx + eyeDx * side
-            drawOval(Color(0xFF3A2430), Offset(ex - eyeW * 0.62f, eyeY - eyeH * 0.55f), Size(eyeW * 1.24f, eyeH * 1.65f))
-            if (blink <= 0.965f) {
-                drawOval(Color(0xFF8A4B37), Offset(ex - eyeW * 0.30f, eyeY - eyeH * 0.50f), Size(eyeW * 0.60f, eyeH * 1.25f))
-                drawCircle(Color(0xFF211927), eyeH * 0.38f, Offset(ex, eyeY))
-                drawCircle(Color.White, eyeH * 0.15f, Offset(ex - eyeW * 0.12f, eyeY - eyeH * 0.18f))
+        // ---- Head / Face Motion ----
+        val floatY = sin(breathe * PI.toFloat() * 2f) * unit * 0.014f
+        val swayX = sin(sway * PI.toFloat() * 2f) * unit * 0.011f
+        val headTilt = when (emotion) {
+            KayAiEmotion.SHY, KayAiEmotion.AFFECTION, KayAiEmotion.CARING -> 4.5f
+            KayAiEmotion.NARAZ, KayAiEmotion.JEALOUS -> -4f
+            else -> 2.4f * (swayX / unit * 25f)
+        }.let { baseTilt ->
+            if (state == KayaVoiceState.THINKING) -5.5f else baseTilt
+        }
+
+        val figW = unit * 0.66f
+        val figH = unit * 0.78f
+        val left = cx - figW / 2f + swayX
+        val top = cy - figH * 0.54f + floatY
+        fun nx(fx: Float) = left + fx * figW
+        fun ny(fy: Float) = top + fy * figH
+
+        rotate(degrees = headTilt, pivot = Offset(cx, ny(0.36f))) {
+            // ---- Back Hair Silhouette (lush emerald locks) ----
+            val backHair = Path().apply {
+                moveTo(nx(0.50f), ny(0.02f))
+                cubicTo(nx(0.84f), ny(0.04f), nx(0.95f), ny(0.30f), nx(0.90f) + swayX * 0.7f, ny(0.68f))
+                cubicTo(nx(0.88f), ny(0.84f), nx(0.76f), ny(0.94f), nx(0.68f), ny(0.96f))
+                lineTo(nx(0.32f), ny(0.96f))
+                cubicTo(nx(0.24f), ny(0.94f), nx(0.12f), ny(0.84f), nx(0.10f) + swayX * 0.7f, ny(0.68f))
+                cubicTo(nx(0.05f), ny(0.30f), nx(0.16f), ny(0.04f), nx(0.50f), ny(0.02f))
+                close()
             }
-            val brow = Path().apply {
-                moveTo(ex - eyeW * 0.62f, eyeY - eyeH * 1.65f)
-                quadraticTo(ex, eyeY - eyeH * 2.25f, ex + eyeW * 0.62f, eyeY - eyeH * 1.55f)
+            drawPath(
+                backHair,
+                Brush.verticalGradient(listOf(emeraldMid, emeraldDeep, Color(0xFF031F16)))
+            )
+
+            // ---- Neck & Delicate Shoulders ----
+            val neck = Path().apply {
+                moveTo(nx(0.43f), ny(0.56f))
+                lineTo(nx(0.57f), ny(0.56f))
+                lineTo(nx(0.59f), ny(0.72f))
+                cubicTo(nx(0.72f), ny(0.76f), nx(0.78f), ny(0.86f), nx(0.74f), ny(0.94f))
+                lineTo(nx(0.26f), ny(0.94f))
+                cubicTo(nx(0.22f), ny(0.86f), nx(0.28f), ny(0.76f), nx(0.41f), ny(0.72f))
+                close()
             }
-            drawPath(brow, Color(0xFF4A2D35), style = Stroke(unit * 0.009f))
-            drawLine(Color(0xFF38212A), Offset(ex - eyeW * 0.56f, eyeY - eyeH * 0.45f),
-                Offset(ex - eyeW * 0.75f, eyeY - eyeH * 0.90f), unit * 0.003f)
+            drawPath(
+                neck,
+                Brush.verticalGradient(listOf(Color(0xFFF6C6B8), Color(0xFFFFDFD5), Color(0xFFE9F4F2)))
+            )
+
+            // ---- Face Contour ----
+            val face = Path().apply {
+                moveTo(nx(0.50f), ny(0.14f))
+                cubicTo(nx(0.74f), ny(0.14f), nx(0.77f), ny(0.36f), nx(0.72f), ny(0.50f))
+                cubicTo(nx(0.67f), ny(0.60f), nx(0.56f), ny(0.64f), nx(0.50f), ny(0.64f))
+                cubicTo(nx(0.44f), ny(0.64f), nx(0.33f), ny(0.60f), nx(0.28f), ny(0.50f))
+                cubicTo(nx(0.23f), ny(0.36f), nx(0.26f), ny(0.14f), nx(0.50f), ny(0.14f))
+                close()
+            }
+            drawPath(
+                face,
+                Brush.radialGradient(
+                    listOf(Color(0xFFFFEDE8), Color(0xFFFFDBD2), Color(0xFFF2C2B6)),
+                    center = Offset(nx(0.50f), ny(0.38f)),
+                    radius = figW * 0.34f
+                )
+            )
+
+            // ---- Rosy Cheek Blush + Starlight Shimmer (extra rosy when SHY / AFFECTION / JOY) ----
+            val blushAlpha = when (emotion) {
+                KayAiEmotion.SHY, KayAiEmotion.AFFECTION -> 0.56f
+                KayAiEmotion.JOY, KayAiEmotion.PLAYFUL, KayAiEmotion.EXCITEMENT -> 0.44f
+                else -> 0.32f
+            }
+            for (side in listOf(-1f, 1f)) {
+                val bx = nx(0.50f + 0.14f * side)
+                val by = ny(0.46f)
+                drawOval(
+                    Brush.radialGradient(
+                        listOf(Color(0xFFFF7A9A).copy(alpha = blushAlpha), Color.Transparent),
+                        center = Offset(bx, by),
+                        radius = figW * 0.10f
+                    ),
+                    topLeft = Offset(bx - figW * 0.09f, by - figH * 0.035f),
+                    size = Size(figW * 0.18f, figH * 0.07f)
+                )
+            }
+            // Cheek glitter freckles
+            listOf(0.34f to 0.45f, 0.37f to 0.47f, 0.66f to 0.45f, 0.63f to 0.48f).forEachIndexed { idx, (fx, fy) ->
+                val tw = 0.35f + 0.65f * abs(sin(t * 2.5f + idx * 1.4f))
+                drawCircle(Color.White.copy(alpha = 0.78f * tw), unit * 0.0045f, Offset(nx(fx), ny(fy)))
+            }
+
+            // ---- Expressive Eyes (blink + gaze + iris + eyelashes + emotion brows) ----
+            val eyeY = ny(0.38f)
+            val eyeDx = figW * 0.125f
+            val eyeW = figW * 0.095f
+            val eyeH = figH * 0.056f
+            val isBlinking = blink > 0.962f
+            val gazeShiftX = when {
+                state == KayaVoiceState.THINKING -> eyeW * 0.22f
+                emotion == KayAiEmotion.SHY -> -eyeW * 0.18f
+                emotion == KayAiEmotion.JEALOUS -> eyeW * 0.24f
+                else -> gaze * eyeW * 0.10f
+            }
+            val gazeShiftY = if (state == KayaVoiceState.THINKING) -eyeH * 0.16f else 0f
+
+            for (side in listOf(-1f, 1f)) {
+                val ex = nx(0.50f) + eyeDx * side
+
+                // Eyebrows (expressive tilt for anger, naraz, sad, happy)
+                val browBaseY = eyeY - eyeH * 1.18f
+                val innerLift = when (emotion) {
+                    KayAiEmotion.SADNESS, KayAiEmotion.CARING -> -eyeH * 0.22f
+                    KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION -> eyeH * 0.28f
+                    KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL -> -eyeH * 0.16f
+                    else -> 0f
+                }
+                val outerLift = when (emotion) {
+                    KayAiEmotion.SADNESS -> eyeH * 0.16f
+                    KayAiEmotion.ANGER -> -eyeH * 0.20f
+                    else -> 0f
+                }
+                val browPath = Path().apply {
+                    moveTo(ex - eyeW * 0.58f * side, browBaseY + innerLift)
+                    quadraticTo(
+                        ex, browBaseY - eyeH * 0.26f,
+                        ex + eyeW * 0.62f * side, browBaseY + outerLift
+                    )
+                }
+                drawPath(browPath, Color(0xFF0A2E21), style = Stroke(unit * 0.011f, cap = StrokeCap.Round))
+
+                if (isBlinking || state == KayaVoiceState.IDLE && blink > 0.90f) {
+                    // Graceful closed eyelid lash curve
+                    val lash = Path().apply {
+                        moveTo(ex - eyeW * 0.60f, eyeY + eyeH * 0.08f)
+                        quadraticTo(ex, eyeY + eyeH * 0.35f, ex + eyeW * 0.60f, eyeY + eyeH * 0.08f)
+                    }
+                    drawPath(lash, Color(0xFF10241D), style = Stroke(unit * 0.014f, cap = StrokeCap.Round))
+                } else {
+                    // Sclera
+                    val eyeClip = Path().apply {
+                        moveTo(ex - eyeW * 0.62f, eyeY)
+                        quadraticTo(ex, eyeY - eyeH * 0.72f, ex + eyeW * 0.62f, eyeY)
+                        quadraticTo(ex, eyeY + eyeH * 0.62f, ex - eyeW * 0.62f, eyeY)
+                        close()
+                    }
+                    drawPath(eyeClip, Color(0xFFFCFFFE))
+                    clipPath(eyeClip) {
+                        val ix = ex + gazeShiftX
+                        val iy = eyeY + gazeShiftY
+                        val irisR = eyeH * 0.54f
+                        drawCircle(
+                            Brush.radialGradient(
+                                listOf(irisColor, emeraldMid, Color(0xFF04261B)),
+                                center = Offset(ix, iy),
+                                radius = irisR
+                            ),
+                            radius = irisR,
+                            center = Offset(ix, iy)
+                        )
+                        // Pupil
+                        drawCircle(Color(0xFF04140E), irisR * 0.44f, Offset(ix, iy))
+                        // Bright anime catchlights
+                        drawCircle(Color.White.copy(alpha = 0.96f), irisR * 0.25f, Offset(ix - irisR * 0.28f, iy - irisR * 0.28f))
+                        drawCircle(Color.White.copy(alpha = 0.78f), irisR * 0.13f, Offset(ix + irisR * 0.26f, iy + irisR * 0.22f))
+                    }
+                    // Upper eyeliner + lashes
+                    val upperLash = Path().apply {
+                        moveTo(ex - eyeW * 0.66f, eyeY + eyeH * 0.04f)
+                        quadraticTo(ex, eyeY - eyeH * 0.76f, ex + eyeW * 0.68f, eyeY - eyeH * 0.06f)
+                    }
+                    drawPath(upperLash, Color(0xFF071A13), style = Stroke(unit * 0.015f, cap = StrokeCap.Round))
+                }
+            }
+
+            // ---- Delicate Nose Highlight ----
+            val noseY = ny(0.47f)
+            drawLine(
+                Color(0xFFE0A498).copy(alpha = 0.65f),
+                Offset(nx(0.495f), noseY - figH * 0.02f),
+                Offset(nx(0.505f), noseY),
+                strokeWidth = unit * 0.006f,
+                cap = StrokeCap.Round
+            )
+
+            // ---- Expressive Glossy Lips (Lip-sync + Emotion Smile/Pout/Frown) ----
+            val mouthY = ny(0.545f)
+            val mouthW = figW * when (emotion) {
+                KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL -> 0.078f
+                KayAiEmotion.NARAZ, KayAiEmotion.SHY -> 0.052f
+                else -> 0.066f
+            }
+            val openH = when (state) {
+                KayaVoiceState.SPEAKING -> figH * (0.016f + 0.036f * mouthAnim * (0.5f + 0.5f * energy))
+                KayaVoiceState.LISTENING -> figH * 0.011f
+                else -> figH * 0.006f
+            }
+            val smileCurve = when (emotion) {
+                KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL, KayAiEmotion.AFFECTION, KayAiEmotion.TEASING -> -figH * 0.014f
+                KayAiEmotion.SADNESS, KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION -> figH * 0.012f
+                else -> -figH * 0.005f
+            }
+
+            // Mouth interior when speaking
+            if (openH > figH * 0.010f) {
+                drawOval(
+                    Color(0xFF8A2B3E),
+                    topLeft = Offset(nx(0.50f) - mouthW * 0.72f, mouthY - openH * 0.45f),
+                    size = Size(mouthW * 1.44f, openH)
+                )
+            }
+            // Glossy pink lips
+            val lipColor = Color(0xFFFF7D96)
+            val lipPath = Path().apply {
+                moveTo(nx(0.50f) - mouthW, mouthY + smileCurve)
+                quadraticTo(nx(0.50f), mouthY - openH * 0.55f, nx(0.50f) + mouthW, mouthY + smileCurve)
+                quadraticTo(nx(0.50f), mouthY + openH * 0.75f + figH * 0.012f, nx(0.50f) - mouthW, mouthY + smileCurve)
+                close()
+            }
+            drawPath(lipPath, lipColor)
+            drawCircle(Color.White.copy(alpha = 0.55f), unit * 0.007f, Offset(nx(0.50f), mouthY + openH * 0.35f))
+
+            // ---- Front Emerald Hair Bangs & Swaying Side Strands ----
+            val hairShift = swayX * 1.4f
+            listOf(
+                Triple(0.50f, 0.28f, -1f),
+                Triple(0.50f, 0.72f, 1f),
+                Triple(0.32f, 0.20f, -1f),
+                Triple(0.68f, 0.80f, 1f),
+            ).forEach { (startX, endX, dir) ->
+                val strand = Path().apply {
+                    moveTo(nx(startX), ny(0.06f))
+                    cubicTo(
+                        nx((startX + endX) / 2f) + hairShift * 0.5f, ny(0.24f),
+                        nx(endX) + hairShift * dir, ny(0.48f),
+                        nx(endX + 0.04f * dir) + hairShift * 1.3f, ny(0.84f)
+                    )
+                }
+                drawPath(strand, emeraldMid.copy(alpha = 0.88f), style = Stroke(unit * 0.020f, cap = StrokeCap.Round))
+                drawPath(strand, emeraldLight.copy(alpha = 0.55f), style = Stroke(unit * 0.006f, cap = StrokeCap.Round))
+            }
+
+            // Pearl & starlight ornaments in hair
+            listOf(0.22f to 0.16f, 0.18f to 0.28f, 0.78f to 0.18f, 0.82f to 0.32f).forEachIndexed { idx, (fx, fy) ->
+                val px = nx(fx) + hairShift * 0.4f
+                val py = ny(fy)
+                drawCircle(Color.White.copy(alpha = 0.90f), unit * 0.011f, Offset(px, py))
+                drawCircle(emeraldLight.copy(alpha = 0.45f), unit * 0.018f * abs(sin(t + idx)), Offset(px, py))
+            }
         }
 
-        // Nose and lips.
-        val nose = Path().apply {
-            moveTo(faceCx, eyeY + faceH * 0.055f)
-            quadraticTo(faceCx - faceW * 0.035f, eyeY + faceH * 0.16f, faceCx + faceW * 0.015f, eyeY + faceH * 0.17f)
-        }
-        drawPath(nose, Color(0xFFB87973).copy(alpha = 0.55f), style = Stroke(unit * 0.004f))
-        val lipY = faceCy + faceH * 0.29f
-        val lipW = faceW * 0.12f
-        val open = if (state == KayaVoiceState.SPEAKING) 0.35f + mouth * 0.65f else 0.12f
-        drawOval(Color(0xFFB84D67), Offset(faceCx - lipW, lipY - faceH * 0.012f),
-            Size(lipW * 2f, faceH * (0.018f + open * 0.035f)))
-        drawLine(Color.White.copy(alpha = 0.7f), Offset(faceCx - lipW * 0.55f, lipY),
-            Offset(faceCx + lipW * 0.55f, lipY), unit * 0.003f)
-
-        // Small glowing earrings and outfit collar.
-        for (side in listOf(-1f, 1f)) {
-            val ex = faceCx + side * faceW * 0.53f
-            drawCircle(Color(0xFFFFE6B2), unit * 0.010f, Offset(ex, faceCy + faceH * 0.23f))
-            drawCircle(cyan.copy(alpha = 0.9f), unit * 0.006f, Offset(ex, faceCy + faceH * 0.29f))
-        }
-        val collar = Path().apply {
-            moveTo(cx - unit * 0.16f, shoulderTop + unit * 0.02f)
-            lineTo(faceCx - faceW * 0.23f, shoulderTop + unit * 0.16f)
-            lineTo(faceCx, shoulderTop + unit * 0.10f)
-            lineTo(faceCx + faceW * 0.23f, shoulderTop + unit * 0.16f)
-            lineTo(cx + unit * 0.16f, shoulderTop + unit * 0.02f)
-        }
-        drawPath(collar, Color.White.copy(alpha = 0.65f), style = Stroke(unit * 0.012f))
-        drawLine(cyan.copy(alpha = 0.95f), Offset(cx - unit * 0.13f, shoulderTop + unit * 0.22f),
-            Offset(cx + unit * 0.13f, shoulderTop + unit * 0.22f), unit * 0.006f)
-
-        // Voice-reactive waveform and soft state glow.
-        val bars = 19
-        val width = unit * 0.48f
-        val gap = width / bars
-        val baseY = cy + unit * 0.49f
+        // ---- Bottom Live Voice Waveform Meter ----
+        val bars = 21
+        val barAreaW = unit * 0.54f
+        val barBaseY = top + figH + unit * 0.048f
+        val spacing = barAreaW / bars
         for (i in 0 until bars) {
-            val centre = 1f - abs(i - bars / 2f) / (bars / 2f)
-            val wave = 0.35f + 0.65f * abs(sin(spin * 0.035f + i * 0.75f))
-            val barH = unit * (0.012f + 0.045f * energy * centre * wave)
+            val phase = i - bars / 2
+            val env = 1f - abs(phase) / (bars / 2f) * 0.55f
+            val wave = 0.5f + 0.5f * sin(t * (2.2f + energy * 3f) + i * 0.85f)
+            val barH = unit * (0.010f + 0.068f * energy * env * (0.35f + 0.65f * wave))
+            val bx = cx - barAreaW / 2f + i * spacing + spacing * 0.22f
             drawRoundRect(
-                Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.88f), cyan.copy(alpha = 0.72f))),
-                Offset(cx - width / 2f + i * gap, baseY - barH / 2f),
-                Size(gap * 0.52f, barH),
-                androidx.compose.ui.geometry.CornerRadius(gap * 0.25f)
+                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.90f), aura.copy(alpha = 0.65f))),
+                topLeft = Offset(bx, barBaseY - barH / 2f),
+                size = Size(spacing * 0.56f, barH),
+                cornerRadius = CornerRadius(spacing * 0.28f)
             )
         }
-        drawCircle(halo.copy(alpha = 0.18f * flicker), unit * (0.36f + energy * 0.025f),
-            Offset(cx, cy), style = Stroke(unit * 0.006f))
     }
 }
