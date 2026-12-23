@@ -739,8 +739,9 @@ private fun TrainingCenterTab(
                         modelStore = modelStore,
                         epochs = epochs,
                         cancelled = cancelFlag,
+                        onProgress = { p -> scope.launch(Dispatchers.Main.immediate) { progress = p } },
                         resume = resume
-                    ) { p -> scope.launch(Dispatchers.Main.immediate) { progress = p } }
+                    )
                 }
             }
             training = false
@@ -1106,4 +1107,39 @@ private fun MetricBox(label: String, value: String, accent: Color, modifier: Mod
             Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
+}
+
+@Composable
+internal fun TranscriptDialog(
+    sample: LocalVoiceLearningStore.Sample,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var text by remember(sample.name) { mutableStateOf(sample.transcript) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Exact words likho") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(4_000) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Jo bole gaya wahi likho") },
+                minLines = 3,
+                maxLines = 6
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }, enabled = text.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
+    else -> "$bytes B"
 }
