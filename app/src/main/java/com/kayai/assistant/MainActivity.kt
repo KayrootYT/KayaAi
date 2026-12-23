@@ -204,6 +204,19 @@ private fun KayAiTheme(mode: String, content: @Composable () -> Unit) {
             onBackground = Color(0xFFF5F7FF),
             onSurface = Color(0xFFF5F7FF)
         )
+        "glass" -> dark.copy(
+            primary = Color(0xFF8CEBFF),
+            secondary = Color(0xFFC9A7FF),
+            tertiary = Color(0xFF8BE7C8),
+            background = Color(0xFF0A1424),
+            surface = Color(0xFF19304A),
+            surfaceVariant = Color(0xFF203B58),
+            onBackground = Color(0xFFF4F8FF),
+            onSurface = Color(0xFFF4F8FF),
+            onSurfaceVariant = Color(0xFFB6C6DC),
+            outline = Color(0x66C8E5FF),
+            outlineVariant = Color(0x33C8E5FF)
+        )
         else -> dark
     }
     MaterialTheme(colorScheme = scheme, shapes = Shapes(extraSmall = RoundedCornerShape(12.dp), small = RoundedCornerShape(18.dp), medium = RoundedCornerShape(24.dp), large = RoundedCornerShape(30.dp), extraLarge = RoundedCornerShape(38.dp)), content = content)
@@ -648,11 +661,12 @@ private fun SettingsScreen(secrets: SecureSecretStore, onProviderChanged: (Boole
                     listOf(
                         Triple("light", "Light", Color(0xFFF2F5FB)),
                         Triple("dark", "Dark", Color(0xFF111827)),
-                        Triple("amoled", "AMOLED", Color(0xFF000000))
+                        Triple("amoled", "AMOLED", Color(0xFF000000)),
+                        Triple("glass", "Glass", Color(0xFF19304A))
                     ).forEach { (mode, label, previewColor) ->
                         val selected = themeMode == mode
                         val onPreview = if (mode == "light") Color(0xFF101828) else Color(0xFFF5F7FF)
-                        val previewAccent = if (mode == "light") Color(0xFF2F7BFF) else Color(0xFF7EE7FF)
+                        val previewAccent = if (mode == "light") Color(0xFF2F7BFF) else Color(0xFF8CEBFF)
                         Surface(
                             modifier = Modifier.weight(1f).clickable { onThemeChanged(mode) },
                             shape = RoundedCornerShape(18.dp),
