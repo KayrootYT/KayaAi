@@ -192,7 +192,7 @@ object KayaDatasetPolicy {
      */
     fun splitTranscriptAcrossChunks(transcript: String, chunkDurationsMs: List<Long>): List<String> {
         if (chunkDurationsMs.isEmpty()) return emptyList()
-        val words = transcript.trim().split(Regex("\s+")).filter { it.isNotEmpty() }
+        val words = transcript.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return List(chunkDurationsMs.size) { "" }
         val total = chunkDurationsMs.sum().coerceAtLeast(1L)
         val out = mutableListOf<String>()
