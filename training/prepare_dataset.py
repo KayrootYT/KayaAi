@@ -243,9 +243,11 @@ def prepare(input_dir: Path, output_dir: Path, seed: int, augment_copies: int) -
             key = "train" if row["speaker"] in train_spk else "validation" if row["speaker"] in val_spk else "test"
             splits[key].append(row)
     else:
-        ordered = sorted(rows, key=lambda r: hashlib.sha256(r["audio"].encode()).hexdigest())
+        originals = [r for r in rows if "augmented_from" not in r]
+        augmented = [r for r in rows if "augmented_from" in r]
+        ordered = sorted(originals, key=lambda r: hashlib.sha256(r["audio"].encode()).hexdigest())
         eval_n = max(1, len(ordered) // 6)
-        splits["train"] = ordered[: max(0, len(ordered) - 2 * eval_n)]
+        splits["train"] = ordered[: max(0, len(ordered) - 2 * eval_n)] + augmented
         splits["validation"] = ordered[max(0, len(ordered) - 2 * eval_n) : len(ordered) - eval_n]
         splits["test"] = ordered[len(ordered) - eval_n :]
 

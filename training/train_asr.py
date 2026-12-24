@@ -181,7 +181,7 @@ def evaluate(model, rows, token_to_id, id_to_token, dataset_dir, device_name, ba
     with torch.no_grad():
         for start in range(0, len(rows), batch_size):
             batch = rows[start : start + batch_size]
-            feats, lengths = collate(batch, dataset_dir, token_to_id, for_eval=True)
+            feats, lengths, _targets = collate(batch, dataset_dir, token_to_id, for_eval=True)
             feats, lengths = feats.to(device_name), lengths.to(device_name)
             log_probs = model(feats, lengths)  # (B,T,V)
             preds = log_probs.argmax(dim=-1).cpu().tolist()

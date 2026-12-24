@@ -214,8 +214,10 @@ class WakeWordService : Service() {
                         val features = KayaLogMelFrontend.extractFromPcm16(pcm)
                         if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
                         else activeConformer.transcribeDetailed(features).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                    } else if (activeModel != null) {
+                        KayaLiveRecognitionRouter.transcribePcm16(activeModel, pcm)
                     } else {
-                        KayaLiveRecognitionRouter.transcribePcm16(activeModel!!, pcm)
+                        KayaAcousticModel.Detail("", 0f, 0)
                     }
                 }.getOrNull()
             }
@@ -243,8 +245,10 @@ class WakeWordService : Service() {
         }
         handler.postDelayed({
             if (running) {
-                val activeModel = model
-                if (activeModel != null) beginCapture(activeModel)
+                // Restart in whichever backend was active (own/cloud/backend/conformer/onnx/sherpa).
+                val anyMode = model != null || conformer != null || onnxModel != null || sherpaModel != null ||
+                    cloudKey != null || kayaApiEnabled
+                if (anyMode) beginCapture(model)
             }
         }, RESTART_DELAY_MS)
     }

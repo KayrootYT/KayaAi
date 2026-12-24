@@ -57,7 +57,7 @@ object KayaMediaAudioDecoder {
             }
             if (audioTrack < 0 || format == null) return false
             extractor.selectTrack(audioTrack)
-            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return false
             var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channelCount = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
 
@@ -75,7 +75,7 @@ object KayaMediaAudioDecoder {
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
-                        val buf = codec.getInputBuffer(inIdx)!!
+                        val buf = codec.getInputBuffer(inIdx) ?: continue
                         val sampleSize = extractor.readSampleData(buf, 0)
                         if (sampleSize < 0) {
                             codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

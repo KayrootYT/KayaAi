@@ -398,7 +398,8 @@ class KayaSharedVoiceSession(
                             if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
                             else conformer.transcribeDetailed(features).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                         }
-                        else -> KayaLiveRecognitionRouter.transcribePcm16(model!!, pcm)
+                        else -> model?.let { KayaLiveRecognitionRouter.transcribePcm16(it, pcm) }
+                            ?: KayaAcousticModel.Detail("", 0f, 0)
                     }
                 }
             }

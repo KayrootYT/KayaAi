@@ -93,6 +93,7 @@ object KayaCloudStt {
 
     @Volatile private var cachedModels: List<String>? = null
     @Volatile private var cachedModelsAtMs: Long = 0L
+    @Volatile private var cachedModelsKeyHash: Int = 0
 
     /**
      * Lists models actually available to this API key (GET /v1beta/models).
@@ -101,7 +102,8 @@ object KayaCloudStt {
      */
     suspend fun listAvailableModels(apiKey: String): List<String> {
         val now = System.currentTimeMillis()
-        cachedModels?.let { if (now - cachedModelsAtMs < 600_000L) return it }
+        val keyHash = apiKey.hashCode()
+        cachedModels?.let { if (keyHash == cachedModelsKeyHash && now - cachedModelsAtMs < 600_000L) return it }
         val fetched = runCatching {
             withContext(Dispatchers.IO) {
                 val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"))
@@ -127,6 +129,7 @@ object KayaCloudStt {
         if (fetched.isNotEmpty()) {
             cachedModels = fetched
             cachedModelsAtMs = System.currentTimeMillis()
+            cachedModelsKeyHash = keyHash
         }
         return fetched
     }

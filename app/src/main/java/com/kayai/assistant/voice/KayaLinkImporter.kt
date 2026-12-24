@@ -283,7 +283,8 @@ class KayaLinkImporter(context: Context) {
                                 val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
                                 if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0) else conformerForLink.transcribeDetailed(feats).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                             }
-                            else -> KayaLiveRecognitionRouter.transcribePcm16(model!!, chunk)
+                            else -> model?.let { KayaLiveRecognitionRouter.transcribePcm16(it, chunk) }
+                                ?: KayaAcousticModel.Detail("", 0f, 0)
                         }
                     }.getOrNull()
                     val text = detail?.text?.trim().orEmpty()
