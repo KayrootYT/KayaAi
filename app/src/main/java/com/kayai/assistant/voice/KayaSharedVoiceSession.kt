@@ -18,6 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Result of a single voice command execution; [null] from a responder means "ignore utterance". */
 data class KayaVoiceReply(
@@ -50,6 +51,8 @@ class KayaSharedVoiceSession(
     private val onReply: (KayaVoiceReply) -> Unit = {},
     private val onError: (String?) -> Unit = {},
     private val onUnclear: () -> Unit = {},
+    private val onIdleTimeout: () -> Unit = {},
+    private val onTranscriptionError: (String) -> Unit = {},
     private val onLevel: (Float) -> Unit = {},
     private val responder: suspend (String) -> KayaVoiceReply?,
 ) {
@@ -69,11 +72,34 @@ class KayaSharedVoiceSession(
     private var vad: KayAiLiveAudioVad? = null
     private var pendingManual: Pair<String, String?>? = null
 
+    private var listeningTimeoutRunnable: Runnable? = null
+
+    private fun armListeningTimeout(turn: KayaVoiceTurn?) {
+        listeningTimeoutRunnable?.let { main.removeCallbacks(it) }
+        if (turn == null) return
+        val runnable = Runnable {
+            if (!active || released) return@Runnable
+            if (core.onListeningTimeout(turn)) {
+                // No speech for a long while: stop waiting (screen no longer sticks on LISTENING).
+                onState(KayaVoiceState.IDLE)
+                onIdleTimeout()
+            }
+        }
+        listeningTimeoutRunnable = runnable
+        main.postDelayed(runnable, LISTENING_TIMEOUT_MS)
+    }
+
+    private fun cancelListeningTimeout() {
+        listeningTimeoutRunnable?.let { main.removeCallbacks(it) }
+        listeningTimeoutRunnable = null
+    }
+
     private val relistenRunnable = Runnable {
         if (!active || released) return@Runnable
         if (core.state() == KayaVoiceState.INTERRUPTED) {
-            core.listenAfterInterrupt()
+            val turn = core.listenAfterInterrupt()
             onState(KayaVoiceState.LISTENING)
+            armListeningTimeout(turn)
         }
     }
 
@@ -88,7 +114,16 @@ class KayaSharedVoiceSession(
      */
     fun start(): Boolean {
         if (released) return false
-        if (active) return true
+        if (active) {
+            // Capture is running but the turn timed out to IDLE: open a fresh listening turn.
+            if (core.state() == KayaVoiceState.IDLE || core.state() == KayaVoiceState.ERROR) {
+                core.clearError()
+                val turn = core.startListening()
+                onState(KayaVoiceState.LISTENING)
+                armListeningTimeout(turn)
+            }
+            return true
+        }
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -147,8 +182,9 @@ class KayaSharedVoiceSession(
             failSession(started.exceptionOrNull()?.message ?: "Microphone start nahi hua.")
             return
         }
-        core.startListening()
+        val listenTurn = core.startListening()
         onState(KayaVoiceState.LISTENING)
+        armListeningTimeout(listenTurn)
         val manual = pendingManual
         pendingManual = null
         if (manual != null) runManualOnMain(manual.first, manual.second)
@@ -196,6 +232,7 @@ class KayaSharedVoiceSession(
 
     private fun runManualOnMain(command: String, label: String?) {
         if (!active || released) return
+        cancelListeningTimeout()
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
@@ -212,6 +249,7 @@ class KayaSharedVoiceSession(
     @Synchronized
     private fun interruptForNewSpeech() {
         if (released) return
+        cancelListeningTimeout()
         val state = core.state()
         if (state != KayaVoiceState.THINKING && state != KayaVoiceState.SPEAKING) return
         activeJob?.cancel()
@@ -233,6 +271,8 @@ class KayaSharedVoiceSession(
         val state = core.state()
         if (state == KayaVoiceState.THINKING || state == KayaVoiceState.SPEAKING) {
             interruptForNewSpeech()
+        } else if (state == KayaVoiceState.LISTENING) {
+            armListeningTimeout(core.currentTurn())
         }
     }
 
@@ -242,12 +282,14 @@ class KayaSharedVoiceSession(
         if (state == KayaVoiceState.THINKING || state == KayaVoiceState.SPEAKING) {
             interruptForNewSpeech()
             main.removeCallbacks(relistenRunnable)
-            core.listenAfterInterrupt()
+            val newTurn = core.listenAfterInterrupt()
             onState(KayaVoiceState.LISTENING)
+            armListeningTimeout(newTurn)
         } else if (state == KayaVoiceState.INTERRUPTED) {
             main.removeCallbacks(relistenRunnable)
-            core.listenAfterInterrupt()
+            val newTurn = core.listenAfterInterrupt()
             onState(KayaVoiceState.LISTENING)
+            armListeningTimeout(newTurn)
         }
         state = core.state()
         if (state != KayaVoiceState.LISTENING) return
@@ -255,12 +297,19 @@ class KayaSharedVoiceSession(
         val model = activeModel
         val cloudKey = cloudSttKey
         if (model == null && cloudKey == null) return
+        // Show THINKING while transcription runs (cloud can take seconds) instead of
+        // the screen sitting on LISTENING with no feedback. Core state stays LISTENING
+        // until a transcript is accepted, so turn guards still work.
+        cancelListeningTimeout()
+        onState(KayaVoiceState.THINKING)
         scope.launch {
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
                     if (cloudKey != null) {
                         val cloudText = kotlinx.coroutines.runBlocking {
-                            KayaCloudStt.transcribePcm(pcm, cloudKey)
+                            withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                KayaCloudStt.transcribePcm(pcm, cloudKey)
+                            } ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
                         }.trim()
                         KayaAcousticModel.Detail(
                             text = cloudText,
@@ -275,7 +324,15 @@ class KayaSharedVoiceSession(
             if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) {
                 return@launch
             }
-            val detail = detailResult.getOrNull() ?: return@launch
+            val detail = detailResult.getOrNull()
+            if (detail == null) {
+                onTranscriptionError(
+                    detailResult.exceptionOrNull()?.message?.take(160) ?: "Awaaz sunne mein dikkat hui."
+                )
+                onState(KayaVoiceState.LISTENING)
+                armListeningTimeout(turn)
+                return@launch
+            }
             val text = detail.text.trim()
             // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
             // but tell the UI instead of silently ignoring the user.
@@ -284,6 +341,8 @@ class KayaSharedVoiceSession(
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
                 onUnclear()
+                onState(KayaVoiceState.LISTENING)
+                armListeningTimeout(turn)
                 return@launch
             }
             if (!core.acceptFinalTranscript(turn, text)) return@launch
@@ -305,8 +364,9 @@ class KayaSharedVoiceSession(
                     // Responder ignored the utterance (e.g. wake phrase not armed): resume listening.
                     core.interrupt()
                     if (active && !released && core.state() == KayaVoiceState.INTERRUPTED) {
-                        core.listenAfterInterrupt()
+                        val newTurn = core.listenAfterInterrupt()
                         onState(KayaVoiceState.LISTENING)
+                        armListeningTimeout(newTurn)
                     }
                     return@launch
                 }
@@ -344,8 +404,9 @@ class KayaSharedVoiceSession(
             onState(KayaVoiceState.IDLE)
             return
         }
-        core.startListening()
+        val listenTurn = core.startListening()
         onState(KayaVoiceState.LISTENING)
+        armListeningTimeout(listenTurn)
     }
 
     fun stop() {
@@ -354,6 +415,7 @@ class KayaSharedVoiceSession(
         startingJob?.cancel()
         startingJob = null
         pendingManual = null
+        cancelListeningTimeout()
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
@@ -372,6 +434,7 @@ class KayaSharedVoiceSession(
         startingJob?.cancel()
         startingJob = null
         pendingManual = null
+        cancelListeningTimeout()
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
@@ -396,5 +459,7 @@ class KayaSharedVoiceSession(
 
     companion object {
         private const val RELISTEN_DELAY_MS = 140L
+        private const val LISTENING_TIMEOUT_MS = 25_000L
+        private const val CLOUD_STT_TIMEOUT_MS = 45_000L
     }
 }

@@ -172,7 +172,7 @@ class KayAiLiveAudioVad(
             onSpeechStart()
             return
         }
-        val threshold = maxOf(520.0, noiseFloor * 2.7)
+        val threshold = maxOf(420.0, noiseFloor * 2.5)
         val voiced = rms >= threshold
 
         if (!inSpeech) {

@@ -104,6 +104,8 @@ class MayaOverlayService : Service() {
             },
             onError = { message -> setVisualState(OverlayState.ERROR, message?.take(90) ?: "Voice error") },
             onUnclear = { setVisualState(OverlayState.LISTENING, "Awaaz clear nahi mili — phir bolo") },
+            onIdleTimeout = { setVisualState(OverlayState.IDLE, "Kuch sunai nahi diya — mic band") },
+            onTranscriptionError = { message -> setVisualState(OverlayState.LISTENING, message.take(90)) },
             responder = { command -> respond(command) },
         )
         session = voiceSession

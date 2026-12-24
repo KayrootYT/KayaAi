@@ -75,6 +75,12 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             onUnclear = {
                 heard = "Awaaz clear nahi mili… mic ke paas se saaf bolo."
             },
+            onIdleTimeout = {
+                heard = "Kuch sunai nahi diya — mic band ho gaya. Tap karke phir bolo."
+            },
+            onTranscriptionError = { message ->
+                heard = "Sunne mein dikkat: $message"
+            },
             onLevel = { value -> level = value },
             responder = { command ->
                 val action = PhoneActionDispatcher.execute(context, command)
