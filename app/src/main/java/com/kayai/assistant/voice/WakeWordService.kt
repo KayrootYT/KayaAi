@@ -185,7 +185,7 @@ class WakeWordService : Service() {
                     } else if (activeConformer != null) {
                         val features = KayaLogMelFrontend.extractFromPcm16(pcm)
                         if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
-                        else activeConformer.transcribeDetailed(features)
+                        else activeConformer.transcribeDetailed(features).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                     } else {
                         KayaLiveRecognitionRouter.transcribePcm16(activeModel!!, pcm)
                     }
