@@ -80,9 +80,16 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions)
         coroutineContext.ensureActive()
-        val finalText = emotionParsed.text.ifBlank {
+        // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
+        // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.
+        val baseText = KayaPersonaTracker.sanitizeForbidden(emotionParsed.text).ifBlank {
             actionNotes.firstOrNull() ?: "Theek hai."
         }
+        val personaStyle = KayaPersonaTracker.adjust(appContext, cleanInput, emotionParsed.style)
+        val finalText = KayaPersonaTracker.applyTag(
+            KayaPersonaTracker.ensureSafetyLine(baseText, cleanInput),
+            personaStyle,
+        )
 
         // Self-learning: save user phrasing when auto-learning is turned on.
         runCatching { LocalVoiceLearningStore(appContext).recordApprovedTranscript(cleanInput) }
@@ -99,7 +106,7 @@ object FeatureAiService {
 
         return KayaConversationReply(
             text = finalText,
-            style = emotionParsed.style,
+            style = personaStyle,
             actionNotes = actionNotes,
             plan = plan,
             durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0)

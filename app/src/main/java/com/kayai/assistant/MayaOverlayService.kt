@@ -169,6 +169,11 @@ class MayaOverlayService : Service() {
         KayAiEmotion.SADNESS -> Color.parseColor("#5DA9FF")
         KayAiEmotion.AFFECTION, KayAiEmotion.CARING, KayAiEmotion.SHY -> Color.parseColor("#FF8FB1")
         KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING -> Color.parseColor("#C59BFF")
+        KayAiEmotion.FAKE_ANGER -> Color.parseColor("#FF8C5A")
+        KayAiEmotion.SURPRISE -> Color.parseColor("#7CEBFF")
+        KayAiEmotion.WORRY -> Color.parseColor("#9AA8FF")
+        KayAiEmotion.PRIDE -> Color.parseColor("#FFD166")
+        KayAiEmotion.BOREDOM -> Color.parseColor("#8A93A6")
         KayAiEmotion.NEUTRAL -> Color.parseColor("#6FE7FF")
     }
 

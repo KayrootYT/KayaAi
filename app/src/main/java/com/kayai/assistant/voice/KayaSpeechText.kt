@@ -29,6 +29,7 @@ object KayaSpeechText {
     fun normalize(raw: String): String {
         val stripped = runCatching { KayAiEmotionEngine.interpret(raw).text }.getOrElse { raw }
         return stripped
+            .replace(Regex("^\\s*\\[[a-z_]+:[0-3]\\]\\s*", RegexOption.IGNORE_CASE), " ")
             .replace(metadata, " ")
             .replace(codeFence, " code ")
             .replace(markdownLink) { match -> match.groupValues.getOrElse(1) { "" } }

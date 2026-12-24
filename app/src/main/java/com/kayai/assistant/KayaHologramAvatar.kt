@@ -142,6 +142,11 @@ internal fun KayaHologramAvatar(
             emotion == KayAiEmotion.JEALOUS || emotion == KayAiEmotion.NARAZ -> -4f
             emotion == KayAiEmotion.JOY || emotion == KayAiEmotion.EXCITEMENT -> -2f + breatheWave * 1.5f
             emotion == KayAiEmotion.SADNESS -> 3f
+            emotion == KayAiEmotion.WORRY -> 3.5f
+            emotion == KayAiEmotion.FAKE_ANGER -> -2.5f
+            emotion == KayAiEmotion.SURPRISE -> -1.5f
+            emotion == KayAiEmotion.PRIDE -> -2f
+            emotion == KayAiEmotion.BOREDOM -> 4f
             else -> swayX / unit * 60f
         }
 
@@ -277,7 +282,10 @@ internal fun KayaHologramAvatar(
                 state == KayaVoiceState.THINKING -> 0.78f
                 state == KayaVoiceState.INTERRUPTED -> 1f
                 emotion == KayAiEmotion.SHY -> 0.62f
+                emotion == KayAiEmotion.BOREDOM -> 0.68f
                 emotion == KayAiEmotion.SADNESS -> 0.70f
+                emotion == KayAiEmotion.WORRY -> 0.74f
+                emotion == KayAiEmotion.FAKE_ANGER -> 0.84f
                 emotion == KayAiEmotion.ANGER || emotion == KayAiEmotion.NARAZ || emotion == KayAiEmotion.FRUSTRATION -> 0.80f
                 emotion == KayAiEmotion.JOY || emotion == KayAiEmotion.PLAYFUL -> 0.84f
                 else -> 0.96f
@@ -300,9 +308,9 @@ internal fun KayaHologramAvatar(
                 // Eyebrow: soft, tapered, double-layer (fake blur); shape follows emotion.
                 val browY = eyeY - baseEyeH * 1.35f
                 val innerLift = when (emotion) {
-                    KayAiEmotion.SADNESS, KayAiEmotion.CARING -> -baseEyeH * 0.30f
-                    KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION -> baseEyeH * 0.34f
-                    KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING -> -baseEyeH * 0.18f
+                    KayAiEmotion.SADNESS, KayAiEmotion.CARING, KayAiEmotion.WORRY -> -baseEyeH * 0.30f
+                    KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION, KayAiEmotion.FAKE_ANGER -> baseEyeH * 0.34f
+                    KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING, KayAiEmotion.SURPRISE, KayAiEmotion.PRIDE -> -baseEyeH * 0.18f
                     else -> 0f
                 }
                 val outerLift = when (emotion) {
@@ -413,8 +421,8 @@ internal fun KayaHologramAvatar(
             }
             // Smile curve control: negative = smile up, positive = frown.
             val smileCurve = when (emotion) {
-                KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL, KayAiEmotion.AFFECTION, KayAiEmotion.TEASING -> -figH * 0.016f
-                KayAiEmotion.SADNESS, KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION -> figH * 0.014f
+                KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT, KayAiEmotion.PLAYFUL, KayAiEmotion.AFFECTION, KayAiEmotion.TEASING, KayAiEmotion.FAKE_ANGER, KayAiEmotion.PRIDE, KayAiEmotion.SURPRISE -> -figH * 0.016f
+                KayAiEmotion.SADNESS, KayAiEmotion.ANGER, KayAiEmotion.NARAZ, KayAiEmotion.FRUSTRATION, KayAiEmotion.BOREDOM -> figH * 0.014f
                 else -> -figH * 0.006f
             }
             if (openH > figH * 0.009f) {

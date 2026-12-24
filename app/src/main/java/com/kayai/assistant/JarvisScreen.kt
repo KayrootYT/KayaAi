@@ -194,6 +194,11 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             KayAiEmotion.SADNESS -> Color(0xFF5DA9FF)
             KayAiEmotion.AFFECTION, KayAiEmotion.CARING, KayAiEmotion.SHY -> Color(0xFFFF8FB1)
             KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING -> Color(0xFFC59BFF)
+            KayAiEmotion.FAKE_ANGER -> Color(0xFFFF8C5A)
+            KayAiEmotion.SURPRISE -> Color(0xFF7CEBFF)
+            KayAiEmotion.WORRY -> Color(0xFF9AA8FF)
+            KayAiEmotion.PRIDE -> Color(0xFFFFD166)
+            KayAiEmotion.BOREDOM -> Color(0xFF8A93A6)
             KayAiEmotion.NEUTRAL -> Color(0xFFC59BFF)
         }
         KayaVoiceState.IDLE -> Color(0xFF9AB8FF)
