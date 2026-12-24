@@ -51,8 +51,8 @@ internal fun KayaCharacterPicker() {
             style = MaterialTheme.typography.bodySmall,
         )
         Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             KayaAvatarCharacter.entries.forEach { character ->
                 val isSelected = selected == character

@@ -92,11 +92,55 @@ object KayaCloudTts {
 
     data class Synthesized(val pcm: ShortArray, val sampleRate: Int)
 
+    /** Tried in order when a model name 404s (availability differs by key/region). */
+    val FALLBACK_MODELS = listOf(
+        DEFAULT_MODEL,
+        "gemini-2.5-pro-preview-tts",
+        "gemini-2.0-flash-preview-tts",
+    )
+
     suspend fun synthesize(
         text: String,
         voiceName: String,
         apiKey: String,
         model: String = DEFAULT_MODEL,
+    ): Synthesized {
+        val models = listOf(model) + FALLBACK_MODELS.filter { it != model }
+        var lastError: Throwable? = null
+        for (candidate in models) {
+            try {
+                return synthesizeOnce(text, voiceName, apiKey, candidate)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                lastError = failure
+                val msg = failure.message.orEmpty()
+                val modelGone = msg.contains("HTTP 404") || msg.contains("not found", ignoreCase = true) ||
+                    msg.contains("not supported", ignoreCase = true)
+                if (!modelGone) throw failure
+            }
+        }
+        throw IllegalStateException(
+            "Gemini TTS model nahi mila (404). Models try kiye: ${models.joinToString(", ")}. " +
+                "Last error: ${lastError?.message?.take(180)}"
+        )
+    }
+
+    /** Short check used by the UI preview: returns an error message, or null when healthy. */
+    suspend fun probe(voiceName: String, apiKey: String): String? = try {
+        synthesize("Namaste", voiceName, apiKey)
+        null
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Throwable) {
+        failure.message ?: "Cloud voice check fail hua."
+    }
+
+    private suspend fun synthesizeOnce(
+        text: String,
+        voiceName: String,
+        apiKey: String,
+        model: String,
     ): Synthesized = withContext(Dispatchers.IO) {
         require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
         val cleanText = text.trim().take(900)

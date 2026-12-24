@@ -84,6 +84,7 @@ import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
 import com.kayai.assistant.ai.KayaCloudTts
+import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaLinkImporter
 import com.kayai.assistant.voice.KayaNeuralVoiceStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
@@ -1188,11 +1189,34 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 }, Modifier.weight(1f), enabled = deviceTtsReady, shape = RoundedCornerShape(16.dp)) { Text("Test Natural Voice") }
                 OutlinedButton(onClick = {
                     deviceTts?.stop()
-                    val ok = ttsEngine.speak(
-                        "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
-                        applyProfileOffset = false
-                    ) { status = "Kaya experimental preview done." }
-                    status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
+                    if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
+                        status = "Cloud voice check ho raha hai…"
+                        scope.launch {
+                            val probeError = withContext(Dispatchers.IO) {
+                                val key = runCatching { SecureSecretStore(context).get("gemini.api_key") }.getOrNull()
+                                if (key.isNullOrBlank()) {
+                                    "Gemini API key saved nahi hai — Settings mein Gemini key daalo, phir cloud voice chalegi."
+                                } else {
+                                    KayaCloudTts.probe(cloudVoiceName, key)
+                                }
+                            }
+                            if (probeError != null) {
+                                status = "Cloud voice error: $probeError"
+                            } else {
+                                val ok = ttsEngine.speak(
+                                    "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                                    applyProfileOffset = false
+                                ) { status = "Kaya experimental preview done." }
+                                status = if (ok) "Neural cloud voice speaking…" else "AudioTrack start nahi hua."
+                            }
+                        }
+                    } else {
+                        val ok = ttsEngine.speak(
+                            "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                            applyProfileOffset = false
+                        ) { status = "Kaya experimental preview done." }
+                        status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
+                    }
                 }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Kaya TTS") }
             }
             OutlinedButton(onClick = {
