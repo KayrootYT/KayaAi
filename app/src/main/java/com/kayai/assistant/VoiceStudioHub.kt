@@ -681,11 +681,9 @@ private fun LanguageTrainingTab(
                                 val res = withContext(Dispatchers.IO) { runCatching { linkImporter.inspect(linkUrl) } }
                                 res.onSuccess { info ->
                                     linkInfoText = "Type: ${info.kind.name}" +
-                                        (info.title?.let { " • $it" } ?: "") +
-                                        "
-${info.note}" +
-                                        if (info.resolvedMediaUrl != null) "
-Media mila — Download + Import dabao." else ""
+                                        (info.title?.let { " \u2022 $it" } ?: "") +
+                                        "\n${info.note}" +
+                                        if (info.resolvedMediaUrl != null) "\nMedia mila \u2014 Download + Import dabao." else ""
                                 }.onFailure { err -> linkInfoText = err.message }
                             }
                         },

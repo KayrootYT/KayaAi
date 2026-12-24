@@ -147,7 +147,7 @@ class KayaLinkImporter(context: Context) {
         require(url.startsWith("http://") || url.startsWith("https://")) { "Sahi link daalo (http/https se shuru)." }
         return when (val kind = KayaLinkParser.detect(url)) {
             KayaLinkParser.Kind.DIRECT_MEDIA -> LinkInfo(
-                kind, null, url, extensionOf(url) ?: "mp3", "Direct media link mila."
+                kind, null, url, KayaLinkParser.extensionOf(url) ?: "mp3", "Direct media link mila."
             )
             KayaLinkParser.Kind.YOUTUBE -> inspectYouTube(url)
             KayaLinkParser.Kind.FACEBOOK -> inspectWebPage(url, kind, "Facebook")
@@ -181,7 +181,7 @@ class KayaLinkImporter(context: Context) {
         val title = KayaLinkParser.parseOgTitle(html)
         val media = KayaLinkParser.parseOgVideo(html) ?: KayaLinkParser.parseOgAudio(html)
         return if (media != null) {
-            LinkInfo(kind, title, media, extensionOf(media) ?: "mp4", "$label page se direct media link mila.")
+            LinkInfo(kind, title, media, KayaLinkParser.extensionOf(media) ?: "mp4", "$label page se direct media link mila.")
         } else {
             LinkInfo(
                 kind, title, null, "mp4",
@@ -204,7 +204,7 @@ class KayaLinkImporter(context: Context) {
         val info = inspect(rawUrl.trim())
         val mediaUrl = info.resolvedMediaUrl
             ?: error(info.note)
-        val ext = extensionOf(mediaUrl) ?: info.extension
+        val ext = KayaLinkParser.extensionOf(mediaUrl) ?: info.extension
         val dest = File(app.cacheDir, "kaya-link-${System.currentTimeMillis()}.$ext")
         val tempWav = File(app.cacheDir, "kaya-link-decoded.wav")
         try {
