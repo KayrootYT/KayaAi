@@ -87,4 +87,17 @@ class KayaSpeechTextTest {
         assertEquals(1, chunks.size)
         assertEquals("Khush hoon!", chunks[0].text)
     }
+
+    @Test
+    fun numbersAndAbbreviationsExpandToSpeakableWords() {
+        val clean = KayaSpeechText.normalize("Mere paas 5 rupees hain, saal 2024 hai aur 3.5 kilo aata chahiye")
+        assertTrue(clean.contains("five"))
+        assertTrue(clean.contains("two zero two four"))
+        assertTrue(clean.contains("three point five"))
+        assertFalse(clean.any { it.isDigit() })
+        val abbr = KayaSpeechText.normalize("Dr. sahab pls kal milo, ASAP!")
+        assertTrue(abbr.lowercase().contains("doctor"))
+        assertTrue(abbr.lowercase().contains("please"))
+        assertTrue(abbr.lowercase().contains("as soon as possible"))
+    }
 }

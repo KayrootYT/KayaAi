@@ -94,6 +94,23 @@ internal class FormantSynth(private val rate: Int = 16_000) {
 
     private fun isVowel(k: String) = k in vowels || k == "a~"
 
+    private val digitWords = listOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+    /** Phoneme keys for a plain Latin word (used for digit words like "five"). */
+    private fun latinKeysForWord(lowerWord: String, out: MutableList<String>) {
+        var i = 0
+        while (i < lowerWord.length) {
+            val d = latinDigraphs.firstOrNull { lowerWord.startsWith(it.first, i) }
+            if (d != null) {
+                out += d.second
+                i += d.first.length
+            } else {
+                latinSingles[lowerWord[i]]?.let { out += it }
+                i++
+            }
+        }
+    }
+
     private fun wordToKeys(word: String): List<String> {
         val t = mutableListOf<String>()
         val lower = word.lowercase()
@@ -103,6 +120,7 @@ internal class FormantSynth(private val rate: Int = 16_000) {
             if (cp in 0x900..0x97F) {
                 val low = cp - 0x900
                 when {
+                    cp in 0x0966..0x096F -> latinKeysForWord(digitWords[cp - 0x0966], t)
                     low in devaConsonants -> { t += devaConsonants.getValue(low); t += "a~" }
                     low in nuktaForms -> { t += nuktaForms.getValue(low); t += "a~" }
                     low in devaVowels -> t += devaVowels.getValue(low)
@@ -112,11 +130,19 @@ internal class FormantSynth(private val rate: Int = 16_000) {
                     low == 0x03 -> t += "h"
                 }
                 i++
+            } else if (lower[i] in '0'..'9') {
+                latinKeysForWord(digitWords[lower[i].digitToInt()], t)
+                i++
             } else {
                 val d = latinDigraphs.firstOrNull { lower.startsWith(it.first, i) }
                 if (d != null) { t += d.second; i += d.first.length }
                 else {
-                    val k = latinSingles[lower[i]]
+                    val rawKey = latinSingles[lower[i]]
+                    val k = when {
+                        lower[i] == 'c' && i + 1 < lower.length && lower[i + 1] in "eiy" -> "s"
+                        lower[i] == 'g' && i + 1 < lower.length && lower[i + 1] in "eiy" -> "j"
+                        else -> rawKey
+                    }
                     if (k == "a" && i == lower.lastIndex && lower.length > 1) t += "A" else if (k != null) t += k
                     i++
                 }

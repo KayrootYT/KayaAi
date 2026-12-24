@@ -110,7 +110,7 @@ class KayaOwnTtsEngine(context: Context) {
                     if (!isActive(myGen)) return@Thread
                     val synth = FormantSynth(SAMPLE_RATE).apply {
                         pitch = basePitchHz * unit.pitchMultiplier
-                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
+                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.35f)
                     }
                     val backendPcm: ShortArray? = if (useKayaApi) {
                         runCatching {
@@ -118,7 +118,7 @@ class KayaOwnTtsEngine(context: Context) {
                                 KayaVoiceApiClient(app).synthesize(unit.text, "hi-IN", cloudVoice, "natural")
                             }
                             val parsed = parseBackendWav(wavBytes)
-                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate).takeIf { it.size >= 160 }
                         }.getOrNull()
                     } else null
                     val cloudPcm: ShortArray? = backendPcm ?: if (cloudKey != null) {
@@ -126,7 +126,7 @@ class KayaOwnTtsEngine(context: Context) {
                             runBlocking {
                                 KayaCloudTts.synthesize(unit.text, cloudVoice, cloudKey)
                             }
-                        }.getOrNull()?.takeIf { it.sampleRate == KayaCloudTts.SAMPLE_RATE }?.pcm
+                        }.getOrNull()?.takeIf { it.sampleRate == KayaCloudTts.SAMPLE_RATE }?.pcm?.takeIf { it.size >= 160 }
                     } else null
                     val pcm = cloudPcm ?: runCatching {
                         synth.synthNeural(unit.text, profile, neural?.mlp)
