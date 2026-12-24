@@ -1606,7 +1606,7 @@ private fun OnlineAiModelsTab() {
     val scope = rememberCoroutineScope()
     val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
     val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
-    var selected by remember { mutableStateOf(if (com.kayai.assistant.voice.KayaSttBackend.read(context) == com.kayai.assistant.voice.KayaSttBackend.KAYA_API) "kaya_api" else if (com.kayai.assistant.voice.KayaSttBackend.isCloud(context)) "gemini" else "gemini") }
+    var selected by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -1616,7 +1616,8 @@ private fun OnlineAiModelsTab() {
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Online provider selection Kaya ke local/offline models se alag hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Yahan sirf online STT provider chuno. Local Kaya model ka selection Kaya Models tab mein alag rahega.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                if (selected == "offline") Text("Abhi Kaya Offline STT active hai — koi online provider selected nahi.", color = colors.tertiary, style = MaterialTheme.typography.bodySmall)
                 GlassPill(label = "Gemini Cloud", accent = colors.primary, active = selected == "gemini", onClick = {
                     selected = "gemini"
                     prefs.edit().putString("online_provider", "gemini").apply()
@@ -1646,7 +1647,7 @@ private fun OnlineAiModelsTab() {
                             runCatching {
                                 apiClient.configure(baseUrl)
                                 if (token.isNotBlank()) apiClient.saveToken(token)
-                                kotlinx.coroutines.runBlocking { apiClient.health() }
+                                apiClient.health()
                             }
                         }
                         checking = false
