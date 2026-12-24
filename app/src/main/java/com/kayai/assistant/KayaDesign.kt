@@ -151,9 +151,9 @@ private fun colorSchemeFor(mode: String) = when (mode) {
         primaryContainer = Color(0xFF12313C), onPrimaryContainer = Color(0xFFDDF9FF),
         secondary = Color(0xFFC4A6FF), onSecondary = Color(0xFF1A0C35),
         tertiary = Color(0xFF70F2CF), onTertiary = Color(0xFF002018),
-        background = Color.Black, onBackground = Color(0xFFF7FAFF),
-        surface = Color(0xFF050505), onSurface = Color(0xFFF7FAFF),
-        surfaceVariant = Color(0xFF111111), onSurfaceVariant = Color(0xFFB8C0CC),
+        background = Color(0xFF010409), onBackground = Color(0xFFF7FAFF),
+        surface = Color(0xFF081120), onSurface = Color(0xFFF7FAFF),
+        surfaceVariant = Color(0xFF0D1B2E), onSurfaceVariant = Color(0xFFB8C0CC),
         outline = Color(0x557CEBFF), outlineVariant = Color(0x263C5960),
         error = Color(0xFFFF8FA3), onError = Color(0xFF3E0A18)
     )
@@ -166,7 +166,7 @@ private fun colorSchemeFor(mode: String) = when (mode) {
         onSecondary = Color(0xFF1F1245),
         tertiary = Color(0xFF62EFC4),
         onTertiary = Color(0xFF052A20),
-        background = Color(0xFF050E20),
+        background = Color(0xFF081733),
         onBackground = Color(0xFFF3F7FF),
         surface = Color(0xFF0D1D3A),
         onSurface = Color(0xFFF3F7FF),
@@ -248,10 +248,10 @@ internal fun KayaScenicBackdrop(
                 when (mode) {
                     "light" -> {
                         scrim = Brush.verticalGradient(
-                            0f to Color(0xFFEDF6FF).copy(alpha = 0.80f),
-                            0.30f to Color(0xFFD9EBFF).copy(alpha = 0.44f),
-                            0.62f to Color(0xFFE9F3FF).copy(alpha = 0.52f),
-                            1f to Color(0xFFF6FAFF).copy(alpha = 0.88f)
+                            0f to Color(0xFFEDF6FF).copy(alpha = 0.70f),
+                            0.30f to Color(0xFFD9EBFF).copy(alpha = 0.34f),
+                            0.62f to Color(0xFFE9F3FF).copy(alpha = 0.44f),
+                            1f to Color(0xFFF6FAFF).copy(alpha = 0.80f)
                         )
                         halo = Brush.radialGradient(
                             listOf(Color.White.copy(alpha = 0.60f), Color.Transparent),
@@ -260,24 +260,27 @@ internal fun KayaScenicBackdrop(
                         )
                     }
                     "amoled" -> {
+                        // Night scene stays visible (faint moonlit Himalaya), still OLED-friendly dark.
                         scrim = Brush.verticalGradient(
-                            0f to Color.Black,
-                            1f to Color.Black
+                            0f to Color(0xFF010409).copy(alpha = 0.42f),
+                            0.42f to Color(0xFF020610).copy(alpha = 0.20f),
+                            1f to Color(0xFF010409).copy(alpha = 0.48f)
                         )
                         halo = Brush.radialGradient(
-                            listOf(Color(0xFF1B3440).copy(alpha = 0.035f), Color.Transparent),
+                            listOf(Color(0xFF274B73).copy(alpha = 0.16f), Color.Transparent),
                             center = Offset(w * 0.5f, h * 0.40f),
                             radius = w * 0.82f
                         )
                     }
                     "dark" -> {
+                        // Twilight tint only: the sunset Himalaya scene remains clearly visible.
                         scrim = Brush.verticalGradient(
-                            0f to Color(0xFF030A18).copy(alpha = 0.82f),
-                            0.42f to Color(0xFF071733).copy(alpha = 0.62f),
-                            1f to Color(0xFF030A18).copy(alpha = 0.90f)
+                            0f to Color(0xFF0A1836).copy(alpha = 0.46f),
+                            0.42f to Color(0xFF10245A).copy(alpha = 0.20f),
+                            1f to Color(0xFF050F26).copy(alpha = 0.54f)
                         )
                         halo = Brush.radialGradient(
-                            listOf(Color(0xFF2A66C8).copy(alpha = 0.20f), Color.Transparent),
+                            listOf(Color(0xFF3D74D6).copy(alpha = 0.26f), Color.Transparent),
                             center = Offset(w * 0.5f, h * 0.40f),
                             radius = w * 0.82f
                         )
@@ -297,7 +300,7 @@ internal fun KayaScenicBackdrop(
                     }
                 }
                 onDrawBehind {
-                    drawKayaScene()
+                    drawKayaScene(mode)
                     drawRect(brush = scrim)
                     drawRect(brush = halo)
                 }
@@ -306,7 +309,39 @@ internal fun KayaScenicBackdrop(
     )
 }
 
-private fun DrawScope.drawKayaScene() {
+private fun DrawScope.drawKayaScene(mode: String) {
+    val isLight = mode == "light"
+    val isAmoled = mode == "amoled"
+    // Mode palettes: Light = bright day, Dark = sunset twilight, AMOLED = moonlit night.
+    val skyTop = when { isLight -> Color(0xFF1E63C9); isAmoled -> Color(0xFF010409); else -> Color(0xFF1B2A6B) }
+    val skyMid1 = when { isLight -> Color(0xFF4C97EA); isAmoled -> Color(0xFF050E1E); else -> Color(0xFF3D4E9E) }
+    val skyMid2 = when { isLight -> Color(0xFF9FD4FF); isAmoled -> Color(0xFF0A1830); else -> Color(0xFFB65C7A) }
+    val skyLow = when { isLight -> Color(0xFFD7F0FF); isAmoled -> Color(0xFF12233D); else -> Color(0xFFE88A5A) }
+    val ridgeTop = when { isLight -> Color(0xFF9EC4F2); isAmoled -> Color(0xFF0D1B30); else -> Color(0xFF2A3F7E) }
+    val ridgeMid = when { isLight -> Color(0xFF5A8FD4); isAmoled -> Color(0xFF081426); else -> Color(0xFF1F3268) }
+    val ridgeLow = when { isLight -> Color(0xFF2F5FA6); isAmoled -> Color(0xFF050C18); else -> Color(0xFF16255C) }
+    val peakTop = when { isLight -> Color(0xFFF8FCFF); isAmoled -> Color(0xFFA8BCDD); else -> Color(0xFFE9EFFF) }
+    val peakMid1 = when { isLight -> Color(0xFFD7EAFF); isAmoled -> Color(0xFF5E769F); else -> Color(0xFF93A9D4) }
+    val peakMid2 = when { isLight -> Color(0xFF7BA9E0); isAmoled -> Color(0xFF2A3E63); else -> Color(0xFF4A639C) }
+    val peakLow = when { isLight -> Color(0xFF3F6FB5); isAmoled -> Color(0xFF14233F); else -> Color(0xFF2C4478) }
+    val facetLit = when { isAmoled -> Color(0xFFC9D9F2); isLight -> Color.White; else -> Color(0xFFFFE9D9) }
+    val facetShadow = when { isLight -> Color(0xFF6C9BD6); isAmoled -> Color(0xFF16263F); else -> Color(0xFF2A4478) }
+    val litFactor = when { isLight -> 1f; isAmoled -> 0.30f; else -> 0.58f }
+    val hillTop = when { isLight -> Color(0xFF2A7A6B); isAmoled -> Color(0xFF0A2A30); else -> Color(0xFF184E54) }
+    val hillMid = when { isLight -> Color(0xFF13525B); isAmoled -> Color(0xFF061A22); else -> Color(0xFF0E3542) }
+    val hillLow = when { isLight -> Color(0xFF0A3348); isAmoled -> Color(0xFF030E14); else -> Color(0xFF081F30) }
+    val templeHillTop = when { isLight -> Color(0xFF2E8368); isAmoled -> Color(0xFF0B2E28); else -> Color(0xFF1D5A4C) }
+    val templeHillMid = when { isLight -> Color(0xFF155A55); isAmoled -> Color(0xFF061F1C); else -> Color(0xFF103C34) }
+    val templeHillLow = when { isLight -> Color(0xFF0A364A); isAmoled -> Color(0xFF03141C); else -> Color(0xFF0B2C3A) }
+    val lakeTopC = when { isLight -> Color(0xFF6BB9EA); isAmoled -> Color(0xFF0A2A4A); else -> Color(0xFF3A6FB4) }
+    val lakeMid1 = when { isLight -> Color(0xFF2E86C4); isAmoled -> Color(0xFF061B33); else -> Color(0xFF1E4E8E) }
+    val lakeMid2 = when { isLight -> Color(0xFF155F9A); isAmoled -> Color(0xFF04101F); else -> Color(0xFF123463) }
+    val lakeLow = when { isLight -> Color(0xFF0A3C70); isAmoled -> Color(0xFF020A18); else -> Color(0xFF0A2249) }
+    val lakeBottom = when { isLight -> Color(0xFF051F4A); isAmoled -> Color(0xFF01060F); else -> Color(0xFF050F28) }
+    val reflectionAlpha = when { isLight -> 0.34f; isAmoled -> 0.20f; else -> 0.26f }
+    val cloudFactor = when { isLight -> 1f; isAmoled -> 0.18f; else -> 0.42f }
+    val mistFactor = when { isLight -> 1f; isAmoled -> 0.35f; else -> 0.60f }
+    val streakFactor = when { isLight -> 1f; isAmoled -> 0.55f; else -> 0.80f }
     val w = size.width
     val h = size.height
     val u = w / 390f // design unit for a 390dp-wide artboard
@@ -314,30 +349,59 @@ private fun DrawScope.drawKayaScene() {
     // 1. Sky
     drawRect(
         brush = Brush.verticalGradient(
-            0f to Color(0xFF1E63C9),
-            0.24f to Color(0xFF4C97EA),
-            0.42f to Color(0xFF9FD4FF),
-            0.58f to Color(0xFFD7F0FF),
+            0f to skyTop,
+            0.24f to skyMid1,
+            0.42f to skyMid2,
+            0.58f to skyLow,
             startY = 0f,
             endY = h * 0.62f
         ),
         size = Size(w, h * 0.62f)
     )
 
-    // 2. Sun glow and warm horizon wash
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(Color(0xFFFFF6DC).copy(alpha = 0.95f), Color(0xFFFFE2A8).copy(alpha = 0.40f), Color.Transparent),
-            center = Offset(w * 0.30f, h * 0.31f),
-            radius = w * 0.40f
-        ),
-        radius = w * 0.40f,
-        center = Offset(w * 0.30f, h * 0.31f)
-    )
+    // 2. Celestial glow: day sun / sunset sun / night moon + stars.
+    if (!isLight) {
+        // Deterministic star field in the upper sky.
+        for (i in 0 until 70) {
+            val sxSeed = sin(i * 12.9898f) * 43758.5453f
+            val sx = (sxSeed - kotlin.math.floor(sxSeed)) * w
+            val sySeed = sin(i * 78.233f) * 12543.21f
+            val sy = ((sySeed - kotlin.math.floor(sySeed)) * h * 0.30f)
+            val sr = (1.1f + 1.3f * ((i * 7) % 5) / 4f) * u
+            val sa = (if (isAmoled) 0.85f else 0.55f) * (0.55f + 0.45f * ((i * 13) % 7) / 6f)
+            drawCircle(Color.White.copy(alpha = sa), sr, Offset(sx, sy))
+        }
+    }
+    if (isAmoled) {
+        // Moon with soft halo at upper right.
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFFDCEBFF).copy(alpha = 0.35f), Color.Transparent),
+                center = Offset(w * 0.78f, h * 0.13f), radius = w * 0.20f
+            ),
+            radius = w * 0.20f,
+            center = Offset(w * 0.78f, h * 0.13f)
+        )
+        drawCircle(Color(0xFFEAF2FF), w * 0.052f, Offset(w * 0.78f, h * 0.13f))
+        drawCircle(skyTop, w * 0.044f, Offset(w * 0.798f, h * 0.122f))
+    } else {
+        val sunCY = if (isLight) h * 0.31f else h * 0.44f
+        val sunCore = if (isLight) Color(0xFFFFF6DC) else Color(0xFFFFE3B0)
+        val sunMid = if (isLight) Color(0xFFFFE2A8) else Color(0xFFFF9E64)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(sunCore.copy(alpha = 0.95f), sunMid.copy(alpha = 0.40f), Color.Transparent),
+                center = Offset(w * 0.30f, sunCY),
+                radius = w * 0.40f
+            ),
+            radius = w * 0.40f,
+            center = Offset(w * 0.30f, sunCY)
+        )
+    }
 
     // 3. Soft clouds
     fun cloud(cx: Float, cy: Float, scale: Float, alpha: Float) {
-        val c = Color.White.copy(alpha = alpha)
+        val c = Color.White.copy(alpha = alpha * cloudFactor)
         drawCircle(Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(cx, cy), radius = 80f * u * scale), 80f * u * scale, Offset(cx, cy))
         drawOval(
             Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(cx + 55f * u * scale, cy + 14f * u * scale), radius = 90f * u * scale),
@@ -371,7 +435,7 @@ private fun DrawScope.drawKayaScene() {
             1f to 0.395f, closeY = 0.63f
         ),
         brush = Brush.verticalGradient(
-            listOf(Color(0xFF9EC4F2), Color(0xFF5A8FD4), Color(0xFF2F5FA6)),
+            listOf(ridgeTop, ridgeMid, ridgeLow),
             startY = h * 0.34f,
             endY = h * 0.62f
         )
@@ -387,10 +451,10 @@ private fun DrawScope.drawKayaScene() {
     drawPath(
         mainPeak,
         brush = Brush.verticalGradient(
-            0f to Color(0xFFF8FCFF),
-            0.36f to Color(0xFFD7EAFF),
-            0.70f to Color(0xFF7BA9E0),
-            1f to Color(0xFF3F6FB5),
+            0f to peakTop,
+            0.36f to peakMid1,
+            0.70f to peakMid2,
+            1f to peakLow,
             startY = h * 0.23f,
             endY = h * 0.62f
         )
@@ -403,13 +467,13 @@ private fun DrawScope.drawKayaScene() {
         p.close()
         drawPath(p, color = color)
     }
-    facet(0.295f to 0.235f, 0.25f to 0.30f, 0.272f to 0.345f, 0.29f to 0.305f, 0.335f to 0.33f, 0.33f to 0.275f, color = Color.White.copy(alpha = 0.92f))
-    facet(0.295f to 0.235f, 0.33f to 0.275f, 0.385f to 0.305f, 0.355f to 0.365f, 0.335f to 0.33f, color = Color(0xFF6C9BD6).copy(alpha = 0.62f))
-    facet(0.185f to 0.36f, 0.25f to 0.30f, 0.272f to 0.345f, 0.232f to 0.39f, 0.205f to 0.42f, color = Color.White.copy(alpha = 0.78f))
-    facet(0.43f to 0.30f, 0.475f to 0.365f, 0.52f to 0.425f, 0.47f to 0.44f, 0.445f to 0.375f, color = Color(0xFF5E8DCB).copy(alpha = 0.55f))
-    facet(0.43f to 0.30f, 0.385f to 0.305f, 0.41f to 0.35f, 0.435f to 0.335f, color = Color.White.copy(alpha = 0.72f))
-    facet(0.9f to 0.405f, 1f to 0.44f, 1f to 0.49f, 0.925f to 0.46f, color = Color(0xFF5B88C6).copy(alpha = 0.48f))
-    facet(0.9f to 0.405f, 0.855f to 0.43f, 0.88f to 0.465f, color = Color.White.copy(alpha = 0.65f))
+    facet(0.295f to 0.235f, 0.25f to 0.30f, 0.272f to 0.345f, 0.29f to 0.305f, 0.335f to 0.33f, 0.33f to 0.275f, color = facetLit.copy(alpha = 0.92f * litFactor))
+    facet(0.295f to 0.235f, 0.33f to 0.275f, 0.385f to 0.305f, 0.355f to 0.365f, 0.335f to 0.33f, color = facetShadow.copy(alpha = 0.62f))
+    facet(0.185f to 0.36f, 0.25f to 0.30f, 0.272f to 0.345f, 0.232f to 0.39f, 0.205f to 0.42f, color = facetLit.copy(alpha = 0.78f * litFactor))
+    facet(0.43f to 0.30f, 0.475f to 0.365f, 0.52f to 0.425f, 0.47f to 0.44f, 0.445f to 0.375f, color = facetShadow.copy(alpha = 0.55f))
+    facet(0.43f to 0.30f, 0.385f to 0.305f, 0.41f to 0.35f, 0.435f to 0.335f, color = facetLit.copy(alpha = 0.72f * litFactor))
+    facet(0.9f to 0.405f, 1f to 0.44f, 1f to 0.49f, 0.925f to 0.46f, color = facetShadow.copy(alpha = 0.48f))
+    facet(0.9f to 0.405f, 0.855f to 0.43f, 0.88f to 0.465f, color = facetLit.copy(alpha = 0.65f * litFactor))
 
     // 6. Green midground hills + forest ridge
     val hills = mountainPath(
@@ -419,7 +483,7 @@ private fun DrawScope.drawKayaScene() {
     drawPath(
         hills,
         brush = Brush.verticalGradient(
-            listOf(Color(0xFF2A7A6B), Color(0xFF13525B), Color(0xFF0A3348)),
+            listOf(hillTop, hillMid, hillLow),
             startY = h * 0.46f,
             endY = h * 0.62f
         )
@@ -453,7 +517,7 @@ private fun DrawScope.drawKayaScene() {
     drawPath(
         templeHill,
         brush = Brush.verticalGradient(
-            listOf(Color(0xFF2E8368), Color(0xFF155A55), Color(0xFF0A364A)),
+            listOf(templeHillTop, templeHillMid, templeHillLow),
             startY = h * 0.47f,
             endY = h * 0.62f
         )
@@ -477,11 +541,11 @@ private fun DrawScope.drawKayaScene() {
     val lakeTop = h * 0.575f
     drawRect(
         brush = Brush.verticalGradient(
-            0f to Color(0xFF6BB9EA),
-            0.16f to Color(0xFF2E86C4),
-            0.46f to Color(0xFF155F9A),
-            0.78f to Color(0xFF0A3C70),
-            1f to Color(0xFF051F4A),
+            0f to lakeTopC,
+            0.16f to lakeMid1,
+            0.46f to lakeMid2,
+            0.78f to lakeLow,
+            1f to lakeBottom,
             startY = lakeTop,
             endY = h
         ),
@@ -499,7 +563,7 @@ private fun DrawScope.drawKayaScene() {
     drawPath(
         reflection,
         brush = Brush.verticalGradient(
-            listOf(Color(0xFFDFF4FF).copy(alpha = 0.34f), Color(0xFF8DD6FF).copy(alpha = 0.12f), Color.Transparent),
+            listOf(Color(0xFFDFF4FF).copy(alpha = reflectionAlpha), Color(0xFF8DD6FF).copy(alpha = reflectionAlpha * 0.35f), Color.Transparent),
             startY = lakeTop,
             endY = h * 0.93f
         )
@@ -513,7 +577,27 @@ private fun DrawScope.drawKayaScene() {
         lineTo(w * 0.55f, lakeTop)
         close()
     }
-    drawPath(mirror, color = Color(0xFFB9E2FF).copy(alpha = 0.16f))
+    drawPath(mirror, color = Color(0xFFB9E2FF).copy(alpha = 0.16f * (if (isAmoled) 0.6f else 1f)))
+    // Sunset/moon glitter column on the water (dark + night modes).
+    if (!isLight) {
+        val colX = if (isAmoled) w * 0.78f else w * 0.30f
+        val colColor = if (isAmoled) Color(0xFFDCEBFF) else Color(0xFFFF9E64)
+        val column = Path().apply {
+            moveTo(colX - w * 0.035f, lakeTop)
+            lineTo(colX + w * 0.035f, lakeTop)
+            lineTo(colX + w * 0.10f, h)
+            lineTo(colX - w * 0.10f, h)
+            close()
+        }
+        drawPath(
+            column,
+            brush = Brush.verticalGradient(
+                listOf(colColor.copy(alpha = 0.38f), colColor.copy(alpha = 0.10f), Color.Transparent),
+                startY = lakeTop,
+                endY = h * 0.98f
+            )
+        )
+    }
 
     // Warm reflection below the temple hill
     drawPath(
@@ -546,7 +630,7 @@ private fun DrawScope.drawKayaScene() {
     // 10. Mist and shimmering water streaks
     drawRect(
         brush = Brush.horizontalGradient(
-            listOf(Color.Transparent, Color.White.copy(alpha = 0.22f), Color.Transparent),
+            listOf(Color.Transparent, Color.White.copy(alpha = 0.22f * mistFactor), Color.Transparent),
             startX = 0f,
             endX = w
         ),
@@ -560,7 +644,7 @@ private fun DrawScope.drawKayaScene() {
         val r = rseed - kotlin.math.floor(rseed)
         val rw = w * (0.035f + 0.22f * r)
         val rx = w * (0.06f + 0.88f * ((sin(i * 4.77f) * 0.5f + 0.5f)))
-        val alpha = (0.20f - 0.12f * t) * (0.55f + 0.45f * r)
+        val alpha = ((0.20f - 0.12f * t) * (0.55f + 0.45f * r) * streakFactor)
         drawRoundRect(
             color = if (i % 3 == 0) Color(0xFFB8ECFF).copy(alpha = alpha) else Color.White.copy(alpha = alpha),
             topLeft = Offset((rx - rw / 2f).coerceIn(0f, w), ry),

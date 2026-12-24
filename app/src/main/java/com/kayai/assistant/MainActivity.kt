@@ -1365,7 +1365,7 @@ private fun AppearanceModeScreen(
         Spacer(Modifier.height(4.dp))
         KayaTopBar(title = "Appearance Mode", subtitle = "Apna favourite look choose karo", onBack = onBack)
         Text(
-            "Light, Dark ya AMOLED — apne display aur battery preference ke hisaab se theme chuno.",
+            "Light din, Dark sunset, AMOLED moonlit raat — teeno mein Himalayan background dikhega, bas roshni badlegi.",
             color = colors.onSurfaceVariant,
             fontSize = 12.sp,
             lineHeight = 17.sp
@@ -1373,8 +1373,8 @@ private fun AppearanceModeScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
                 Triple("light", "Light", "Bright clean look"),
-                Triple("dark", "Dark", "Deep blue night look"),
-                Triple("amoled", "AMOLED", "Pure black, OLED friendly")
+                Triple("dark", "Dark", "Sunset twilight look"),
+                Triple("amoled", "AMOLED", "Moonlit raat, OLED friendly")
             ).forEach { (mode, label, desc) ->
                 val selected = selectedMode == mode
                 val shape = RoundedCornerShape(22.dp)

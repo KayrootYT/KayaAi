@@ -70,17 +70,17 @@ internal fun rememberGlassPalette(): GlassPalette {
             )
             "amoled" -> GlassPalette(
                 isDark = true,
-                surface = Color(0xFF080808),
-                surfaceStrong = Color(0xFF101010),
-                border = Color(0xFF242424),
+                surface = Color(0xFF0A1626).copy(alpha = 0.80f),
+                surfaceStrong = Color(0xFF0E1E33).copy(alpha = 0.90f),
+                border = Color.White.copy(alpha = 0.14f),
                 glassBorder = Brush.linearGradient(
-                    listOf(Color(0xFF343434), Color(0xFF101010), colors.primary.copy(alpha = 0.28f))
+                    listOf(Color.White.copy(alpha = 0.22f), Color(0xFF16283F), colors.primary.copy(alpha = 0.30f))
                 ),
-                innerBorder = Color.Black,
+                innerBorder = Color(0xFF02060D),
                 highlight = Brush.linearGradient(
                     listOf(Color.White.copy(alpha = 0.045f), Color.Transparent, colors.primary.copy(alpha = 0.025f))
                 ),
-                backdrop = Brush.verticalGradient(listOf(Color.Black, Color(0xFF030303), Color.Black)),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF01040A), Color(0xFF050E1C), Color(0xFF010409))),
                 glowPrimary = colors.primary.copy(alpha = 0.10f),
                 glowSecondary = colors.secondary.copy(alpha = 0.08f),
                 glowTertiary = colors.tertiary.copy(alpha = 0.05f),
@@ -98,7 +98,7 @@ internal fun rememberGlassPalette(): GlassPalette {
                 highlight = Brush.linearGradient(
                     listOf(Color.White.copy(alpha = 0.11f), Color.White.copy(alpha = 0.02f), colors.primary.copy(alpha = 0.05f))
                 ),
-                backdrop = Brush.verticalGradient(listOf(Color(0xFF050E20), Color(0xFF0A1D3F), Color(0xFF050E20))),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF0A1E42), Color(0xFF16407E), Color(0xFF081733))),
                 glowPrimary = colors.primary.copy(alpha = 0.16f),
                 glowSecondary = colors.secondary.copy(alpha = 0.12f),
                 glowTertiary = colors.tertiary.copy(alpha = 0.08f),
