@@ -35,4 +35,22 @@ class KayaCloudSttTest {
         assertEquals(KayaCloudStt.DEFAULT_MODEL, KayaCloudStt.FALLBACK_MODELS.first())
         assertTrue(KayaCloudStt.FALLBACK_MODELS.all { it.contains("flash") })
     }
+
+    @Test
+    fun sttOrderingUsesLiveAvailableModelsAndSkipsUnavailableOnes() {
+        // Screenshot case: 2.5 models unavailable to this key, 3.5-flash-lite available.
+        val available = listOf("models/gemini-3.5-flash-lite", "models/gemini-3-flash", "models/gemini-2.5-pro")
+        val ordered = KayaCloudStt.orderSttModels("gemini-2.5-flash", available)
+        assertFalse(ordered.contains("gemini-2.5-flash"))
+        assertFalse(ordered.contains("gemini-2.5-flash-lite"))
+        assertEquals("gemini-3.5-flash-lite", ordered.first())
+        assertTrue(ordered.contains("gemini-3-flash"))
+    }
+
+    @Test
+    fun sttOrderingFallsBackToStaticPreferenceWhenListEmpty() {
+        val ordered = KayaCloudStt.orderSttModels("gemini-2.5-flash", emptyList())
+        assertEquals("gemini-2.5-flash", ordered.first())
+        assertEquals("gemini-3.5-flash-lite", ordered[1])
+    }
 }

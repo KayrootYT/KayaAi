@@ -99,13 +99,33 @@ object KayaCloudTts {
         "gemini-2.0-flash-preview-tts",
     )
 
+    /** Orders TTS candidates against the key's live available-models list (pure/testable). */
+    fun orderTtsModels(preferred: String, available: List<String>): List<String> {
+        val avail = available.map { it.removePrefix("models/") }
+        val ttsAvail = avail.filter { it.contains("tts") }
+        val ordered = mutableListOf<String>()
+        fun add(name: String) {
+            val clean = name.removePrefix("models/")
+            if (clean.isNotBlank() && clean !in ordered && (ttsAvail.isEmpty() || clean in ttsAvail)) ordered.add(clean)
+        }
+        add(preferred)
+        FALLBACK_MODELS.forEach { add(it) }
+        ttsAvail.sorted().forEach { add(it) }
+        if (ordered.isEmpty()) {
+            ordered.add(preferred)
+            FALLBACK_MODELS.forEach { if (it !in ordered) ordered.add(it) }
+        }
+        return ordered
+    }
+
     suspend fun synthesize(
         text: String,
         voiceName: String,
         apiKey: String,
         model: String = DEFAULT_MODEL,
     ): Synthesized {
-        val models = listOf(model) + FALLBACK_MODELS.filter { it != model }
+        val available = KayaCloudStt.listAvailableModels(apiKey)
+        val models = orderTtsModels(model, available)
         var lastError: Throwable? = null
         for (candidate in models) {
             try {

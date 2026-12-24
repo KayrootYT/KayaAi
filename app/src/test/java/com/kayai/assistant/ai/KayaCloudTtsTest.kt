@@ -57,4 +57,12 @@ class KayaCloudTtsTest {
         val halved = KayaCloudTts.resamplePcm16(pcm, 16000, 8000)
         assertEquals(2, halved.size)
     }
+
+    @Test
+    fun ttsOrderingFiltersToAvailableTtsModels() {
+        val available = listOf("models/gemini-2.5-flash-preview-tts", "models/gemini-3.5-flash-lite")
+        val ordered = KayaCloudTts.orderTtsModels("gemini-2.5-pro-preview-tts", available)
+        assertEquals("gemini-2.5-flash-preview-tts", ordered.first())
+        assertTrue(ordered.none { it.contains("flash-lite") })
+    }
 }
