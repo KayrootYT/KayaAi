@@ -25,10 +25,7 @@ class KayaVoiceApiClient(context: Context) {
     fun configure(baseUrl: String) {
         val normalized = baseUrl.trim().trimEnd('/')
         val uri = URI(normalized)
-        require(uri.scheme == "https" || (BuildConfigCompat.isDebuggable(app) && uri.scheme == "http" &&
-            (uri.host == "10.0.2.2" || uri.host == "127.0.0.1" || uri.host == "localhost"))) {
-            "Kaya API URL HTTPS hona chahiye. HTTP sirf local debug ke liye allowed hai."
-        }
+        require(uri.scheme == "https") { "Kaya Voice API ke liye HTTPS zaroori hai." }
         require(uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null) {
             "Kaya API URL invalid hai."
         }
@@ -65,7 +62,8 @@ class KayaVoiceApiClient(context: Context) {
             connection.outputStream.use { out ->
                 out.write("--$boundary\r\n".toByteArray())
                 out.write("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n".toByteArray())
-                out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())
+                val safeMime = mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+/[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+")) } ?: "application/octet-stream"
+                out.write("Content-Type: $safeMime\r\n\r\n".toByteArray())
                 out.write(audio)
                 out.write("\r\n--$boundary--\r\n".toByteArray())
             }
@@ -179,8 +177,3 @@ class KayaVoiceApiClient(context: Context) {
     }
 }
 
-/** Keeps the local cleartext exception limited to debug builds. */
-private object BuildConfigCompat {
-    fun isDebuggable(context: Context): Boolean =
-        (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
-}
