@@ -104,6 +104,7 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        jniLibs.pickFirsts += listOf("**/libonnxruntime.so", "**/libonnxruntime4j_jni.so")
     }
 }
 
@@ -119,6 +120,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // Sherpa-ONNX Android AAR is downloaded by CI into app/libs (see workflow README/docs).
+    implementation(files("libs/sherpa-onnx-android.aar"))
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }

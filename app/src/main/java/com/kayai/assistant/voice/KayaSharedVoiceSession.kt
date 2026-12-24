@@ -71,6 +71,7 @@ class KayaSharedVoiceSession(
     private var activeModel: KayaAcousticModel? = null
     @Volatile private var activeConformer: KayaConformerAsr? = null
     @Volatile private var activeOnnx: KayaOnnxAsr? = null
+    @Volatile private var activeSherpa: KayaSherpaAsr? = null
     @Volatile private var cloudSttKey: String? = null
     @Volatile private var kayaApiSttEnabled: Boolean = false
     private var vad: KayAiLiveAudioVad? = null
@@ -170,6 +171,15 @@ class KayaSharedVoiceSession(
                 return@launch
             }
             cloudSttKey = null
+            val sherpaResult = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(app).loadActiveSherpa() }.getOrNull()
+            }
+            if (!active || released) return@launch
+            if (sherpaResult != null) {
+                activeSherpa = sherpaResult
+                beginCapture(null)
+                return@launch
+            }
             val onnxResult = withContext(Dispatchers.IO) {
                 runCatching { KayaModelStore(app).loadActiveOnnx() }.getOrNull()
             }
@@ -337,9 +347,10 @@ class KayaSharedVoiceSession(
         val model = activeModel
         val conformer = activeConformer
         val onnxModel = activeOnnx
+        val sherpaModel = activeSherpa
         val cloudKey = cloudSttKey
         val useKayaApi = kayaApiSttEnabled
-        if (model == null && cloudKey == null && !useKayaApi && conformer == null && onnxModel == null) return
+        if (model == null && cloudKey == null && !useKayaApi && conformer == null && onnxModel == null && sherpaModel == null) return
         // Show THINKING while transcription runs (cloud can take seconds) instead of
         // the screen sitting on LISTENING with no feedback. Core state stays LISTENING
         // until a transcript is accepted, so turn guards still work.
@@ -374,6 +385,9 @@ class KayaSharedVoiceSession(
                                 frames = pcm.size / 160,
                             )
                         }
+                        sherpaModel != null -> {
+                            sherpaModel.transcribePcm(pcm).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                        }
                         onnxModel != null -> {
                             val features = KayaLogMelFrontend.extractFromPcm16(pcm)
                             if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
@@ -404,7 +418,7 @@ class KayaSharedVoiceSession(
             // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
             // but tell the UI instead of silently ignoring the user.
             if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: conformer?.lexiconWords ?: onnxModel?.lexiconWords ?: emptySet())
+                !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: conformer?.lexiconWords ?: onnxModel?.lexiconWords ?: sherpaModel?.lexiconWords ?: emptySet())
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
                 onUnclear()
@@ -493,6 +507,7 @@ class KayaSharedVoiceSession(
         activeModel = null
         activeConformer = null
         activeOnnx = null
+        activeSherpa = null
         cloudSttKey = null
         kayaApiSttEnabled = false
         core.stop()
@@ -515,6 +530,7 @@ class KayaSharedVoiceSession(
         activeModel = null
         activeConformer = null
         activeOnnx = null
+        activeSherpa = null
         cloudSttKey = null
         kayaApiSttEnabled = false
         core.fail()

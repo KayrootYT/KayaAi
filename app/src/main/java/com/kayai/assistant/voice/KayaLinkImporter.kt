@@ -236,13 +236,16 @@ class KayaLinkImporter(context: Context) {
                 val cloudKeyForLink = if (sttMode == KayaSttBackend.CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
-                val onnxForLink = if (sttMode == KayaSttBackend.OWN) {
+                val sherpaForLink = if (sttMode == KayaSttBackend.OWN) {
+                    runCatching { KayaModelStore(app).loadActiveSherpa() }.getOrNull()
+                } else null
+                val onnxForLink = if (sttMode == KayaSttBackend.OWN && sherpaForLink == null) {
                     runCatching { KayaModelStore(app).loadActiveOnnx() }.getOrNull()
                 } else null
-                val conformerForLink = if (sttMode == KayaSttBackend.OWN && onnxForLink == null) {
+                val conformerForLink = if (sttMode == KayaSttBackend.OWN && onnxForLink == null && sherpaForLink == null) {
                     runCatching { KayaModelStore(app).loadActiveConformer() }.getOrNull()
                 } else null
-                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null && onnxForLink == null) {
+                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null && onnxForLink == null && sherpaForLink == null) {
                     KayaModelStore(app).loadActiveTrainedModel()
                         ?: error(
                             "Link se audio mil gaya, lekin transcript khaali hai aur koi trained model active nahi hai. " +
@@ -268,6 +271,9 @@ class KayaLinkImporter(context: Context) {
                                 val t = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(chunk, cloudKeyForLink) }.trim()
                                 KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
                             }
+                            sherpaForLink != null -> {
+                                sherpaForLink.transcribePcm(chunk).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
                             onnxForLink != null -> {
                                 val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
                                 if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
@@ -281,7 +287,7 @@ class KayaLinkImporter(context: Context) {
                         }
                     }.getOrNull()
                     val text = detail?.text?.trim().orEmpty()
-                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: onnxForLink?.lexiconWords ?: emptySet()
+                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: onnxForLink?.lexiconWords ?: sherpaForLink?.lexiconWords ?: emptySet()
                     if (detail != null && KayaAsrGate.isAcceptable(text, detail.confidence, detail.frames) &&
                         KayaTextSanity.isPlausible(text, lexicon)
                     ) {

@@ -208,6 +208,67 @@ class KayaModelStore(context: Context) {
         return inspectFile(destMeta) ?: error("Imported ONNX meta readable nahi hai.")
     }
 
+    /** Loads the active sherpa-onnx model directory when present (see importSherpaZip). */
+    fun loadActiveSherpa(): KayaSherpaAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val dir = File(root, "sherpa/$id")
+        if (!dir.isDirectory || !File(dir, "tokens.txt").isFile) return null
+        return runCatching { KayaSherpaAsr.load(dir) }.getOrNull()
+    }
+
+    /**
+     * Imports a sherpa-onnx model ZIP (encoder/decoder/joiner.onnx + tokens.txt, or a
+     * single model.onnx + tokens.txt) from openly-licensed sources (e.g. k2-fsa exports).
+     * Files land in sherpa/<id>/ and a meta sidecar makes the model list/activate-able.
+     */
+    fun importSherpaZip(source: File): ModelInfo {
+        require(source.isFile && source.length() > 0L) { "Sherpa ZIP file nahi mili." }
+        val rawId = source.nameWithoutExtension.replace(Regex("[^A-Za-z0-9._-]"), "-").take(48)
+        val id = rawId.takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) } ?: "sherpa-model"
+        val destDir = File(root, "sherpa/$id")
+        if (destDir.exists()) destDir.deleteRecursively()
+        destDir.mkdirs()
+        val destCanonical = destDir.canonicalPath
+        java.util.zip.ZipInputStream(source.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val outFile = File(destDir, entry.name)
+                require(outFile.canonicalPath.startsWith(destCanonical)) { "ZIP me unsafe path hai: ${entry.name}" }
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    outFile.outputStream().buffered().use { out -> zip.copyTo(out) }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        // Flatten one nested level if the zip wraps files in a top folder.
+        if (!File(destDir, "tokens.txt").isFile) {
+            val nested = destDir.walkTopDown().firstOrNull { it.isFile && it.name == "tokens.txt" }?.parentFile
+                ?: error("ZIP me tokens.txt nahi mila — ye sherpa model ZIP nahi lagta.")
+            nested.listFiles()?.forEach { child ->
+                val target = File(destDir, child.name)
+                if (!target.exists()) child.copyTo(target)
+            }
+        }
+        require(File(destDir, "tokens.txt").isFile) { "tokens.txt nahi mila." }
+        require(destDir.listFiles()?.any { it.name.endsWith(".onnx") } == true) { "ZIP me koi .onnx model file nahi mili." }
+        val meta = JSONObject()
+            .put("modelId", id)
+            .put("format", "kaya-sherpa-onnx")
+            .put("schemaVersion", 1)
+            .put("createdAt", System.currentTimeMillis())
+            .put("trainingSteps", 1)
+            .put("isTrained", true)
+            .put("lastLoss", 0.0)
+            .put("source", "sherpa-onnx pretrained model (open license upstream)")
+        val metaFile = File(root, "$id.sherpa.json")
+        metaFile.writeText(meta.toString(2), Charsets.UTF_8)
+        return inspectFile(metaFile) ?: error("Imported sherpa meta readable nahi hai.")
+    }
+
     /** Loads a verified incomplete checkpoint so training can resume from it. */
     fun loadCheckpointForResume(modelId: String): KayaAcousticModel? {
         val info = listModels().firstOrNull { it.id == modelId } ?: return null
@@ -234,6 +295,8 @@ class KayaModelStore(context: Context) {
         File(root, "$modelId.onnx").delete()
         File(root, "$modelId.onnx.json").delete()
         File(root, "$modelId.onnx.sha256").delete()
+        File(root, "sherpa/$modelId").deleteRecursively()
+        File(root, "$modelId.sherpa.json").delete()
         if (activeModelId() == modelId) setActiveModel(null)
     }
 
@@ -335,6 +398,9 @@ class KayaModelStore(context: Context) {
             createdAt = json.optLong("createdAt", file.lastModified()),
             sizeBytes = file.length() + if (file.name.endsWith(".onnx.json")) {
                 File(file.parentFile, file.name.removeSuffix(".json")).length()
+            } else if (file.name.endsWith(".sherpa.json")) {
+                val sherpaId = file.name.removeSuffix(".sherpa.json")
+                File(file.parentFile, "sherpa/$sherpaId").walkTopDown().filter { it.isFile }.sumOf { it.length() }
             } else 0L,
             trainingSteps = steps,
             lastLoss = json.optDouble("lastLoss", Double.NaN).toFloat(),

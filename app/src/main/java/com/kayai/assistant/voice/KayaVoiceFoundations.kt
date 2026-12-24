@@ -66,9 +66,23 @@ object KayaLiveRecognitionRouter {
             val store = KayaModelStore(context)
             val features = KayaLogMelFrontend.extract(wavFile)
             require(features.isNotEmpty()) { "Audio bahut chhota tha." }
-            val onnx = store.loadActiveOnnx()
-            val conformer = if (onnx == null) store.loadActiveConformer() else null
+            val sherpa = store.loadActiveSherpa()
+            val onnx = if (sherpa == null) store.loadActiveOnnx() else null
+            val conformer = if (onnx == null && sherpa == null) store.loadActiveConformer() else null
             when {
+                sherpa != null -> {
+                    val pcmBytes = wavFile.readBytes()
+                    val samples = ShortArray((pcmBytes.size - 44).coerceAtLeast(0) / 2) { i ->
+                        val lo = pcmBytes[44 + i * 2].toInt() and 0xff
+                        val hi = pcmBytes[45 + i * 2].toInt()
+                        ((hi shl 8) or lo).toShort()
+                    }
+                    val detail = sherpa.transcribePcm(samples)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, sherpa.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
                 onnx != null -> {
                     val detail = onnx.transcribeDetailed(features)
                     val text = detail.text.trim()

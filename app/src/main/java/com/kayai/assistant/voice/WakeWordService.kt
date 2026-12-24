@@ -43,6 +43,7 @@ class WakeWordService : Service() {
     @Volatile private var kayaApiEnabled: Boolean = false
     @Volatile private var conformer: KayaConformerAsr? = null
     @Volatile private var onnxModel: KayaOnnxAsr? = null
+    @Volatile private var sherpaModel: KayaSherpaAsr? = null
     private var running = false
     private var busy = false
 
@@ -117,6 +118,15 @@ class WakeWordService : Service() {
                 }
                 return@launch
             }
+            val sherpaLoaded = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(this@WakeWordService).loadActiveSherpa() }.getOrNull()
+            }
+            if (!running) return@launch
+            if (sherpaLoaded != null) {
+                sherpaModel = sherpaLoaded
+                beginCapture(null)
+                return@launch
+            }
             val onnxLoaded = withContext(Dispatchers.IO) {
                 runCatching { KayaModelStore(this@WakeWordService).loadActiveOnnx() }.getOrNull()
             }
@@ -169,9 +179,10 @@ class WakeWordService : Service() {
         val activeModel = model
         val activeConformer = conformer
         val activeOnnx = onnxModel
+        val activeSherpa = sherpaModel
         val key = cloudKey
         val useKayaApi = kayaApiEnabled
-        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null) return
+        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null) return
         busy = true
         scope.launch {
             val detail = withContext(Dispatchers.Default) {
@@ -193,6 +204,8 @@ class WakeWordService : Service() {
                             if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                             pcm.size / 160,
                         )
+                    } else if (activeSherpa != null) {
+                        activeSherpa.transcribePcm(pcm).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                     } else if (activeOnnx != null) {
                         val features = KayaLogMelFrontend.extractFromPcm16(pcm)
                         if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
@@ -210,7 +223,7 @@ class WakeWordService : Service() {
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
             if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: emptySet())
+                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: activeSherpa?.lexiconWords ?: emptySet())
             ) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
@@ -256,6 +269,7 @@ class WakeWordService : Service() {
         kayaApiEnabled = false
         conformer = null
         onnxModel = null
+        sherpaModel = null
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }

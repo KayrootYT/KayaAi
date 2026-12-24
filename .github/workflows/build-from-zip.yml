@@ -96,6 +96,17 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Download Sherpa-ONNX Android AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ env.PROJECT_DIR }}/app/libs"
+          AAR="${{ env.PROJECT_DIR }}/app/libs/sherpa-onnx-android.aar"
+          if [ ! -s "$AAR" ]; then
+            curl -L --fail --retry 3 -o "$AAR" "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-1.12.29.aar"
+          fi
+          ls -lh "$AAR"
+
       - name: Run unit tests and build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash

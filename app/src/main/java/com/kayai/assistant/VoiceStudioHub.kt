@@ -1094,6 +1094,30 @@ private fun MyModelsTab(
         }
     }
 
+    val sherpaImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val tmp = java.io.File(context.cacheDir, "kaya-sherpa-import.zip")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { input.copyTo(it) }
+                        } ?: error("Sherpa ZIP khul nahi paya.")
+                        try {
+                            modelStore.importSherpaZip(tmp)
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }
+                res.onSuccess { imported ->
+                    onModelsUpdated()
+                    status = "Sherpa model import ho gaya: ${imported.id} — ab Activate dabao, live voice sherpa-onnx se sunega."
+                }.onFailure { err -> status = err.message }
+            }
+        }
+    }
+
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("My Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1128,6 +1152,11 @@ private fun MyModelsTab(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("ONNX Model Import Karo (.onnx + .json)") }
+                OutlinedButton(
+                    onClick = { sherpaImportPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Sherpa-ONNX Zip Import Karo") }
                 Text(
                     "Pehle model Export kiya tha to Downloads/KayaAI/VoiceTraining mein .json file hogi — yahan import karke dobara Activate kar sakte ho.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1204,6 +1233,11 @@ private fun MyModelsTab(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) { Text("ONNX Model Import Karo (.onnx + .json)") }
+                OutlinedButton(
+                    onClick = { sherpaImportPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Sherpa-ONNX Zip Import Karo") }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }
