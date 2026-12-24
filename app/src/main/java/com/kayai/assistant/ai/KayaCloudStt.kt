@@ -49,8 +49,8 @@ object KayaCloudStt {
             out[offset + 1] = ((value shr 8) and 0xff).toByte()
         }
         putStr(0, "RIFF"); putInt(4, 36 + audioBytes); putStr(8, "WAVEfmt ")
-        putInt(12, 16); putShort(16, 1); putShort(18, 1)
-        putInt(20, sampleRate); putInt(24, sampleRate * 2); putShort(28, 2); putShort(32, 16)
+        putInt(16, 16); putShort(20, 1); putShort(22, 1)
+        putInt(24, sampleRate); putInt(28, sampleRate * 2); putShort(32, 2); putShort(34, 16)
         putStr(36, "data"); putInt(40, audioBytes)
         pcm.forEachIndexed { i, sample ->
             val v = sample.toInt()
