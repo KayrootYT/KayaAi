@@ -247,7 +247,10 @@ class KayaSharedVoiceSession(
             val text = detail.text.trim()
             // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
             // but tell the UI instead of silently ignoring the user.
-            if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) {
+            if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
+                !KayaTextSanity.isPlausible(text, model.lexiconWords)
+            ) {
+                // Low confidence OR character-soup output from a weak model: never act on it.
                 onUnclear()
                 return@launch
             }

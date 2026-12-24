@@ -428,6 +428,7 @@ private fun LiveVoiceTab(
                         transcript = text.ifBlank { "(Koi clear speech detect nahi hui)" }
                         status = "Kaya Own Model ne decode kiya."
                     }.onFailure { err ->
+                        transcript = ""
                         status = err.message
                     }
                 }

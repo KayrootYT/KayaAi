@@ -124,7 +124,9 @@ class WakeWordService : Service() {
             busy = false
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
-            if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) return@launch
+            if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
+                !KayaTextSanity.isPlausible(text, activeModel.lexiconWords)
+            ) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
     }

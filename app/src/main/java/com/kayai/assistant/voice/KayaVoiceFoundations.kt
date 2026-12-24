@@ -44,7 +44,11 @@ object KayaLiveRecognitionRouter {
     fun transcribeWithModel(model: KayaAcousticModel, wavFile: File): String {
         val features = KayaLogMelFrontend.extract(wavFile)
         require(features.isNotEmpty()) { "Audio bahut chhota tha." }
-        return model.transcribe(features)
+        val detail = model.transcribeDetailed(features)
+        val text = detail.text.trim()
+        require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+        require(KayaTextSanity.isPlausible(text, model.lexiconWords)) { ERROR_UNCLEAR }
+        return text
     }
 
     /**
@@ -56,6 +60,9 @@ object KayaLiveRecognitionRouter {
         if (features.isEmpty()) return KayaAcousticModel.Detail("", 0f, 0)
         return model.transcribeDetailed(features)
     }
+
+    const val ERROR_UNCLEAR =
+        "Model ko awaaz clear nahi mili (abhi sahi se train nahi hai). Training Center mein saaf samples se dobara train karo, phir My Models mein Activate karo."
 
     const val ERROR_NO_MODEL =
         "Koi trained aur verified Kaya model active nahi hai. Pehle Training Center mein model train karke My Models mein activate karo."
