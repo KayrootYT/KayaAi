@@ -168,7 +168,7 @@ internal class FormantSynth(private val rate: Int = 16_000) {
         fun flush() { if (word.isNotEmpty()) { wordToKeys(word.toString()).forEach { out += expand(it) }; word.clear() } }
         for (ch in text) {
             when {
-                ch.isLetter() || ch.code in 0x900..0x97F -> word.append(ch)
+                ch.isLetter() || ch.isDigit() || ch.code in 0x900..0x97F -> word.append(ch)
                 ch == '.' || ch == '!' || ch == '?' || ch == '।' -> { flush(); out += expand(".") }
                 ch == ',' || ch == ';' || ch == ':' -> { flush(); out += expand(",") }
                 ch.isWhitespace() -> { flush(); out += expand("_") }
@@ -194,7 +194,7 @@ internal class FormantSynth(private val rate: Int = 16_000) {
         }
         for (ch in text) {
             when {
-                ch.isLetter() || ch.code in 0x900..0x97F -> word.append(ch)
+                ch.isLetter() || ch.isDigit() || ch.code in 0x900..0x97F -> word.append(ch)
                 ch == '.' || ch == '!' || ch == '?' || ch == '\u0964' -> { flush(); expand(".").forEach { out += NP(it, ".", 1, false) } }
                 ch == ',' || ch == ';' || ch == ':' -> { flush(); expand(",").forEach { out += NP(it, ",", 1, false) } }
                 ch.isWhitespace() -> { flush(); expand("_").forEach { out += NP(it, "_", 1, false) } }

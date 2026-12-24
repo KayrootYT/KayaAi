@@ -19,8 +19,9 @@ class KayaSpeechTextTest {
         assertFalse(clean.contains("😀"))
         assertTrue(clean.contains("Kaya site"))
         assertTrue(clean.contains("aur"))
-        assertTrue(clean.contains("50 percent"))
+        assertTrue(clean.contains("fifty percent"))
         assertTrue(clean.contains("rupees"))
+        assertTrue(clean.contains("one hundred"))
     }
 
     @Test
