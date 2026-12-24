@@ -62,7 +62,7 @@ class KayaVoiceApiClient(context: Context) {
             connection.outputStream.use { out ->
                 out.write("--$boundary\r\n".toByteArray())
                 out.write("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n".toByteArray())
-                val safeMime = mimeType.trim().takeIf { it.matches(Regex("[A-Za-z0-9!#val safeMime = mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+/[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+")) } ?: "application/octet-stream"^_.+-]+/[A-Za-z0-9!#val safeMime = mimeType.takeIf { it.matches(Regex("[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+/[A-Za-z0-9!#out.write("Content-Type: ${mimeType.ifBlank { "application/octet-stream" }}\r\n\r\n".toByteArray())^_.+-]+")) } ?: "application/octet-stream"^_.+-]+")) } ?: "application/octet-stream"
+                val safeMime = mimeType.trim().takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*")) } ?: "application/octet-stream"
                 out.write("Content-Type: $safeMime\r\n\r\n".toByteArray())
                 out.write(audio)
                 out.write("\r\n--$boundary--\r\n".toByteArray())
