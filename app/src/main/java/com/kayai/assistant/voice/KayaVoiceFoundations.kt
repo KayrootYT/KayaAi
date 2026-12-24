@@ -14,6 +14,7 @@ object KayaSttBackend {
     const val KEY = "stt_backend"
     const val OWN = "own"
     const val CLOUD = "cloud"
+    const val KAYA_API = "kaya_api"
 
     fun read(context: Context): String =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -23,7 +24,7 @@ object KayaSttBackend {
 
     fun write(context: Context, backend: String) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, if (backend == CLOUD) CLOUD else OWN).apply()
+            .edit().putString(KEY, when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }).apply()
     }
 }
 
