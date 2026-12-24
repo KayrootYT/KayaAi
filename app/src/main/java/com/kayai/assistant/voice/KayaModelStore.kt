@@ -170,6 +170,32 @@ class KayaModelStore(context: Context) {
     fun totalStorageBytes(): Long =
         root.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
 
+    /** Imports a previously exported model JSON (e.g. from Downloads after a reinstall). */
+    fun importModel(source: File): ModelInfo {
+        require(source.isFile && source.length() > 0L) { "Model file nahi mili." }
+        val json = runCatching { JSONObject(source.readText(Charsets.UTF_8)) }
+            .getOrElse { throw IllegalArgumentException("Ye valid Kaya model JSON nahi hai.") }
+        val id = json.optString("modelId", "").trim()
+        require(id.matches(Regex("[a-zA-Z0-9._-]{2,64}"))) { "Model file me sahi modelId nahi hai." }
+        require(json.optBoolean("isTrained", false) && json.optInt("trainingSteps", 0) > 0) {
+            "Ye untrained/khaali model file hai. Pehle train kiya hua model export karke import karo."
+        }
+        val dest = File(root, "$id.json")
+        val tmp = File(root, "$id.json.tmp")
+        source.inputStream().buffered().use { input ->
+            tmp.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        if (dest.exists()) dest.delete()
+        check(tmp.renameTo(dest)) { "Model import save nahi hua." }
+        val sha = sha256(dest)
+        val hashTmp = File(root, "$id.sha256.tmp")
+        hashTmp.writeText(sha, Charsets.UTF_8)
+        val hashFile = File(root, "$id.sha256")
+        if (hashFile.exists()) hashFile.delete()
+        check(hashTmp.renameTo(hashFile)) { "Model hash save nahi hua." }
+        return inspectFile(dest) ?: error("Imported model readable nahi hai.")
+    }
+
     fun exportToDownloads(modelId: String): List<String> {
         check(Build.VERSION.SDK_INT >= 29) {
             "Download folder export Android 10+ par supported hai."

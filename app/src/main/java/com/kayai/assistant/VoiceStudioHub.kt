@@ -229,7 +229,10 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
             StudioTab.MODELS -> MyModelsTab(
                 modelStore = modelStore,
                 models = models,
-                onModelsUpdated = { refreshAll() }
+                labeledCount = samples.count { it.transcript.isNotBlank() },
+                onModelsUpdated = { refreshAll() },
+                onOpenTraining = { activeTab = StudioTab.TRAIN },
+                onOpenDataset = { activeTab = StudioTab.TRAINING_DATA }
             )
             StudioTab.PERSONALITY -> VoicePersonalityTab(store = store)
             StudioTab.STORAGE -> VoiceStorageSettingsTab(
@@ -996,16 +999,64 @@ private fun TrainingCenterTab(
 private fun MyModelsTab(
     modelStore: KayaModelStore,
     models: List<KayaModelStore.ModelInfo>,
-    onModelsUpdated: () -> Unit
+    labeledCount: Int = 0,
+    onModelsUpdated: () -> Unit,
+    onOpenTraining: () -> Unit = {},
+    onOpenDataset: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    val modelImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val tmp = java.io.File(context.cacheDir, "kaya-import-model.json")
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: error("Model file khul nahi payi.")
+                        input.use { stream -> tmp.outputStream().use { stream.copyTo(it) } }
+                        try {
+                            modelStore.importModel(tmp)
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }
+                res.onSuccess { imported ->
+                    onModelsUpdated()
+                    status = "Model import ho gaya: ${imported.id} — ab Activate dabao, live voice chalega."
+                }.onFailure { err -> status = err.message }
+            }
+        }
+    }
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("My Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (models.isEmpty()) {
-                Text("Abhi koi trained Kaya model nahi hai. Training Center mein jaakar train karo.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (labeledCount > 0) "Tumhare paas $labeledCount labeled samples hain — bas training karke model banao, phir yahan Activate karke live voice chalega."
+                    else "Dataset bhi khaali lag raha hai (0 labeled samples). Pehle awaaz record/import karo. Dhyan do: APK uninstall karke fresh install karne par app ke andar ka data (samples + models) reset ho jata hai — aage se sirf upar update install karo, uninstall mat karo.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Button(onClick = onOpenTraining, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text("Training Center Kholo")
+                }
+                OutlinedButton(onClick = onOpenDataset, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Text("Record / Import Karo (Dataset)")
+                }
+                OutlinedButton(
+                    onClick = { modelImportPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Model File Import Karo") }
+                Text(
+                    "Pehle model Export kiya tha to Downloads/KayaAI/VoiceTraining mein .json file hogi — yahan import karke dobara Activate kar sakte ho.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             models.forEach { m ->
                 GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = m.isActive) {
@@ -1067,6 +1118,11 @@ private fun MyModelsTab(
                     }
                 }
             }
+                        OutlinedButton(
+                onClick = { modelImportPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("Model File Import Karo (Downloads se)") }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }
