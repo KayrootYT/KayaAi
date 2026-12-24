@@ -167,7 +167,7 @@ object KayaCloudTts {
             }.orEmpty()
             coroutineContext.ensureActive()
             if (status !in 200..299) {
-                throw IllegalStateException("Gemini TTS HTTP $status: ${responseText.take(220)}")
+                throw IllegalStateException("Gemini TTS HTTP $status: ${errorMessageOf(responseText)}")
             }
             val root = JSONObject(responseText)
             val parts = root.optJSONArray("candidates")?.optJSONObject(0)
@@ -185,5 +185,16 @@ object KayaCloudTts {
             cancelHook?.dispose()
             connection.disconnect()
         }
+    }
+
+    fun errorMessageOf(responseText: String): String {
+        val fromApi = runCatching {
+            JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
+        }.getOrDefault("")
+        val clean = fromApi.ifBlank { responseText }
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(180)
+        return clean.ifBlank { "unknown error" }
     }
 }

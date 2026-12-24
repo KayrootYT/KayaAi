@@ -55,7 +55,7 @@ object KayaCloudStt {
     fun buildRequestJson(base64Audio: String, mimeType: String): String {
         fun esc(s: String): String = s.replace("\\", "\\\\").replace("\"", "\\\"")
         return """{"contents":[{"parts":[{"text":"${esc(PROMPT)}"},""" +
-            """"{"inlineData":{"mimeType":"${esc(mimeType)}","data":"$base64Audio"}}]}],""" +
+            """{"inlineData":{"mimeType":"${esc(mimeType)}","data":"$base64Audio"}}]}],""" +
             """"generationConfig":{"temperature":0}}"""
     }
 
@@ -106,7 +106,7 @@ object KayaCloudStt {
                 }.orEmpty()
                 coroutineContext.ensureActive()
                 if (status !in 200..299) {
-                    throw IllegalStateException("Gemini STT HTTP $status: ${responseText.take(220)}")
+                    throw IllegalStateException("Gemini STT HTTP $status: ${errorMessageOf(responseText)}")
                 }
                 val root = JSONObject(responseText)
                 val parts = root.optJSONArray("candidates")?.optJSONObject(0)
@@ -125,4 +125,16 @@ object KayaCloudStt {
                 connection.disconnect()
             }
         }
+
+    /** Extracts just the API error message (single line) instead of echoing raw JSON. */
+    fun errorMessageOf(responseText: String): String {
+        val fromApi = runCatching {
+            JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()
+        }.getOrDefault("")
+        val clean = fromApi.ifBlank { responseText }
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(180)
+        return clean.ifBlank { "unknown error" }
+    }
 }
