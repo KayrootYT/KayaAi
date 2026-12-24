@@ -27,7 +27,7 @@ class KayaCloudSttTest {
         // Regression: contents array must close before generationConfig, and no stray
         // quote may precede the inlineData object. (HTTP 400 "Invalid JSON payload".)
         assertTrue(json.contains("}}}]},\"generationConfig\""))
-        assertFalse(json.contains("\"{\"inlineData\""))
+        assertTrue(json.contains("},{\"inlineData\""))
     }
 
     @Test
