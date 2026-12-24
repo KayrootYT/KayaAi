@@ -272,6 +272,15 @@ internal fun KayaHologramAvatar(
             }
             // Tiny beauty mark (left cheek) for a lifelike touch.
             drawCircle(Color(0xFF6B3A26).copy(alpha = 0.55f), unit * 0.004f, Offset(nx(0.415f), ny(0.505f)))
+            // Fine skin texture: deterministic micro-dots (pores/faint freckles), very low alpha.
+            for (i in 0 until 42) {
+                val seedX = ((i * 37) % 100) / 100f
+                val seedY = ((i * 53) % 100) / 100f
+                val tx = nx(0.36f + seedX * 0.28f)
+                val ty = ny(0.30f + seedY * 0.27f)
+                val shade = if (i % 2 == 0) skinShadow.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.06f)
+                drawCircle(shade, unit * (0.0022f + 0.0012f * ((i * 7) % 3) / 2f), Offset(tx, ty))
+            }
 
             // ---- Eyes: almond shape, brown iris, lids by emotion/state, blink, gaze ----
             val eyeY = ny(0.395f)
@@ -351,7 +360,15 @@ internal fun KayaHologramAvatar(
                             ),
                             radius = irisR, center = Offset(ix, iy)
                         )
+                        // Dark limbal ring at the iris edge (key realism cue).
+                        drawCircle(Color(0xFF1A0D04).copy(alpha = 0.75f), irisR, Offset(ix, iy), style = Stroke(irisR * 0.22f))
                         drawCircle(Color(0xFF120A04), irisR * 0.46f, Offset(ix, iy))
+                        // Lower waterline glint.
+                        drawArc(
+                            Color.White.copy(alpha = 0.35f), 20f, 140f, false,
+                            topLeft = Offset(ix - irisR, iy - irisR), size = Size(irisR * 2, irisR * 2),
+                            style = Stroke(irisR * 0.10f)
+                        )
                         drawCircle(Color.White.copy(alpha = 0.95f), irisR * 0.24f, Offset(ix - irisR * 0.30f, iy - irisR * 0.30f))
                         drawCircle(Color.White.copy(alpha = 0.65f), irisR * 0.11f, Offset(ix + irisR * 0.28f, iy + irisR * 0.24f))
                         // Upper eyelid skin covering the top by (1-lidOpen).
@@ -386,6 +403,10 @@ internal fun KayaHologramAvatar(
                     drawPath(lowerLid, skinShadow.copy(alpha = 0.45f), style = Stroke(unit * 0.006f, cap = StrokeCap.Round))
                 }
             }
+
+            // Bindi: small deep-red dot with a tiny gold glint, sits between/above the brows.
+            drawCircle(Color(0xFF8E1F2F), unit * 0.010f, Offset(nx(0.50f), ny(0.322f)))
+            drawCircle(Color(0xFFFFD37E).copy(alpha = 0.85f), unit * 0.0035f, Offset(nx(0.496f), ny(0.319f)))
 
             // ---- Nose: soft shadow + nostrils ----
             val noseBaseY = ny(0.505f)
@@ -517,6 +538,45 @@ internal fun KayaHologramAvatar(
             }
             drawPath(rim, aura.copy(alpha = 0.55f * flicker), style = Stroke(unit * 0.010f, cap = StrokeCap.Round))
             drawPath(rim, Color.White.copy(alpha = 0.5f * flicker), style = Stroke(unit * 0.004f, cap = StrokeCap.Round))
+            // Flyaway baby hairs along the hairline and sides (thin, low alpha).
+            for (i in 0 until 10) {
+                val fx = 0.30f + i * 0.044f
+                val swayAmt = swayX * (0.6f + (i % 3) * 0.3f)
+                val fly = Path().apply {
+                    moveTo(nx(fx), ny(0.07f + (i % 2) * 0.02f))
+                    quadraticTo(
+                        nx(fx + 0.02f) + swayAmt, ny(0.13f),
+                        nx(fx + 0.035f) + swayAmt * 1.3f, ny(0.19f + (i % 3) * 0.02f)
+                    )
+                }
+                drawPath(fly, hairMid.copy(alpha = 0.5f), style = Stroke(unit * 0.0035f, cap = StrokeCap.Round))
+            }
+            // Gold jhumka earrings: stud + swinging bell drop, over the front hair.
+            for (side in listOf(-1f, 1f)) {
+                val earX = nx(0.50f + 0.185f * side)
+                val earY = ny(0.475f)
+                val swing = sin(sway * PI.toFloat() * 2f - side * 0.7f) * unit * 0.006f
+                val bellY = earY + unit * 0.028f
+                // Stud
+                drawCircle(Color(0xFFFFD37E), unit * 0.007f, Offset(earX, earY))
+                drawCircle(Color.White.copy(alpha = 0.8f), unit * 0.0025f, Offset(earX - unit * 0.002f, earY - unit * 0.002f))
+                // Chain + bell
+                drawLine(
+                    Color(0xFFFFD37E).copy(alpha = 0.9f),
+                    Offset(earX, earY + unit * 0.006f),
+                    Offset(earX + swing, bellY - unit * 0.008f),
+                    strokeWidth = unit * 0.003f, cap = StrokeCap.Round
+                )
+                val bell = Path().apply {
+                    moveTo(earX + swing - unit * 0.009f, bellY + unit * 0.010f)
+                    quadraticTo(earX + swing, bellY - unit * 0.006f, earX + swing + unit * 0.009f, bellY + unit * 0.010f)
+                    quadraticTo(earX + swing + unit * 0.011f, bellY + unit * 0.018f, earX + swing, bellY + unit * 0.020f)
+                    quadraticTo(earX + swing - unit * 0.011f, bellY + unit * 0.018f, earX + swing - unit * 0.009f, bellY + unit * 0.010f)
+                    close()
+                }
+                drawPath(bell, Brush.verticalGradient(listOf(Color(0xFFFFE3A0), Color(0xFFD9A441))))
+                drawCircle(Color(0xFFFFF0C0), unit * 0.003f, Offset(earX + swing - unit * 0.003f, bellY + unit * 0.006f))
+            }
         }
 
         // ---- Subtle hologram scanlines over hair/clothing + floating dust ----
