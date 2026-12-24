@@ -613,7 +613,7 @@ private fun MessageBubble(message: ChatMessage) {
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
-                message.text,
+                com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(message.text),
                 color = if (message.fromUser) Color.White else colors.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
                 lineHeight = 21.sp

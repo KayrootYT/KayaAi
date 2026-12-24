@@ -116,11 +116,13 @@ object KayaPersonaTracker {
         return KayaPersonaState(emotion, level) to style
     }
 
-    /** Every reply starts with [mood:level]; replaces any tag the model already wrote. */
+    /**
+     * Replies carry [mood:level] only as INTERNAL metadata (parsed for voice/avatar);
+     * the user-visible text never shows the tag. The model's own tag is stripped here.
+     */
     fun applyTag(text: String, style: KayAiSpeechStyle): String {
-        val clean = KayAiEmotionEngine.stripLeadingTag(text.trim())
-        val tag = "[${KayAiEmotionEngine.tagName(style.emotion)}:${KayAiEmotionEngine.levelForIntensity(style.intensity)}]"
-        return if (clean.isBlank()) tag else "$tag $clean"
+        @Suppress("UNUSED_PARAMETER") val unusedStyle = style
+        return KayAiEmotionEngine.stripLeadingTag(text.trim())
     }
 
     /**

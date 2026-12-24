@@ -263,14 +263,16 @@ internal class FormantSynth(private val rate: Int = 16_000) {
             for (i in 0 until seg.samples) {
                 if (i % 16 == 0) {
                     for (k2 in cur.indices) cur[k2] += (target[k2] - cur[k2]) * 0.10f
-                    formants[0].set(cur[0], 75f, rate); formants[1].set(cur[1], 105f, rate); formants[2].set(cur[2], 155f, rate)
+                    formants[0].set(cur[0], 95f, rate); formants[1].set(cur[1], 130f, rate); formants[2].set(cur[2], 190f, rate)
                     noiseRes.set(cur[5], cur[6], rate)
                 }
                 curF0 += (seg.targetF0 - curF0) * 0.03f
-                val f0 = curF0 * (1f + 0.006f * (rng.nextFloat() - 0.5f))
+                val vibrato = 1f + 0.005f * sin(2.0 * PI * 5.2 * pos / rate).toFloat()
+                val f0 = curF0 * vibrato * (1f + 0.006f * (rng.nextFloat() - 0.5f))
                 phase += f0 / rate; if (phase >= 1f) phase -= 1f
-                val pulse = if (phase < 0.45f) sin(PI * phase / 0.45).toFloat() else 0f
-                val glottal = (pulse - prevPulse) * 6f; prevPulse = pulse
+                val pulse = if (phase < 0.6f) sin(PI * phase / 0.6).toFloat() else 0f
+                val shaped = pulse * pulse
+                val glottal = (pulse - prevPulse) * 2.4f + (shaped - 0.28f) * 1.15f; prevPulse = pulse
                 var tractOut = glottal
                 for (f in formants) tractOut = f.run(tractOut)
                 val nz = noiseRes.run(rng.nextFloat() * 2f - 1f)
@@ -300,14 +302,16 @@ internal class FormantSynth(private val rate: Int = 16_000) {
             for (i in 0 until n) {
                 if (i % 16 == 0) {
                     for (k in cur.indices) cur[k] += (target[k] - cur[k]) * 0.09f
-                    formants[0].set(cur[0], 80f, rate); formants[1].set(cur[1], 110f, rate); formants[2].set(cur[2], 160f, rate)
+                    formants[0].set(cur[0], 100f, rate); formants[1].set(cur[1], 135f, rate); formants[2].set(cur[2], 195f, rate)
                     noiseRes.set(cur[5], cur[6], rate)
                 }
                 val progress = pos.toFloat() / total
-                val f0 = pitch * (1.12f - 0.3f * progress) * (1f + 0.006f * (Random.nextFloat() - 0.5f))
+                val vibrato = 1f + 0.005f * sin(2.0 * PI * 5.2 * pos / rate).toFloat()
+                val f0 = pitch * (1.12f - 0.3f * progress) * vibrato * (1f + 0.006f * (Random.nextFloat() - 0.5f))
                 phase += f0 / rate; if (phase >= 1f) phase -= 1f
-                val pulse = if (phase < 0.45f) sin(PI * phase / 0.45).toFloat() else 0f
-                val glottal = (pulse - prevPulse) * 6f; prevPulse = pulse
+                val pulse = if (phase < 0.6f) sin(PI * phase / 0.6).toFloat() else 0f
+                val shaped = pulse * pulse
+                val glottal = (pulse - prevPulse) * 2.4f + (shaped - 0.28f) * 1.15f; prevPulse = pulse
                 var tract = glottal
                 for (f in formants) tract = f.run(tract)
                 val nz = noiseRes.run(Random.nextFloat() * 2f - 1f)
