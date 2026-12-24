@@ -202,6 +202,7 @@ internal fun HomeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         KayaHologramAvatar(
+                            male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
                             state = KayaVoiceState.IDLE,
                             level = 0.12f,
                             accent = Color(0xFF6FE7FF),

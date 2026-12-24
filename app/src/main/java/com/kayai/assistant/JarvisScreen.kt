@@ -279,6 +279,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             KayaHologramAvatar(
+                male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
                 state = state,
                 level = level,
                 accent = accent,

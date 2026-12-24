@@ -1139,6 +1139,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            KayaCharacterPicker()
             Text("Voice Personality & Own TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 "Kaya ka apna offline TTS: sentence punctuation ke hisaab se pauses, speed aur pitch plan hote hain, phir pure-Kotlin formant synthesizer PCM AudioTrack par stream karta hai. Neeche tum apne dataset se neural prosody voice train kar sakte ho — model tumhari pitch, rate aur intonation seekhega. Ye abhi bhi synthetic awaaz hai (human clone nahi); Android system TTS ya online voice use nahi hota.",

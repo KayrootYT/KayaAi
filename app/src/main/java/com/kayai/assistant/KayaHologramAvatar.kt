@@ -47,6 +47,7 @@ internal fun KayaHologramAvatar(
     accent: Color,
     modifier: Modifier = Modifier,
     emotion: KayAiEmotion = KayAiEmotion.NEUTRAL,
+    male: Boolean = false,
 ) {
     val motion = rememberInfiniteTransition(label = "kaya-portrait-motion")
     val breathe by motion.animateFloat(
@@ -167,12 +168,15 @@ internal fun KayaHologramAvatar(
 
         rotate(degrees = headTilt, pivot = Offset(cx, ny(0.40f))) {
             // ---- Back hair mass (soft-focus edge via wide translucent stroke first) ----
+            val hairSideY = if (male) 0.40f else 0.52f
+            val hairLowY = if (male) 0.54f else 0.90f
+            val hairBottomY = if (male) 0.58f else 0.97f
             val backHair = Path().apply {
                 moveTo(nx(0.50f), ny(0.03f))
-                cubicTo(nx(0.78f), ny(0.04f), nx(0.88f), ny(0.24f), nx(0.86f) + swayX * 0.6f, ny(0.52f))
-                cubicTo(nx(0.84f), ny(0.72f), nx(0.76f), ny(0.90f), nx(0.66f), ny(0.97f))
-                lineTo(nx(0.34f), ny(0.97f))
-                cubicTo(nx(0.24f), ny(0.90f), nx(0.16f), ny(0.72f), nx(0.14f) - swayX * 0.6f, ny(0.52f))
+                cubicTo(nx(0.78f), ny(0.04f), nx(0.88f), ny(0.24f), nx(0.86f) + swayX * 0.6f, ny(hairSideY))
+                cubicTo(nx(0.84f), ny((hairSideY + hairLowY) / 2f), nx(0.76f), ny(hairLowY), nx(0.66f), ny(hairBottomY))
+                lineTo(nx(0.34f), ny(hairBottomY))
+                cubicTo(nx(0.24f), ny(hairLowY), nx(0.16f), ny((hairSideY + hairLowY) / 2f), nx(0.14f) - swayX * 0.6f, ny(hairSideY))
                 cubicTo(nx(0.12f), ny(0.24f), nx(0.22f), ny(0.04f), nx(0.50f), ny(0.03f))
                 close()
             }
@@ -257,12 +261,13 @@ internal fun KayaHologramAvatar(
                 )
             }
 
-            // Blush (stronger for shy/joy/affection).
-            val blushAlpha = when (emotion) {
+            // Blush (stronger for shy/joy/affection; subtle for the male character).
+            var blushAlpha = when (emotion) {
                 KayAiEmotion.SHY, KayAiEmotion.AFFECTION -> 0.42f
                 KayAiEmotion.JOY, KayAiEmotion.PLAYFUL, KayAiEmotion.EXCITEMENT -> 0.34f
                 else -> 0.20f
             }
+            if (male) blushAlpha *= 0.35f
             for (side in listOf(-1f, 1f)) {
                 val bx = nx(0.50f + 0.125f * side)
                 drawOval(
@@ -404,9 +409,11 @@ internal fun KayaHologramAvatar(
                 }
             }
 
-            // Bindi: small deep-red dot with a tiny gold glint, sits between/above the brows.
-            drawCircle(Color(0xFF8E1F2F), unit * 0.010f, Offset(nx(0.50f), ny(0.322f)))
-            drawCircle(Color(0xFFFFD37E).copy(alpha = 0.85f), unit * 0.0035f, Offset(nx(0.496f), ny(0.319f)))
+            // Bindi (female character only): small deep-red dot with a tiny gold glint.
+            if (!male) {
+                drawCircle(Color(0xFF8E1F2F), unit * 0.010f, Offset(nx(0.50f), ny(0.322f)))
+                drawCircle(Color(0xFFFFD37E).copy(alpha = 0.85f), unit * 0.0035f, Offset(nx(0.496f), ny(0.319f)))
+            }
 
             // ---- Nose: soft shadow + nostrils ----
             val noseBaseY = ny(0.505f)
@@ -471,7 +478,10 @@ internal fun KayaHologramAvatar(
             }
             drawPath(
                 lowerLip,
-                Brush.verticalGradient(listOf(Color(0xFFDD7A7E), Color(0xFFC25560)), startY = mouthY, endY = mouthY + figH * 0.03f)
+                Brush.verticalGradient(
+                    if (male) listOf(Color(0xFFB07A6E), Color(0xFF96604F)) else listOf(Color(0xFFDD7A7E), Color(0xFFC25560)),
+                    startY = mouthY, endY = mouthY + figH * 0.03f
+                )
             )
             drawOval(
                 Color.White.copy(alpha = 0.35f),
@@ -488,7 +498,10 @@ internal fun KayaHologramAvatar(
             }
             drawPath(
                 upperLip,
-                Brush.verticalGradient(listOf(Color(0xFFE58A8A), Color(0xFFC85A63)), startY = mouthY - figH * 0.02f, endY = mouthY)
+                Brush.verticalGradient(
+                    if (male) listOf(Color(0xFFB98A76), Color(0xFF9C6A58)) else listOf(Color(0xFFE58A8A), Color(0xFFC85A63)),
+                    startY = mouthY - figH * 0.02f, endY = mouthY
+                )
             )
             // Mouth line.
             val mouthLine = Path().apply {
@@ -514,7 +527,7 @@ internal fun KayaHologramAvatar(
             }
             drawPath(shine, hairLight.copy(alpha = 0.35f), style = Stroke(unit * 0.035f, cap = StrokeCap.Round))
             // Wavy locks over shoulders, swaying gently.
-            val lockStarts = listOf(0.24f, 0.31f, 0.69f, 0.76f, 0.28f, 0.72f)
+            val lockStarts = if (male) emptyList() else listOf(0.24f, 0.31f, 0.69f, 0.76f, 0.28f, 0.72f)
             lockStarts.forEachIndexed { li, fx ->
                 val dir = if (fx < 0.5f) -1f else 1f
                 val swayAmt = swayX * (1.1f + li * 0.12f) * dir * -1f
@@ -538,8 +551,8 @@ internal fun KayaHologramAvatar(
             }
             drawPath(rim, aura.copy(alpha = 0.55f * flicker), style = Stroke(unit * 0.010f, cap = StrokeCap.Round))
             drawPath(rim, Color.White.copy(alpha = 0.5f * flicker), style = Stroke(unit * 0.004f, cap = StrokeCap.Round))
-            // Flyaway baby hairs along the hairline and sides (thin, low alpha).
-            for (i in 0 until 10) {
+            // Flyaway baby hairs along the hairline and sides (female character).
+            if (!male) for (i in 0 until 10) {
                 val fx = 0.30f + i * 0.044f
                 val swayAmt = swayX * (0.6f + (i % 3) * 0.3f)
                 val fly = Path().apply {
@@ -551,8 +564,8 @@ internal fun KayaHologramAvatar(
                 }
                 drawPath(fly, hairMid.copy(alpha = 0.5f), style = Stroke(unit * 0.0035f, cap = StrokeCap.Round))
             }
-            // Gold jhumka earrings: stud + swinging bell drop, over the front hair.
-            for (side in listOf(-1f, 1f)) {
+            // Gold jhumka earrings (female character): stud + swinging bell drop, over the front hair.
+            if (!male) for (side in listOf(-1f, 1f)) {
                 val earX = nx(0.50f + 0.185f * side)
                 val earY = ny(0.475f)
                 val swing = sin(sway * PI.toFloat() * 2f - side * 0.7f) * unit * 0.006f
@@ -620,5 +633,29 @@ internal fun KayaHologramAvatar(
                 cornerRadius = CornerRadius(spacing * 0.28f)
             )
         }
+    }
+}
+
+/** Selectable AI assistant characters (VoisLabs-style picker: round portraits, Male/Female). */
+enum class KayaAvatarCharacter(val label: String, val gender: String, val tagline: String) {
+    FEMALE("Kaya", "Female", "Garam-dil, chulbuli AI companion"),
+    MALE("Kabir", "Male", "Shaant, samajhdaar AI companion"),
+}
+
+object KayaAvatarCharacterPref {
+    private const val PREFS = "kayai_voice_studio"
+    private const val KEY = "avatar_character"
+
+    fun read(context: android.content.Context): KayaAvatarCharacter {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .getString(KEY, KayaAvatarCharacter.FEMALE.name)
+        return runCatching { KayaAvatarCharacter.valueOf(raw ?: KayaAvatarCharacter.FEMALE.name) }
+            .getOrDefault(KayaAvatarCharacter.FEMALE)
+    }
+
+    fun write(context: android.content.Context, character: KayaAvatarCharacter) {
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY, character.name).apply()
     }
 }
