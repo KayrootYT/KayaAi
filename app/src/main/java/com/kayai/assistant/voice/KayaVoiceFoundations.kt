@@ -22,14 +22,11 @@ object KayaLiveRecognitionRouter {
 
     fun activeModelInfo(context: Context): KayaModelStore.ModelInfo? =
         KayaModelStore(context).listModels().firstOrNull {
-            it.isActive && it.isTrained && it.isComplete
+            it.isActive && it.isTrained
         }
 
-    fun hasUsableActiveModel(context: Context): Boolean {
-        val store = KayaModelStore(context)
-        val info = activeModelInfo(context) ?: return false
-        return store.verifyIntegrity(info.id)
-    }
+    fun hasUsableActiveModel(context: Context): Boolean =
+        runCatching { KayaModelStore(context).loadActiveTrainedModel() }.getOrNull() != null
 
     /**
      * Transcribes a detected VAD utterance WAV using Kaya's active trained + verified model.

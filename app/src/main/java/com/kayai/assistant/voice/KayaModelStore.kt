@@ -69,13 +69,13 @@ class KayaModelStore(context: Context) {
         require(info.isTrained && info.trainingSteps > 0) {
             "Untrained model ko live recognition ke liye activate nahi kar sakte."
         }
-        require(info.isComplete) {
-            "Adhura checkpoint activate nahi ho sakta. Pehle training complete/resume karo."
-        }
+        // Incomplete checkpoints and legacy models can also be activated for testing;
+        // the UI warns about quality/completeness instead of blocking (blocking here is
+        // what made previously trained models look like "model nahi hai").
         // Quality gate is a WARNING, not a hard block: a complete trained model can be
         // activated and tested live even if its CER/WER is poor. The UI shows the reason.
         // (Hard-blocking here made trained models unusable and live voice always fail.)
-        check(verifyIntegrity(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }
+        check(integritySatisfied(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }
         prefs.edit().putString(KEY_ACTIVE_MODEL, clean).apply()
     }
 
@@ -111,10 +111,17 @@ class KayaModelStore(context: Context) {
             .orEmpty()
     }
 
+    /** Legacy model files saved before SHA sidecars existed load fine; a present-but-wrong SHA still blocks. */
+    fun integritySatisfied(modelId: String): Boolean {
+        val hashFile = File(root, "$modelId.sha256")
+        if (!hashFile.isFile) return true
+        return verifyIntegrity(modelId)
+    }
+
     fun loadModel(modelId: String): KayaAcousticModel? {
         val file = File(root, "$modelId.json")
         if (!file.isFile) return null
-        if (!verifyIntegrity(modelId)) return null
+        if (!integritySatisfied(modelId)) return null
         return runCatching {
             KayaAcousticModel.fromJson(JSONObject(file.readText(Charsets.UTF_8)))
         }.getOrNull()
@@ -127,7 +134,9 @@ class KayaModelStore(context: Context) {
     fun loadActiveTrainedModel(): KayaAcousticModel? {
         val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
         val info = listModels().firstOrNull { it.id == id } ?: return null
-        if (!info.isTrained || info.trainingSteps <= 0 || !info.isComplete) return null
+        if (!info.isTrained || info.trainingSteps <= 0) return null
+        // Any trained active model loads (complete, legacy, or checkpoint activated by the
+        // user); quality/completeness warnings live in the UI, not as a hard gate here.
         val model = loadModel(id) ?: return null
         return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
@@ -202,9 +211,15 @@ class KayaModelStore(context: Context) {
         val testCer = json.optDouble("testCer", -1.0).toFloat()
         val testWer = json.optDouble("testWer", -1.0).toFloat()
         val testSamples = json.optInt("testSamples", 0)
-        val completed = json.optBoolean("completed", false) && trained && testSamples > 0 &&
-            cer.isFinite() && cer >= 0f && testCer.isFinite() && testCer >= 0f &&
-            valWer.isFinite() && valWer >= 0f && testWer.isFinite() && testWer >= 0f
+        val completed = KayaModelQuality.isCompleteModel(
+            trained = trained,
+            trainingSteps = steps,
+            hasCompletedField = json.has("completed"),
+            completedField = json.optBoolean("completed", false),
+            testSamples = testSamples,
+            validationCer = if (cer >= 0f) cer else Float.NaN,
+            testCer = if (testCer >= 0f) testCer else Float.NaN,
+        )
         val metrics = mutableMapOf<String, KayaSpeechMetrics>()
         json.optJSONObject("languageMetrics")?.let { obj ->
             val keys = obj.keys()
@@ -241,7 +256,7 @@ class KayaModelStore(context: Context) {
             isTrained = trained,
             isComplete = completed,
             sha256 = sha256(file),
-            isActive = id == activeId && completed,
+            isActive = id == activeId && trained,
             languageMetrics = metrics,
         )
         info

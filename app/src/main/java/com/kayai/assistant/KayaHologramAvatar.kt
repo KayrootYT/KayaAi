@@ -531,12 +531,13 @@ internal fun KayaHologramAvatar(
             lockStarts.forEachIndexed { li, fx ->
                 val dir = if (fx < 0.5f) -1f else 1f
                 val swayAmt = swayX * (1.1f + li * 0.12f) * dir * -1f
+                val waveSign = if (li % 2 == 0) 1f else -1f
                 val lock = Path().apply {
                     moveTo(nx(fx), ny(0.14f))
                     cubicTo(
-                        nx(fx + 0.03f * dir), ny(0.38f),
-                        nx(fx - 0.02f * dir) + swayAmt, ny(0.62f),
-                        nx(fx + 0.02f * dir) + swayAmt * 1.2f, ny(0.92f)
+                        nx(fx + 0.055f * dir * waveSign), ny(0.38f),
+                        nx(fx - 0.045f * dir * waveSign) + swayAmt, ny(0.62f),
+                        nx(fx + 0.035f * dir * waveSign) + swayAmt * 1.2f, ny(0.92f)
                     )
                 }
                 drawPath(lock, hairDeep.copy(alpha = 0.85f), style = Stroke(unit * 0.026f, cap = StrokeCap.Round))

@@ -357,6 +357,27 @@ object KayaModelQuality {
             testWer <= MAX_ACTIVATION_WER
     }
 
+    /**
+     * Completion check that also understands legacy model files: saves from before the
+     * completion-metadata fields existed have no "completed" key and were final models,
+     * so a trained legacy file counts as complete. Newer saves carry the field explicitly.
+     */
+    fun isCompleteModel(
+        trained: Boolean,
+        trainingSteps: Int,
+        hasCompletedField: Boolean,
+        completedField: Boolean,
+        testSamples: Int,
+        validationCer: Float,
+        testCer: Float,
+    ): Boolean {
+        if (!trained || trainingSteps <= 0) return false
+        if (!hasCompletedField) return true
+        if (!completedField) return false
+        return testSamples > 0 && validationCer.isFinite() && validationCer >= 0f &&
+            testCer.isFinite() && testCer >= 0f
+    }
+
     fun rejectionReason(
         validationCer: Float,
         validationWer: Float,

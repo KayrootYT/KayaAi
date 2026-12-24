@@ -213,4 +213,19 @@ class KayaDatasetPolicyTest {
         assertTrue(slices[0].split(' ').size >= slices[1].split(' ').size)
         assertEquals(emptyList<String>(), KayaDatasetPolicy.splitTranscriptAcrossChunks("test", emptyList()))
     }
+
+    @Test
+    fun legacyTrainedModelsWithoutCompletionFieldCountAsComplete() {
+        // Legacy final saves (most user models from before completion metadata):
+        assertTrue(KayaModelQuality.isCompleteModel(true, 120, false, false, 0, Float.NaN, Float.NaN))
+        // Untrained never complete:
+        assertFalse(KayaModelQuality.isCompleteModel(false, 0, false, false, 0, Float.NaN, Float.NaN))
+        assertFalse(KayaModelQuality.isCompleteModel(true, 0, false, false, 0, Float.NaN, Float.NaN))
+        // Newer explicit-complete saves need test split + finite metrics:
+        assertTrue(KayaModelQuality.isCompleteModel(true, 50, true, true, 4, 0.4f, 0.5f))
+        assertFalse(KayaModelQuality.isCompleteModel(true, 50, true, true, 0, 0.4f, 0.5f))
+        assertFalse(KayaModelQuality.isCompleteModel(true, 50, true, true, 4, Float.NaN, 0.5f))
+        // Explicit incomplete checkpoint stays incomplete (resumable, not final):
+        assertFalse(KayaModelQuality.isCompleteModel(true, 50, true, false, 4, 0.4f, 0.5f))
+    }
 }
