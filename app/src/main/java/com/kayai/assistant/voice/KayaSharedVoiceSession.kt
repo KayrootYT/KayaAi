@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.KayaCloudStt
+import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,7 @@ class KayaSharedVoiceSession(
     private var startingJob: Job? = null
     private var activeModel: KayaAcousticModel? = null
     @Volatile private var cloudSttKey: String? = null
+    @Volatile private var kayaApiSttEnabled: Boolean = false
     private var vad: KayAiLiveAudioVad? = null
     private var pendingManual: Pair<String, String?>? = null
 
@@ -134,6 +136,24 @@ class KayaSharedVoiceSession(
         core.clearError()
         startingJob?.cancel()
         startingJob = scope.launch {
+            if (KayaSttBackend.read(app) == KayaSttBackend.KAYA_API) {
+                val health = withContext(Dispatchers.IO) {
+                    runCatching { kotlinx.coroutines.runBlocking { KayaVoiceApiClient(app).health() } }
+                }
+                if (!active || released) return@launch
+                val result = health.getOrNull()
+                if (result == null) {
+                    failSession(health.exceptionOrNull()?.message ?: "Kaya API connect nahi hua.")
+                } else if (!result.optBoolean("asr_ready", false)) {
+                    failSession("Kaya API connected hai, lekin server par ASR model load nahi hai.")
+                } else {
+                    cloudSttKey = null
+                    kayaApiSttEnabled = true
+                    beginCapture(null)
+                }
+                return@launch
+            }
+            kayaApiSttEnabled = false
             if (KayaSttBackend.isCloud(app)) {
                 val key = withContext(Dispatchers.IO) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()
@@ -296,7 +316,8 @@ class KayaSharedVoiceSession(
         val turn = core.currentTurn() ?: return
         val model = activeModel
         val cloudKey = cloudSttKey
-        if (model == null && cloudKey == null) return
+        val useKayaApi = kayaApiSttEnabled
+        if (model == null && cloudKey == null && !useKayaApi) return
         // Show THINKING while transcription runs (cloud can take seconds) instead of
         // the screen sitting on LISTENING with no feedback. Core state stays LISTENING
         // until a transcript is accepted, so turn guards still work.
@@ -305,19 +326,33 @@ class KayaSharedVoiceSession(
         scope.launch {
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
-                    if (cloudKey != null) {
-                        val cloudText = kotlinx.coroutines.runBlocking {
-                            withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
-                                KayaCloudStt.transcribePcm(pcm, cloudKey)
-                            } ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
-                        }.trim()
-                        KayaAcousticModel.Detail(
-                            text = cloudText,
-                            confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
-                            frames = pcm.size / 160,
-                        )
-                    } else {
-                        KayaLiveRecognitionRouter.transcribePcm16(model!!, pcm)
+                    when {
+                        useKayaApi -> {
+                            val wav = KayaCloudStt.buildWav(pcm)
+                            val apiText = kotlinx.coroutines.runBlocking {
+                                withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                    KayaVoiceApiClient(app).transcribe(wav, "audio/wav", "hi-IN", "live-utterance.wav")
+                                } ?: error("Kaya API STT timeout hua.")
+                            }.trim()
+                            KayaAcousticModel.Detail(
+                                text = apiText,
+                                confidence = if (KayaTextSanity.isPlausible(apiText)) 0.9f else 0.1f,
+                                frames = pcm.size / 160,
+                            )
+                        }
+                        cloudKey != null -> {
+                            val cloudText = kotlinx.coroutines.runBlocking {
+                                withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                    KayaCloudStt.transcribePcm(pcm, cloudKey)
+                                } ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
+                            }.trim()
+                            KayaAcousticModel.Detail(
+                                text = cloudText,
+                                confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
+                                frames = pcm.size / 160,
+                            )
+                        }
+                        else -> KayaLiveRecognitionRouter.transcribePcm16(model!!, pcm)
                     }
                 }
             }
@@ -425,6 +460,7 @@ class KayaSharedVoiceSession(
         runCatching { capture?.stop() }
         activeModel = null
         cloudSttKey = null
+        kayaApiSttEnabled = false
         core.stop()
         onState(KayaVoiceState.IDLE)
     }
@@ -444,6 +480,7 @@ class KayaSharedVoiceSession(
         runCatching { capture?.stop() }
         activeModel = null
         cloudSttKey = null
+        kayaApiSttEnabled = false
         core.fail()
         onState(KayaVoiceState.ERROR)
         onError(message ?: "Voice session error.")
