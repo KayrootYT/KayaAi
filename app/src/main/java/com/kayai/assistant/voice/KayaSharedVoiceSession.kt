@@ -7,7 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.security.SecureSecretStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,7 @@ class KayaSharedVoiceSession(
     @Volatile private var activeJob: Job? = null
     private var startingJob: Job? = null
     private var activeModel: KayaAcousticModel? = null
+    @Volatile private var cloudSttKey: String? = null
     private var vad: KayAiLiveAudioVad? = null
     private var pendingManual: Pair<String, String?>? = null
 
@@ -96,6 +99,20 @@ class KayaSharedVoiceSession(
         core.clearError()
         startingJob?.cancel()
         startingJob = scope.launch {
+            if (KayaSttBackend.isCloud(app)) {
+                val key = withContext(Dispatchers.IO) {
+                    runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()
+                }?.takeIf { it.isNotBlank() }
+                if (!active || released) return@launch
+                if (key == null) {
+                    failSession("Cloud voice ke liye Gemini API key chahiye. Settings mein Gemini key daalo, ya apna model train karke Activate karo.")
+                } else {
+                    cloudSttKey = key
+                    beginCapture(null)
+                }
+                return@launch
+            }
+            cloudSttKey = null
             val modelResult = withContext(Dispatchers.IO) {
                 runCatching {
                     KayaModelStore(app).loadActiveTrainedModel()
@@ -109,7 +126,7 @@ class KayaSharedVoiceSession(
         return true
     }
 
-    private fun beginCapture(model: KayaAcousticModel) {
+    private fun beginCapture(model: KayaAcousticModel?) {
         if (!active || released) return
         activeModel = model
         val capture = KayAiLiveAudioVad(
@@ -235,10 +252,25 @@ class KayaSharedVoiceSession(
         state = core.state()
         if (state != KayaVoiceState.LISTENING) return
         val turn = core.currentTurn() ?: return
-        val model = activeModel ?: return
+        val model = activeModel
+        val cloudKey = cloudSttKey
+        if (model == null && cloudKey == null) return
         scope.launch {
             val detailResult = withContext(Dispatchers.Default) {
-                runCatching { KayaLiveRecognitionRouter.transcribePcm16(model, pcm) }
+                runCatching {
+                    if (cloudKey != null) {
+                        val cloudText = kotlinx.coroutines.runBlocking {
+                            KayaCloudStt.transcribePcm(pcm, cloudKey)
+                        }.trim()
+                        KayaAcousticModel.Detail(
+                            text = cloudText,
+                            confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
+                            frames = pcm.size / 160,
+                        )
+                    } else {
+                        KayaLiveRecognitionRouter.transcribePcm16(model!!, pcm)
+                    }
+                }
             }
             if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) {
                 return@launch
@@ -248,7 +280,7 @@ class KayaSharedVoiceSession(
             // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
             // but tell the UI instead of silently ignoring the user.
             if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, model.lexiconWords)
+                !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: emptySet())
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
                 onUnclear()
@@ -330,6 +362,7 @@ class KayaSharedVoiceSession(
         vad = null
         runCatching { capture?.stop() }
         activeModel = null
+        cloudSttKey = null
         core.stop()
         onState(KayaVoiceState.IDLE)
     }
@@ -347,6 +380,7 @@ class KayaSharedVoiceSession(
         vad = null
         runCatching { capture?.stop() }
         activeModel = null
+        cloudSttKey = null
         core.fail()
         onState(KayaVoiceState.ERROR)
         onError(message ?: "Voice session error.")

@@ -17,6 +17,8 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.MainActivity
+import com.kayai.assistant.ai.KayaCloudStt
+import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.WakeSignal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,7 @@ class WakeWordService : Service() {
     private val wakeWordGate = KayAiWakeWordGate()
     private var vad: KayAiLiveAudioVad? = null
     private var model: KayaAcousticModel? = null
+    @Volatile private var cloudKey: String? = null
     private var running = false
     private var busy = false
 
@@ -84,6 +87,19 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         scope.launch {
+            if (KayaSttBackend.isCloud(this@WakeWordService)) {
+                val key = withContext(Dispatchers.IO) {
+                    runCatching { SecureSecretStore(this@WakeWordService).get("gemini.api_key") }.getOrNull()
+                }?.takeIf { it.isNotBlank() }
+                if (!running) return@launch
+                if (key == null) {
+                    reportErrorAndStop("Cloud wake voice ke liye Gemini API key chahiye. Settings mein key daalo.")
+                } else {
+                    cloudKey = key
+                    beginCapture(null)
+                }
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     KayaModelStore(this@WakeWordService).loadActiveTrainedModel()
@@ -97,7 +113,7 @@ class WakeWordService : Service() {
         return START_STICKY
     }
 
-    private fun beginCapture(activeModel: KayaAcousticModel) {
+    private fun beginCapture(activeModel: KayaAcousticModel?) {
         if (!running) return
         model = activeModel
         busy = false
@@ -115,17 +131,30 @@ class WakeWordService : Service() {
 
     private fun handleUtterance(pcm: ShortArray) {
         if (!running || busy) return
-        val activeModel = model ?: return
+        val activeModel = model
+        val key = cloudKey
+        if (activeModel == null && key == null) return
         busy = true
         scope.launch {
             val detail = withContext(Dispatchers.Default) {
-                runCatching { KayaLiveRecognitionRouter.transcribePcm16(activeModel, pcm) }.getOrNull()
+                runCatching {
+                    if (key != null) {
+                        val cloudText = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(pcm, key) }.trim()
+                        KayaAcousticModel.Detail(
+                            cloudText,
+                            if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
+                            pcm.size / 160,
+                        )
+                    } else {
+                        KayaLiveRecognitionRouter.transcribePcm16(activeModel!!, pcm)
+                    }
+                }.getOrNull()
             }
             busy = false
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
             if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, activeModel.lexiconWords)
+                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: emptySet())
             ) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
@@ -167,6 +196,7 @@ class WakeWordService : Service() {
         vad = null
         runCatching { capture?.stop() }
         model = null
+        cloudKey = null
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }

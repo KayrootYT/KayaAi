@@ -416,6 +416,7 @@ private fun LiveVoiceTab(
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     var vadState by remember { mutableStateOf(KayAiLiveAudioVad.State.IDLE) }
+    var sttBackend by remember { mutableStateOf(com.kayai.assistant.voice.KayaSttBackend.read(context)) }
     var transcript by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
@@ -460,7 +461,35 @@ private fun LiveVoiceTab(
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
-            GlassPill(label = "Kaya Own CTC Model", accent = colors.primary, active = true, onClick = {})
+            Text("Sunne wala model (STT) chuno:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill(
+                    label = "Apna Model (Offline)",
+                    accent = colors.primary,
+                    active = sttBackend != com.kayai.assistant.voice.KayaSttBackend.CLOUD,
+                    onClick = {
+                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                    }
+                )
+                GlassPill(
+                    label = "Cloud Voice (Gemini)",
+                    accent = colors.primary,
+                    active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD,
+                    onClick = {
+                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.CLOUD
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                        status = "Cloud voice select ho gaya — internet + Gemini key lagegi. Ab mic test karo ya Jarvis par mic chalao."
+                    }
+                )
+            }
+            if (sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD) {
+                Text(
+                    "Cloud sunna Gemini se hoga (internet + tumhari key, Google charge karega). Apna model train ho jaye to Offline par wapas aa sakte ho.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             if (!hasTrainedModel) {
                 Text(
                     "Abhi koi trained + quality-gated Kaya model active nahi hai. Pehle Training Center mein model train karo aur My Models mein activate karo.",
@@ -1044,6 +1073,14 @@ private fun MyModelsTab(
                 Button(onClick = onOpenTraining, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Text("Training Center Kholo")
                 }
+                OutlinedButton(
+                    onClick = {
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                        status = "Cloud voice (Gemini) select ho gaya — Voice screen par mic chalao, internet + Gemini key lagegi."
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Ya Cloud Voice Chalao (Bina Training)") }
                 OutlinedButton(onClick = onOpenDataset, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Text("Record / Import Karo (Dataset)")
                 }

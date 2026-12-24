@@ -8,6 +8,25 @@ import java.io.File
  * The live pipeline is intentionally single-backend: Kaya's own trained CTC model.
  * Android SpeechRecognizer is never used as a hidden fallback.
  */
+/** User-selectable speech-to-text backend: own offline model vs Gemini cloud. */
+object KayaSttBackend {
+    const val PREFS = "kayai_voice_studio"
+    const val KEY = "stt_backend"
+    const val OWN = "own"
+    const val CLOUD = "cloud"
+
+    fun read(context: Context): String =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, OWN) ?: OWN
+
+    fun isCloud(context: Context): Boolean = read(context) == CLOUD
+
+    fun write(context: Context, backend: String) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, if (backend == CLOUD) CLOUD else OWN).apply()
+    }
+}
+
 object KayaLiveRecognitionRouter {
     // Live pipeline is single-backend: Kaya's own trained CTC model. Clear any legacy
     // Android-system preference from old installs so it can never be used as a fallback.
@@ -33,9 +52,20 @@ object KayaLiveRecognitionRouter {
      * Returns an honest error message if no verified/quality-gated model is active.
      */
     fun transcribeWithKayaModel(context: Context, wavFile: File): Result<String> = runCatching {
-        val model = KayaModelStore(context).loadActiveTrainedModel()
-            ?: error(ERROR_NO_MODEL)
-        transcribeWithModel(model, wavFile)
+        if (KayaSttBackend.isCloud(context)) {
+            val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
+                ?.takeIf { it.isNotBlank() }
+                ?: error("Cloud voice ke liye Gemini API key chahiye. Settings mein Gemini key daalo.")
+            val text = kotlinx.coroutines.runBlocking {
+                com.kayai.assistant.ai.KayaCloudStt.transcribeBytes(wavFile.readBytes(), "audio/wav", key)
+            }.trim()
+            require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
+            text
+        } else {
+            val model = KayaModelStore(context).loadActiveTrainedModel()
+                ?: error(ERROR_NO_MODEL)
+            transcribeWithModel(model, wavFile)
+        }
     }
 
     fun transcribeWithModel(model: KayaAcousticModel, wavFile: File): String {

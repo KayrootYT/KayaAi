@@ -243,7 +243,14 @@ private fun KayAiApp() {
                                 onOpenSettings = { liveVoiceOpen = false; destination = Destination.SETTINGS }
                             )
                             Destination.VOICE -> if (liveVoiceOpen) {
-                                JarvisScreen(onClose = { liveVoiceOpen = false; destination = Destination.CHAT })
+                                JarvisScreen(
+                                    onClose = { liveVoiceOpen = false; destination = Destination.CHAT },
+                                    onOpenVoiceStudio = { tab ->
+                                        voiceStudioTab = tab
+                                        liveVoiceOpen = false
+                                        destination = Destination.VOICE
+                                    }
+                                )
                             } else {
                                 VoiceStudioScreen(initialTab = voiceStudioTab)
                             }
