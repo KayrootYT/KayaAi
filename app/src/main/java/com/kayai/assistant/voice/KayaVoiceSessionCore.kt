@@ -208,3 +208,14 @@ class KayaOverlayWakeGate(
         )
     }
 }
+
+/** Acceptance gate for one decoded utterance: blank/low-confidence/noise results are rejected. */
+object KayaAsrGate {
+    const val MIN_CONFIDENCE = 0.18f
+
+    fun isAcceptable(text: String, confidence: Float, frames: Int): Boolean =
+        text.isNotBlank() && frames > 0 && confidence.isFinite() && confidence >= MIN_CONFIDENCE
+
+    /** True when the result carries no usable speech (silence/noise/low confidence). */
+    fun isUnclear(text: String, confidence: Float, frames: Int): Boolean = !isAcceptable(text, confidence, frames)
+}

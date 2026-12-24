@@ -103,6 +103,7 @@ class MayaOverlayService : Service() {
                 lastReplyEmotion = item.style.emotion
             },
             onError = { message -> setVisualState(OverlayState.ERROR, message?.take(90) ?: "Voice error") },
+            onUnclear = { setVisualState(OverlayState.LISTENING, "Awaaz clear nahi mili — phir bolo") },
             responder = { command -> respond(command) },
         )
         session = voiceSession

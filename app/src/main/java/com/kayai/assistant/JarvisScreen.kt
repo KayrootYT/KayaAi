@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +72,9 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                 trace = item.trace
             },
             onError = { message -> errorText = message ?: "Voice session error." },
+            onUnclear = {
+                heard = "Awaaz clear nahi mili… mic ke paas se saaf bolo."
+            },
             onLevel = { value -> level = value },
             responder = { command ->
                 val action = PhoneActionDispatcher.execute(context, command)
@@ -112,11 +117,13 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         }
     }
 
+    val haptic = LocalHapticFeedback.current
     fun toggleMic() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         session.onMicTap()
     }
 

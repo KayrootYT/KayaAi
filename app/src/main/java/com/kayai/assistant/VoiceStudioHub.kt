@@ -653,13 +653,15 @@ private fun DatasetManagerTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<LocalVoiceLearningStore.Sample?>(null) }
+    var showAllSamples by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Dataset Manager (${samples.size} samples)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            samples.take(15).forEach { item ->
+            val visibleSamples = if (showAllSamples) samples else samples.take(15)
+            visibleSamples.forEach { item ->
                 GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -682,6 +684,13 @@ private fun DatasetManagerTab(
                         }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
                     }
                 }
+            }
+            if (samples.size > 15) {
+                OutlinedButton(
+                    onClick = { showAllSamples = !showAllSamples },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(if (showAllSamples) "Kam samples dikhao" else "Saare ${samples.size} samples dikhao") }
             }
             Button(
                 onClick = {

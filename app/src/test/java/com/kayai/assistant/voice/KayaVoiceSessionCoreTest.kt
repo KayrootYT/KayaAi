@@ -189,4 +189,17 @@ class KayaVoiceSessionCoreTest {
         assertTrue(gate.matchesWake("ok kay ai please"))
         assertFalse(gate.matchesWake("maya settings kholo"))
     }
+
+    @Test
+    fun asrGateAcceptsClearSpeechAndRejectsJunk() {
+        assertTrue(KayaAsrGate.isAcceptable("namaste kaya", 0.5f, 120))
+        assertTrue(KayaAsrGate.isAcceptable("hello", KayaAsrGate.MIN_CONFIDENCE, 40))
+        assertFalse(KayaAsrGate.isAcceptable("", 0.9f, 120))
+        assertFalse(KayaAsrGate.isAcceptable("   ", 0.9f, 120))
+        assertFalse(KayaAsrGate.isAcceptable("thoda sa", 0.05f, 120))
+        assertFalse(KayaAsrGate.isAcceptable("namaste", Float.NaN, 120))
+        assertFalse(KayaAsrGate.isAcceptable("namaste", 0.9f, 0))
+        assertTrue(KayaAsrGate.isUnclear("", 0f, 0))
+        assertFalse(KayaAsrGate.isUnclear("namaste kaya", 0.8f, 200))
+    }
 }

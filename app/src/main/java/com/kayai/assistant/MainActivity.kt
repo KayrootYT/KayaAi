@@ -14,7 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -473,17 +476,37 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 }
             }
         } else {
-            LazyColumn(
-                state = chatListState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
-            ) {
-                items(messages, key = { it.id }) { message -> MessageBubble(message) }
-                if (busy) item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
-                        Text("Kaya soch rahi hai…", color = colors.onSurfaceVariant, fontSize = 12.sp)
+            val showScrollDown by remember { derivedStateOf { chatListState.canScrollForward } }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = chatListState,
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
+                ) {
+                    items(messages, key = { it.id }) { message -> MessageBubble(message) }
+                    if (busy) item {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
+                            Text("Kaya soch rahi hai…", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (showScrollDown) {
+                    FilledIconButton(
+                        onClick = {
+                            scope.launch {
+                                runCatching {
+                                    chatListState.animateScrollToItem(messages.lastIndex.coerceAtLeast(0))
+                                }
+                            }
+                        },
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp).size(44.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = colors.primary, contentColor = colors.onPrimary
+                        )
+                    ) {
+                        Text("↓", fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     }
                 }
             }
@@ -537,9 +560,11 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(message: ChatMessage) {
     val colors = MaterialTheme.colorScheme
+    val clipboardContext = LocalContext.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start,
@@ -563,6 +588,14 @@ private fun MessageBubble(message: ChatMessage) {
         Box(
             Modifier
                 .fillMaxWidth(0.84f)
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        val cm = clipboardContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("KayaAI message", message.text))
+                        Toast.makeText(clipboardContext, "Message copy ho gaya", Toast.LENGTH_SHORT).show()
+                    }
+                )
                 .clip(shape)
                 .background(fill)
                 .border(1.dp, Color.White.copy(alpha = if (message.fromUser) 0.30f else 0.20f), shape)
@@ -805,6 +838,12 @@ private fun SettingsScreen(
         mutableStateOf(context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE).getBoolean("enabled", false))
     }
     var wakeStatus by remember { mutableStateOf<String?>(null) }
+    // Wake service khud band ho jaye (model/permission error) to Settings UI bhi sahi dikhe.
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE)
+        wakeEnabled = prefs.getBoolean("enabled", false)
+        prefs.getString("last_error", null)?.takeIf { it.isNotBlank() }?.let { wakeStatus = it }
+    }
     val overlayPrefs = remember { context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE) }
     var autoOverlay by remember { mutableStateOf(overlayPrefs.getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)) }
     val hasOverlayPermission = android.provider.Settings.canDrawOverlays(context)

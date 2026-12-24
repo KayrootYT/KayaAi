@@ -124,7 +124,7 @@ class WakeWordService : Service() {
             busy = false
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
-            if (text.isBlank() || detail == null || detail.confidence < MIN_WAKE_CONFIDENCE) return@launch
+            if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
     }
@@ -183,6 +183,5 @@ class WakeWordService : Service() {
         private const val CHANNEL_ID = "kayai_listen"
         private const val NOTIFICATION_ID = 4201
         private const val RESTART_DELAY_MS = 25_000L
-        private const val MIN_WAKE_CONFIDENCE = 0.25f
     }
 }

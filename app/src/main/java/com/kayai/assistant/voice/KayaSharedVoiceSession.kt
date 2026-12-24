@@ -47,6 +47,7 @@ class KayaSharedVoiceSession(
     private val onRecognized: (String) -> Unit = {},
     private val onReply: (KayaVoiceReply) -> Unit = {},
     private val onError: (String?) -> Unit = {},
+    private val onUnclear: () -> Unit = {},
     private val onLevel: (Float) -> Unit = {},
     private val responder: suspend (String) -> KayaVoiceReply?,
 ) {
@@ -244,8 +245,10 @@ class KayaSharedVoiceSession(
             }
             val detail = detailResult.getOrNull() ?: return@launch
             val text = detail.text.trim()
-            // Reject silence/noise/low-confidence CTC junk so only complete utterances count.
-            if (text.isBlank() || detail.frames <= 0 || detail.confidence < MIN_ASR_CONFIDENCE) {
+            // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
+            // but tell the UI instead of silently ignoring the user.
+            if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) {
+                onUnclear()
                 return@launch
             }
             if (!core.acceptFinalTranscript(turn, text)) return@launch
@@ -356,6 +359,5 @@ class KayaSharedVoiceSession(
 
     companion object {
         private const val RELISTEN_DELAY_MS = 140L
-        private const val MIN_ASR_CONFIDENCE = 0.25f
     }
 }
