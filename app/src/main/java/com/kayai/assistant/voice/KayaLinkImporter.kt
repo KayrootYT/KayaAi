@@ -236,10 +236,13 @@ class KayaLinkImporter(context: Context) {
                 val cloudKeyForLink = if (sttMode == KayaSttBackend.CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
-                val conformerForLink = if (sttMode == KayaSttBackend.OWN) {
+                val onnxForLink = if (sttMode == KayaSttBackend.OWN) {
+                    runCatching { KayaModelStore(app).loadActiveOnnx() }.getOrNull()
+                } else null
+                val conformerForLink = if (sttMode == KayaSttBackend.OWN && onnxForLink == null) {
                     runCatching { KayaModelStore(app).loadActiveConformer() }.getOrNull()
                 } else null
-                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null) {
+                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null && onnxForLink == null) {
                     KayaModelStore(app).loadActiveTrainedModel()
                         ?: error(
                             "Link se audio mil gaya, lekin transcript khaali hai aur koi trained model active nahi hai. " +
@@ -265,6 +268,11 @@ class KayaLinkImporter(context: Context) {
                                 val t = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(chunk, cloudKeyForLink) }.trim()
                                 KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
                             }
+                            onnxForLink != null -> {
+                                val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
+                                if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                                else onnxForLink.transcribeDetailed(feats).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
                             conformerForLink != null -> {
                                 val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
                                 if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0) else conformerForLink.transcribeDetailed(feats).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
@@ -273,7 +281,7 @@ class KayaLinkImporter(context: Context) {
                         }
                     }.getOrNull()
                     val text = detail?.text?.trim().orEmpty()
-                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: emptySet()
+                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: onnxForLink?.lexiconWords ?: emptySet()
                     if (detail != null && KayaAsrGate.isAcceptable(text, detail.confidence, detail.frames) &&
                         KayaTextSanity.isPlausible(text, lexicon)
                     ) {

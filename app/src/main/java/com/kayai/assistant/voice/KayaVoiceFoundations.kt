@@ -63,9 +63,31 @@ object KayaLiveRecognitionRouter {
             require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
             text
         } else {
-            val model = KayaModelStore(context).loadActiveTrainedModel()
-                ?: error(ERROR_NO_MODEL)
-            transcribeWithModel(model, wavFile)
+            val store = KayaModelStore(context)
+            val features = KayaLogMelFrontend.extract(wavFile)
+            require(features.isNotEmpty()) { "Audio bahut chhota tha." }
+            val onnx = store.loadActiveOnnx()
+            val conformer = if (onnx == null) store.loadActiveConformer() else null
+            when {
+                onnx != null -> {
+                    val detail = onnx.transcribeDetailed(features)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, onnx.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
+                conformer != null -> {
+                    val detail = conformer.transcribeDetailed(features)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, conformer.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
+                else -> {
+                    val model = store.loadActiveTrainedModel() ?: error(ERROR_NO_MODEL)
+                    transcribeWithModel(model, wavFile)
+                }
+            }
         }
     }
 

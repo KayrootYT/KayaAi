@@ -1062,6 +1062,38 @@ private fun MyModelsTab(
         }
     }
 
+    val onnxImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val onnxUri = uris.firstOrNull { it.lastPathSegment?.endsWith(".onnx") == true }
+                            ?: error("ONNX file select nahi hui — .onnx aur uska .json meta dono select karo.")
+                        val metaUri = uris.firstOrNull { it != onnxUri && it.lastPathSegment?.endsWith(".json") == true }
+                            ?: error("Meta .json file select nahi hui — .onnx ke saath uska .json bhi select karo.")
+                        val tmpOnnx = java.io.File(context.cacheDir, "kaya-import-model.onnx")
+                        val tmpMeta = java.io.File(context.cacheDir, "kaya-import-meta.json")
+                        context.contentResolver.openInputStream(onnxUri)?.use { input ->
+                            tmpOnnx.outputStream().use { input.copyTo(it) }
+                        } ?: error("ONNX file khul nahi payi.")
+                        context.contentResolver.openInputStream(metaUri)?.use { input ->
+                            tmpMeta.outputStream().use { input.copyTo(it) }
+                        } ?: error("Meta file khul nahi payi.")
+                        try {
+                            modelStore.importOnnxModel(tmpOnnx, tmpMeta)
+                        } finally {
+                            tmpOnnx.delete(); tmpMeta.delete()
+                        }
+                    }
+                }
+                res.onSuccess { imported ->
+                    onModelsUpdated()
+                    status = "ONNX model import ho gaya: ${imported.id} — ab Activate dabao, live voice ONNX se sunega."
+                }.onFailure { err -> status = err.message }
+            }
+        }
+    }
+
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("My Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1091,6 +1123,11 @@ private fun MyModelsTab(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Model File Import Karo") }
+                OutlinedButton(
+                    onClick = { onnxImportPicker.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("ONNX Model Import Karo (.onnx + .json)") }
                 Text(
                     "Pehle model Export kiya tha to Downloads/KayaAI/VoiceTraining mein .json file hogi — yahan import karke dobara Activate kar sakte ho.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1162,6 +1199,11 @@ private fun MyModelsTab(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) { Text("Model File Import Karo (Downloads se)") }
+            OutlinedButton(
+                onClick = { onnxImportPicker.launch(arrayOf("*/*")) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("ONNX Model Import Karo (.onnx + .json)") }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }

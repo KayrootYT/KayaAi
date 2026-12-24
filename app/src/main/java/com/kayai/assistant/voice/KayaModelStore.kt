@@ -154,6 +154,60 @@ class KayaModelStore(context: Context) {
         }.getOrNull()
     }
 
+    /** Loads the active model as ONNX ASR when an .onnx file + meta sidecar are present. */
+    fun loadActiveOnnx(): KayaOnnxAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val onnxFile = File(root, "$id.onnx")
+        val metaFile = File(root, "$id.onnx.json")
+        if (!onnxFile.isFile || !metaFile.isFile) return null
+        return runCatching {
+            val json = JSONObject(metaFile.readText(Charsets.UTF_8))
+            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            val tokensArray = json.getJSONArray("tokenizerTokens")
+            val tokens = List(tokensArray.length()) { tokensArray.getString(it) }
+            KayaOnnxAsr.load(onnxFile, KayaTokenizer(tokens)).apply {
+                json.optJSONArray("lexiconWords")?.let { arr ->
+                    lexiconWords = List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+                }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Imports a trained ONNX model plus its JSON meta sidecar (both exported by
+     * training/train_asr.py). The meta becomes <id>.onnx.json so My Models lists it
+     * like any other model; the .onnx binary becomes <id>.onnx.
+     */
+    fun importOnnxModel(onnxSource: File, metaSource: File): ModelInfo {
+        require(onnxSource.isFile && onnxSource.length() > 0L) { "ONNX model file nahi mili." }
+        require(onnxSource.length() <= 500L * 1024 * 1024) { "ONNX model 500 MB se badi hai." }
+        val metaJson = runCatching { JSONObject(metaSource.readText(Charsets.UTF_8)) }
+            .getOrElse { throw IllegalArgumentException("Meta JSON valid nahi hai (tokenizerTokens wala .json select karo).") }
+        require(metaJson.optBoolean("isTrained", false) && metaJson.optInt("trainingSteps", 0) > 0) {
+            "Meta untrained model ka hai. Pehle train kiya hua ONNX export import karo."
+        }
+        require(metaJson.has("tokenizerTokens")) { "Meta me tokenizerTokens nahi hain — ye sahi export nahi hai." }
+        val baseName = onnxSource.nameWithoutExtension
+        val id = baseName.takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) }
+            ?: metaJson.optString("modelId", "").trim().takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) }
+            ?: error("Model file name sahi nahi hai (letters/numbers/-/_ rakho).")
+        metaJson.put("modelId", id)
+        metaJson.put("format", "kaya-onnx-ctc")
+        val destOnnx = File(root, "$id.onnx")
+        val tmpOnnx = File(root, "$id.onnx.tmp")
+        onnxSource.inputStream().buffered().use { input ->
+            tmpOnnx.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        if (destOnnx.exists()) destOnnx.delete()
+        check(tmpOnnx.renameTo(destOnnx)) { "ONNX model import save nahi hua." }
+        val destMeta = File(root, "$id.onnx.json")
+        val tmpMeta = File(root, "$id.onnx.json.tmp")
+        tmpMeta.writeText(metaJson.toString(2), Charsets.UTF_8)
+        if (destMeta.exists()) destMeta.delete()
+        check(tmpMeta.renameTo(destMeta)) { "ONNX meta import save nahi hua." }
+        return inspectFile(destMeta) ?: error("Imported ONNX meta readable nahi hai.")
+    }
+
     /** Loads a verified incomplete checkpoint so training can resume from it. */
     fun loadCheckpointForResume(modelId: String): KayaAcousticModel? {
         val info = listModels().firstOrNull { it.id == modelId } ?: return null
@@ -177,6 +231,9 @@ class KayaModelStore(context: Context) {
     fun deleteModel(modelId: String) {
         File(root, "$modelId.json").delete()
         File(root, "$modelId.sha256").delete()
+        File(root, "$modelId.onnx").delete()
+        File(root, "$modelId.onnx.json").delete()
+        File(root, "$modelId.onnx.sha256").delete()
         if (activeModelId() == modelId) setActiveModel(null)
     }
 
@@ -276,7 +333,9 @@ class KayaModelStore(context: Context) {
             id = id,
             fileName = file.name,
             createdAt = json.optLong("createdAt", file.lastModified()),
-            sizeBytes = file.length(),
+            sizeBytes = file.length() + if (file.name.endsWith(".onnx.json")) {
+                File(file.parentFile, file.name.removeSuffix(".json")).length()
+            } else 0L,
             trainingSteps = steps,
             lastLoss = json.optDouble("lastLoss", Double.NaN).toFloat(),
             validationCer = if (cer >= 0f) cer else Float.NaN,
