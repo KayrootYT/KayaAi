@@ -1603,18 +1603,65 @@ internal fun formatSize(bytes: Long): String = when {
 private fun OnlineAiModelsTab() {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var selected by remember { mutableStateOf(context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).getString("online_provider", "gemini") ?: "gemini") }
+    val scope = rememberCoroutineScope()
+    val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
+    val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
+    var selected by remember { mutableStateOf(if (com.kayai.assistant.voice.KayaSttBackend.read(context) == com.kayai.assistant.voice.KayaSttBackend.KAYA_API) "kaya_api" else if (com.kayai.assistant.voice.KayaSttBackend.isCloud(context)) "gemini" else "gemini") }
+    var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
+    var token by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Internet/API se chalne wale models. Iski selection Kaya Models se alag save hoti hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                GlassPill(label = "Gemini Cloud", accent = colors.primary, active = selected == "gemini", onClick = { selected = "gemini"; context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).edit().putString("online_provider", selected).apply() })
-                Text("Existing cloud STT/TTS provider. Internet aur API key required.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                GlassPill(label = "Kaya Backend API", accent = colors.secondary, active = selected == "kaya_api", onClick = { selected = "kaya_api"; context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).edit().putString("online_provider", selected).apply() })
-                Text("Backend client foundation available hai, lekin HTTPS server aur loaded Kaya ASR/TTS models abhi configured nahi hain.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Text("Selected: $selected", color = colors.primary, fontWeight = FontWeight.SemiBold)
-                Text("Abhi preference save hoti hai; live STT/TTS routing se connection agle integration step mein verify karna hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Online provider selection Kaya ke local/offline models se alag hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                GlassPill(label = "Gemini Cloud", accent = colors.primary, active = selected == "gemini", onClick = {
+                    selected = "gemini"
+                    prefs.edit().putString("online_provider", "gemini").apply()
+                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                    status = "Gemini Cloud live STT selected. Gemini API key required."
+                })
+                Text("Gemini cloud STT ke liye saved Gemini API key aur internet chahiye.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                GlassPill(label = "Kaya Backend API", accent = colors.secondary, active = selected == "kaya_api", onClick = {
+                    selected = "kaya_api"
+                    prefs.edit().putString("online_provider", "kaya_api").apply()
+                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_API)
+                    status = "Kaya Backend API live STT selected. Server URL, token aur ready ASR model required."
+                })
+                Text("Live STT ab selected Kaya API par route hoga. Server health mein asr_ready=true hona zaroori hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Kaya Backend Connection", fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it.take(300) }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS API Base URL") }, placeholder = { Text("https://your-domain.example") }, singleLine = true)
+                OutlinedTextField(value = token, onValueChange = { token = it.take(256) }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, placeholder = { Text("Token (securely stored on device)") }, singleLine = true)
+                Button(onClick = {
+                    checking = true
+                    status = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                apiClient.configure(baseUrl)
+                                if (token.isNotBlank()) apiClient.saveToken(token)
+                                kotlinx.coroutines.runBlocking { apiClient.health() }
+                            }
+                        }
+                        checking = false
+                        result.onSuccess { health ->
+                            prefs.edit().putString("kaya_api_url_draft", baseUrl.trim()).apply()
+                            token = ""
+                            val ready = health.optBoolean("asr_ready", false)
+                            status = if (ready) "Kaya API connected — ASR model ready." else "API reachable, lekin ASR model abhi ready nahi hai."
+                        }.onFailure { status = it.message ?: "Kaya API connection fail hua." }
+                    }
+                }, enabled = !checking && baseUrl.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (checking) "Checking…" else "Save & Check Connection")
+                }
+                status?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
+                Text("Token Android Keystore-backed secure storage mein save hota hai. Token ko chat ya public repo mein share mat karna.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
