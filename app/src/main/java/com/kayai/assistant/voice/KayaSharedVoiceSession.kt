@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.kayai.assistant.ai.KayaBackendClient
+import com.kayai.assistant.ai.KayaBackendClient
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
@@ -69,6 +71,9 @@ class KayaSharedVoiceSession(
     private var startingJob: Job? = null
     private var activeModel: KayaAcousticModel? = null
     @Volatile private var cloudSttKey: String? = null
+    @Volatile private var backendSttUrl: String? = null
+    @Volatile private var backendSttToken: String? = null
+    @Volatile private var activeConformer: KayaConformerAsr? = null
     private var vad: KayAiLiveAudioVad? = null
     private var pendingManual: Pair<String, String?>? = null
 
@@ -134,6 +139,27 @@ class KayaSharedVoiceSession(
         core.clearError()
         startingJob?.cancel()
         startingJob = scope.launch {
+            if (KayaSttBackend.isBackend(app)) {
+                val backendResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val prefs = app.getSharedPreferences(KayaSttBackend.PREFS, android.content.Context.MODE_PRIVATE)
+                        val url = prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty().takeIf { it.isNotBlank() }
+                            ?: error("Kaya Backend URL set nahi hai. Online AI Models tab mein URL daalo.")
+                        val token = SecureSecretStore(app).get(KayaBackendClient.TOKEN_SECRET)?.takeIf { it.isNotBlank() }
+                            ?: error("Kaya Backend token saved nahi hai. Online AI Models tab mein token daalo.")
+                        url to token
+                    }
+                }
+                if (!active || released) return@launch
+                backendResult.onSuccess { (url, token) ->
+                    backendSttUrl = url
+                    backendSttToken = token
+                    beginCapture(null)
+                }.onFailure { error ->
+                    failSession(error.message ?: "Kaya Backend connect nahi hua.")
+                }
+                return@launch
+            }
             if (KayaSttBackend.isCloud(app)) {
                 val key = withContext(Dispatchers.IO) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()
@@ -148,6 +174,18 @@ class KayaSharedVoiceSession(
                 return@launch
             }
             cloudSttKey = null
+            backendSttUrl = null
+            backendSttToken = null
+        activeConformer = null
+            val conformerResult = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(app).loadActiveConformer() }.getOrNull()
+            }
+            if (!active || released) return@launch
+            if (conformerResult != null) {
+                activeConformer = conformerResult
+                beginCapture(null)
+                return@launch
+            }
             val modelResult = withContext(Dispatchers.IO) {
                 runCatching {
                     KayaModelStore(app).loadActiveTrainedModel()
@@ -295,8 +333,11 @@ class KayaSharedVoiceSession(
         if (state != KayaVoiceState.LISTENING) return
         val turn = core.currentTurn() ?: return
         val model = activeModel
+        val conformer = activeConformer
         val cloudKey = cloudSttKey
-        if (model == null && cloudKey == null) return
+        val backendUrl = backendSttUrl
+        val backendToken = backendSttToken
+        if (model == null && cloudKey == null && backendUrl == null && conformer == null) return
         // Show THINKING while transcription runs (cloud can take seconds) instead of
         // the screen sitting on LISTENING with no feedback. Core state stays LISTENING
         // until a transcript is accepted, so turn guards still work.
@@ -305,7 +346,18 @@ class KayaSharedVoiceSession(
         scope.launch {
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
-                    if (cloudKey != null) {
+                    if (backendUrl != null && backendToken != null) {
+                        val backendText = kotlinx.coroutines.runBlocking {
+                            withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                KayaBackendClient.transcribePcm(pcm, backendUrl, backendToken)
+                            } ?: error("Kaya Backend sunne mein time lag gaya (server/internet check karo).")
+                        }.trim()
+                        KayaAcousticModel.Detail(
+                            text = backendText,
+                            confidence = if (KayaTextSanity.isPlausible(backendText)) 0.9f else 0.1f,
+                            frames = pcm.size / 160,
+                        )
+                    } else if (cloudKey != null) {
                         val cloudText = kotlinx.coroutines.runBlocking {
                             withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
                                 KayaCloudStt.transcribePcm(pcm, cloudKey)
@@ -316,6 +368,10 @@ class KayaSharedVoiceSession(
                             confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                             frames = pcm.size / 160,
                         )
+                    } else if (conformer != null) {
+                        val features = KayaLogMelFrontend.extractFromPcm16(pcm)
+                        if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                        else conformer.transcribeDetailed(features)
                     } else {
                         KayaLiveRecognitionRouter.transcribePcm16(model!!, pcm)
                     }
@@ -337,7 +393,7 @@ class KayaSharedVoiceSession(
             // Reject silence/noise/low-confidence CTC junk so only complete utterances count,
             // but tell the UI instead of silently ignoring the user.
             if (KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: emptySet())
+                !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: conformer?.lexiconWords ?: emptySet())
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
                 onUnclear()
@@ -425,6 +481,9 @@ class KayaSharedVoiceSession(
         runCatching { capture?.stop() }
         activeModel = null
         cloudSttKey = null
+        backendSttUrl = null
+        backendSttToken = null
+        activeConformer = null
         core.stop()
         onState(KayaVoiceState.IDLE)
     }
@@ -444,6 +503,9 @@ class KayaSharedVoiceSession(
         runCatching { capture?.stop() }
         activeModel = null
         cloudSttKey = null
+        backendSttUrl = null
+        backendSttToken = null
+        activeConformer = null
         core.fail()
         onState(KayaVoiceState.ERROR)
         onError(message ?: "Voice session error.")

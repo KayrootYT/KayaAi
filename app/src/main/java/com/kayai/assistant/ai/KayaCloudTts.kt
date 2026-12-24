@@ -187,6 +187,21 @@ object KayaCloudTts {
         }
     }
 
+    /** Linear-resamples PCM16 between rates (pure, testable). */
+    fun resamplePcm16(pcm: ShortArray, fromRate: Int, toRate: Int): ShortArray {
+        if (fromRate == toRate || pcm.isEmpty() || fromRate <= 0 || toRate <= 0) return pcm
+        val outLen = ((pcm.size.toLong() * toRate) / fromRate).toInt().coerceAtLeast(1)
+        val scale = fromRate.toFloat() / toRate
+        return ShortArray(outLen) { i ->
+            val pos = i * scale
+            val l = pos.toInt().coerceIn(0, pcm.lastIndex)
+            val r = (l + 1).coerceAtMost(pcm.lastIndex)
+            val frac = pos - l
+            val value = pcm[l] * (1f - frac) + pcm[r] * frac
+            value.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
     fun errorMessageOf(responseText: String): String {
         val fromApi = runCatching {
             JSONObject(responseText).optJSONObject("error")?.optString("message").orEmpty()

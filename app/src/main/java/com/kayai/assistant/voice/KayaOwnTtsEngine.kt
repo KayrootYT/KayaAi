@@ -9,6 +9,7 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
+import com.kayai.assistant.ai.KayaBackendClient
 import com.kayai.assistant.ai.KayaCloudTts
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
@@ -73,7 +74,11 @@ class KayaOwnTtsEngine(context: Context) {
 
         val backend = prefs.getString(KEY_BACKEND, VALUE_OWN) ?: VALUE_OWN
         val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
-        val trackRate = if (backend == VALUE_CLOUD) KayaCloudTts.SAMPLE_RATE else SAMPLE_RATE
+        val trackRate = when (backend) {
+            VALUE_CLOUD -> KayaCloudTts.SAMPLE_RATE
+            VALUE_BACKEND -> 22_050
+            else -> SAMPLE_RATE
+        }
         val track = createTrack(trackRate) ?: return false
         stopInternal()
         val myGen: Long
@@ -95,6 +100,15 @@ class KayaOwnTtsEngine(context: Context) {
             try {
                 // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
                 val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
+                val backendConfig: Pair<String, String>? = if (backend == VALUE_BACKEND) {
+                    runCatching {
+                        val url = prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty().takeIf { it.isNotBlank() }
+                            ?: error("backend url missing")
+                        val token = SecureSecretStore(app).get(KayaBackendClient.TOKEN_SECRET)?.takeIf { it.isNotBlank() }
+                            ?: error("backend token missing")
+                        url to token
+                    }.getOrNull()
+                } else null
                 val cloudKey = if (backend == VALUE_CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
@@ -106,7 +120,16 @@ class KayaOwnTtsEngine(context: Context) {
                         pitch = basePitchHz * unit.pitchMultiplier
                         speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
                     }
-                    val cloudPcm: ShortArray? = if (cloudKey != null) {
+                    val backendPcm: ShortArray? = if (backendConfig != null) {
+                        runCatching {
+                            runBlocking {
+                                KayaBackendClient.synthesize(unit.text, cloudVoice, backendConfig.first, backendConfig.second)
+                            }
+                        }.getOrNull()?.let { synthesized ->
+                            KayaCloudTts.resamplePcm16(synthesized.pcm, synthesized.sampleRate, trackRate)
+                        }
+                    } else null
+                    val cloudPcm: ShortArray? = backendPcm ?: if (cloudKey != null) {
                         runCatching {
                             runBlocking {
                                 KayaCloudTts.synthesize(unit.text, cloudVoice, cloudKey)
@@ -277,6 +300,7 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BACKEND = "tts_backend"
         const val VALUE_OWN = "own"
         const val VALUE_CLOUD = "cloud"
+        const val VALUE_BACKEND = "backend"
         const val KEY_CLOUD_VOICE = "tts_cloud_voice"
         const val DEFAULT_CLOUD_VOICE = "Kore"
         const val DEFAULT_BASE_RATE = 0.94f

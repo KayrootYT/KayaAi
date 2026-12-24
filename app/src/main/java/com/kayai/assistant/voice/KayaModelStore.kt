@@ -141,6 +141,19 @@ class KayaModelStore(context: Context) {
         return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
 
+    /** Loads the active model as a Conformer ASR when its file uses that format (else null). */
+    fun loadActiveConformer(): KayaConformerAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val file = File(root, "$id.json")
+        if (!file.isFile || !integritySatisfied(id)) return null
+        return runCatching {
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            if (json.optString("format") != "kaya-conformer-ctc") return null
+            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            KayaConformerAsr.fromJson(json)
+        }.getOrNull()
+    }
+
     /** Loads a verified incomplete checkpoint so training can resume from it. */
     fun loadCheckpointForResume(modelId: String): KayaAcousticModel? {
         val info = listModels().firstOrNull { it.id == modelId } ?: return null

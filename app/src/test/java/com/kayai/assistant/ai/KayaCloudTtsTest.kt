@@ -46,4 +46,15 @@ class KayaCloudTtsTest {
         assertEquals(258, pcm[0].toInt())
         assertEquals(-2, pcm[1].toInt())
     }
+
+    @Test
+    fun resamplePcm16ConvertsRates() {
+        val pcm = shortArrayOf(0, 1000, -1000, 0)
+        val same = KayaCloudTts.resamplePcm16(pcm, 24000, 24000)
+        assertTrue(same.contentEquals(pcm))
+        val doubled = KayaCloudTts.resamplePcm16(pcm, 8000, 16000)
+        assertEquals(8, doubled.size)
+        val halved = KayaCloudTts.resamplePcm16(pcm, 16000, 8000)
+        assertEquals(2, halved.size)
+    }
 }

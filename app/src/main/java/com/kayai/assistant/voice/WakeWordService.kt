@@ -17,6 +17,7 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.MainActivity
+import com.kayai.assistant.ai.KayaBackendClient
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.WakeSignal
@@ -39,6 +40,9 @@ class WakeWordService : Service() {
     private var vad: KayAiLiveAudioVad? = null
     private var model: KayaAcousticModel? = null
     @Volatile private var cloudKey: String? = null
+    @Volatile private var backendUrl: String? = null
+    @Volatile private var backendToken: String? = null
+    @Volatile private var conformer: KayaConformerAsr? = null
     private var running = false
     private var busy = false
 
@@ -87,6 +91,25 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         scope.launch {
+            if (KayaSttBackend.isBackend(this@WakeWordService)) {
+                val backendResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val prefs = getSharedPreferences(KayaSttBackend.PREFS, Context.MODE_PRIVATE)
+                        val url = prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty().takeIf { it.isNotBlank() }
+                            ?: error("Kaya Backend URL set nahi hai. Online AI Models tab mein URL daalo.")
+                        val token = SecureSecretStore(this@WakeWordService).get(KayaBackendClient.TOKEN_SECRET)?.takeIf { it.isNotBlank() }
+                            ?: error("Kaya Backend token saved nahi hai. Online AI Models tab mein token daalo.")
+                        url to token
+                    }
+                }
+                if (!running) return@launch
+                backendResult.onSuccess { (url, token) ->
+                    backendUrl = url
+                    backendToken = token
+                    beginCapture(null)
+                }.onFailure { reportErrorAndStop(it.message ?: "Kaya Backend connect nahi hua.") }
+                return@launch
+            }
             if (KayaSttBackend.isCloud(this@WakeWordService)) {
                 val key = withContext(Dispatchers.IO) {
                     runCatching { SecureSecretStore(this@WakeWordService).get("gemini.api_key") }.getOrNull()
@@ -98,6 +121,15 @@ class WakeWordService : Service() {
                     cloudKey = key
                     beginCapture(null)
                 }
+                return@launch
+            }
+            val conformerModel = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(this@WakeWordService).loadActiveConformer() }.getOrNull()
+            }
+            if (!running) return@launch
+            if (conformerModel != null) {
+                conformer = conformerModel
+                beginCapture(null)
                 return@launch
             }
             val result = withContext(Dispatchers.IO) {
@@ -132,19 +164,35 @@ class WakeWordService : Service() {
     private fun handleUtterance(pcm: ShortArray) {
         if (!running || busy) return
         val activeModel = model
+        val activeConformer = conformer
         val key = cloudKey
-        if (activeModel == null && key == null) return
+        val bUrl = backendUrl
+        val bToken = backendToken
+        if (activeModel == null && key == null && bUrl == null && activeConformer == null) return
         busy = true
         scope.launch {
             val detail = withContext(Dispatchers.Default) {
                 runCatching {
-                    if (key != null) {
+                    if (bUrl != null && bToken != null) {
+                        val backendText = kotlinx.coroutines.runBlocking {
+                            KayaBackendClient.transcribePcm(pcm, bUrl, bToken)
+                        }.trim()
+                        KayaAcousticModel.Detail(
+                            backendText,
+                            if (KayaTextSanity.isPlausible(backendText)) 0.9f else 0.1f,
+                            pcm.size / 160,
+                        )
+                    } else if (key != null) {
                         val cloudText = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(pcm, key) }.trim()
                         KayaAcousticModel.Detail(
                             cloudText,
                             if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                             pcm.size / 160,
                         )
+                    } else if (activeConformer != null) {
+                        val features = KayaLogMelFrontend.extractFromPcm16(pcm)
+                        if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                        else activeConformer.transcribeDetailed(features)
                     } else {
                         KayaLiveRecognitionRouter.transcribePcm16(activeModel!!, pcm)
                     }
@@ -154,7 +202,7 @@ class WakeWordService : Service() {
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
             if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: emptySet())
+                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: emptySet())
             ) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
@@ -197,6 +245,9 @@ class WakeWordService : Service() {
         runCatching { capture?.stop() }
         model = null
         cloudKey = null
+        backendUrl = null
+        backendToken = null
+        conformer = null
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }

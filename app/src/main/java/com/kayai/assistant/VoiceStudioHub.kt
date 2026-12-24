@@ -5,7 +5,6 @@ import androidx.compose.ui.graphics.Brush
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.speech.tts.TextToSpeech
 import java.util.Locale
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +84,7 @@ import com.kayai.assistant.voice.KayaCtcTrainer
 import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.ai.KayaBackendClient
 import com.kayai.assistant.ai.KayaCloudTts
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaLinkImporter
@@ -103,7 +105,8 @@ private enum class StudioTab(val key: String, val title: String, val icon: Image
     TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
     DATASET("dataset", "My Dataset", Icons.Outlined.Layers),
     TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
-    MODELS("models", "My Models", Icons.Outlined.Memory),
+    MODELS("models", "Kaya Models", Icons.Outlined.Memory),
+    ONLINE("online", "Online AI", Icons.Outlined.Cloud),
     PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
     STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
 }
@@ -234,6 +237,7 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
                 onOpenTraining = { activeTab = StudioTab.TRAIN },
                 onOpenDataset = { activeTab = StudioTab.TRAINING_DATA }
             )
+            StudioTab.ONLINE -> OnlineModelsTab()
             StudioTab.PERSONALITY -> VoicePersonalityTab(store = store)
             StudioTab.STORAGE -> VoiceStorageSettingsTab(
                 store = store,
@@ -480,6 +484,16 @@ private fun LiveVoiceTab(
                         sttBackend = com.kayai.assistant.voice.KayaSttBackend.CLOUD
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
                         status = "Cloud voice select ho gaya — internet + Gemini key lagegi. Ab mic test karo ya Jarvis par mic chalao."
+                    }
+                )
+                GlassPill(
+                    label = "Kaya Backend",
+                    accent = colors.primary,
+                    active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.BACKEND,
+                    onClick = {
+                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.BACKEND
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.BACKEND)
+                        status = "Kaya Backend sunna select ho gaya — Online AI tab mein URL/token set karo."
                     }
                 )
             }
@@ -1025,6 +1039,126 @@ private fun TrainingCenterTab(
 }
 
 @Composable
+private fun OnlineModelsTab() {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
+    var baseUrl by remember { mutableStateOf(prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty()) }
+    var backendToken by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var sttBackend by remember { mutableStateOf(com.kayai.assistant.voice.KayaSttBackend.read(context)) }
+    var ttsBackend by remember { mutableStateOf(prefs.getString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN) ?: KayaOwnTtsEngine.VALUE_OWN) }
+
+    LaunchedEffect(Unit) {
+        backendToken = withContext(Dispatchers.IO) {
+            runCatching { SecureSecretStore(context).get(KayaBackendClient.TOKEN_SECRET) }.getOrNull().orEmpty()
+        }
+    }
+
+    GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Internet wale models — Kaya Backend (tumhara apna server) ya Gemini Cloud. Sunna (STT) aur bolna (TTS) ke provider yahan alag-alag select hote hain, aur Kaya Models (offline) tab se bilkul independent hain.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = baseUrl,
+                onValueChange = { baseUrl = it.take(300) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Kaya Backend URL") },
+                supportingText = { Text("Jaise http://192.168.1.10:8000 ya https://tumhara-server.com") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = backendToken,
+                onValueChange = { backendToken = it.take(300) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Backend Token (secure save hoga)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val normalized = KayaBackendClient.normalizeBaseUrl(baseUrl)
+                    prefs.edit().putString(KayaBackendClient.BASE_URL_PREF, normalized).apply()
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val store = SecureSecretStore(context)
+                                if (backendToken.isBlank()) store.remove(KayaBackendClient.TOKEN_SECRET)
+                                else store.put(KayaBackendClient.TOKEN_SECRET, backendToken.trim())
+                            }
+                        }
+                        status = "Backend settings save ho gayin."
+                    }
+                }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Save") }
+                OutlinedButton(onClick = {
+                    testing = true
+                    status = "Backend check ho raha hai…"
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val url = KayaBackendClient.normalizeBaseUrl(baseUrl)
+                                require(url.startsWith("http://") || url.startsWith("https://")) { "Pehle sahi Backend URL daalo." }
+                                val latency = KayaBackendClient.health(url)
+                                val ready = KayaBackendClient.ready(url, backendToken.trim())
+                                "Connected (${latency} ms) — ${ready.message}"
+                            }
+                        }
+                        testing = false
+                        result.onSuccess { status = it }
+                            .onFailure { err -> status = "Backend connect nahi hua: ${err.message}" }
+                    }
+                }, enabled = !testing, modifier = Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) {
+                    Text(if (testing) "Checking…" else "Test Connection")
+                }
+            }
+            status?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
+
+            Text("Sunna (STT) kis se?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill("Apna Offline Model", accent = colors.primary, active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.OWN, onClick = {
+                    sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
+                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                })
+                GlassPill("Gemini Cloud", accent = colors.primary, active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD, onClick = {
+                    sttBackend = com.kayai.assistant.voice.KayaSttBackend.CLOUD
+                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                })
+                GlassPill("Kaya Backend", accent = colors.primary, active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.BACKEND, onClick = {
+                    sttBackend = com.kayai.assistant.voice.KayaSttBackend.BACKEND
+                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.BACKEND)
+                })
+            }
+            Text("Bolna (TTS) kis se?", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill("Apni Offline Awaaz", accent = colors.primary, active = ttsBackend == KayaOwnTtsEngine.VALUE_OWN, onClick = {
+                    ttsBackend = KayaOwnTtsEngine.VALUE_OWN
+                    prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN).apply()
+                })
+                GlassPill("Gemini Cloud", accent = colors.primary, active = ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
+                    ttsBackend = KayaOwnTtsEngine.VALUE_CLOUD
+                    prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_CLOUD).apply()
+                })
+                GlassPill("Kaya Backend", accent = colors.primary, active = ttsBackend == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
+                    ttsBackend = KayaOwnTtsEngine.VALUE_BACKEND
+                    prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_BACKEND).apply()
+                })
+            }
+            Text(
+                "Gemini Cloud tumhari Gemini key + internet use karega (Google charge). Kaya Backend tumhare server ki settings upar wali URL/token se chalega — weights na hon to server saaf 503 dega, nakli awaaz/transcription kabhi nahi.",
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    }
+}
+
+@Composable
 private fun MyModelsTab(
     modelStore: KayaModelStore,
     models: List<KayaModelStore.ModelInfo>,
@@ -1062,7 +1196,7 @@ private fun MyModelsTab(
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("My Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Kaya Models (${models.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (models.isEmpty()) {
                 Text(
                     if (labeledCount > 0) "Tumhare paas $labeledCount labeled samples hain — bas training karke model banao, phir yahan Activate karke live voice chalega."
@@ -1197,38 +1331,6 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     var ttsBackend by remember { mutableStateOf(prefs.getString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN) ?: KayaOwnTtsEngine.VALUE_OWN) }
     var cloudVoiceName by remember { mutableStateOf(prefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
     var cloudVoiceMenu by remember { mutableStateOf(false) }
-    var deviceTts by remember { mutableStateOf<TextToSpeech?>(null) }
-    var deviceTtsReady by remember { mutableStateOf(false) }
-    DisposableEffect(context) {
-        val engine = TextToSpeech(context) { result ->
-            if (result == TextToSpeech.SUCCESS) {
-                val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
-                val availability = deviceTts?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
-                deviceTtsReady = availability >= TextToSpeech.LANG_AVAILABLE
-                deviceTts?.setSpeechRate(baseRate)
-                deviceTts?.setPitch(basePitch)
-            }
-        }
-        deviceTts = engine
-        onDispose {
-            runCatching { engine.stop() }
-            runCatching { engine.shutdown() }
-            deviceTts = null
-            deviceTtsReady = false
-        }
-    }
-    LaunchedEffect(language, baseRate, basePitch, deviceTtsReady) {
-        val engine = deviceTts ?: return@LaunchedEffect
-        if (deviceTtsReady) {
-            engine.setSpeechRate(baseRate)
-            engine.setPitch(basePitch)
-            val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
-            val availability = engine.setLanguage(locale)
-            if (availability < TextToSpeech.LANG_AVAILABLE) {
-                status = "Selected language voice is not installed; device default voice may be used."
-            }
-        }
-    }
     LaunchedEffect(Unit) {
         neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
     }
@@ -1257,32 +1359,33 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 onValueChangeFinished = { prefs.edit().putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch).apply() },
                 valueRange = 0.85f..1.20f
             )
-            Text(
-                "Natural preview device ke installed speech voice se chalega. Kaya Own TTS abhi experimental formant voice hai; dono ko alag test kar sakte ho.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall
-            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    ttsEngine.stop()
-                    val engine = deviceTts
-                    if (engine == null || !deviceTtsReady) {
-                        status = "Device voice abhi load ho rahi hai ya selected language installed nahi hai."
-                    } else {
-                        engine.setSpeechRate(baseRate)
-                        engine.setPitch(basePitch)
-                        val result = engine.speak(
-                            "Namaste! Main Kaya hoon. Kaise ho? Chalo aaj kuch achchi baatein karte hain.",
-                            TextToSpeech.QUEUE_FLUSH,
-                            android.os.Bundle(),
-                            "kaya-natural-preview"
-                        )
-                        status = if (result == TextToSpeech.SUCCESS) "Natural device voice preview…" else "Device voice preview start nahi hua."
-                    }
-                }, Modifier.weight(1f), enabled = deviceTtsReady, shape = RoundedCornerShape(16.dp)) { Text("Test Natural Voice") }
                 OutlinedButton(onClick = {
-                    deviceTts?.stop()
-                    if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
+                    if (ttsBackend == KayaOwnTtsEngine.VALUE_BACKEND) {
+                        status = "Kaya Backend check ho raha hai…"
+                        scope.launch {
+                            val backendError = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val url = prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty()
+                                    val token = SecureSecretStore(context).get(KayaBackendClient.TOKEN_SECRET)
+                                    require(url.isNotBlank()) { "Backend URL set nahi hai — Online AI tab mein daalo." }
+                                    require(!token.isNullOrBlank()) { "Backend token set nahi hai — Online AI tab mein daalo." }
+                                    val ready = KayaBackendClient.ready(url, token)
+                                    if (!ready.ttsAvailable) error("Backend TTS ready nahi hai: ${ready.message}")
+                                    null as String?
+                                }.exceptionOrNull()?.message
+                            }
+                            if (backendError != null) {
+                                status = "Backend voice error: $backendError"
+                            } else {
+                                val ok = ttsEngine.speak(
+                                    "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                                    applyProfileOffset = false
+                                ) { status = "Kaya experimental preview done." }
+                                status = if (ok) "Kaya Backend voice speaking…" else "AudioTrack start nahi hua."
+                            }
+                        }
+                    } else if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
                         status = "Cloud voice check ho raha hai…"
                         scope.launch {
                             val probeError = withContext(Dispatchers.IO) {
@@ -1313,7 +1416,6 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Kaya TTS") }
             }
             OutlinedButton(onClick = {
-                deviceTts?.stop()
                 ttsEngine.stop()
                 baseRate = KayaOwnTtsEngine.DEFAULT_BASE_RATE
                 basePitch = KayaOwnTtsEngine.DEFAULT_BASE_PITCH
@@ -1343,6 +1445,16 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     onClick = {
                         ttsBackend = KayaOwnTtsEngine.VALUE_CLOUD
                         prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_CLOUD).apply()
+                        ttsEngine.stop()
+                    }
+                )
+                GlassPill(
+                    label = "Kaya Backend",
+                    accent = MaterialTheme.colorScheme.primary,
+                    active = ttsBackend == KayaOwnTtsEngine.VALUE_BACKEND,
+                    onClick = {
+                        ttsBackend = KayaOwnTtsEngine.VALUE_BACKEND
+                        prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_BACKEND).apply()
                         ttsEngine.stop()
                     }
                 )
