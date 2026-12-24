@@ -9,8 +9,8 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
-import com.kayai.assistant.ai.KayaBackendClient
 import com.kayai.assistant.ai.KayaCloudTts
+import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
 import com.kayai.assistant.security.SecureSecretStore
@@ -100,15 +100,7 @@ class KayaOwnTtsEngine(context: Context) {
             try {
                 // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
                 val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
-                val backendConfig: Pair<String, String>? = if (backend == VALUE_BACKEND) {
-                    runCatching {
-                        val url = prefs.getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty().takeIf { it.isNotBlank() }
-                            ?: error("backend url missing")
-                        val token = SecureSecretStore(app).get(KayaBackendClient.TOKEN_SECRET)?.takeIf { it.isNotBlank() }
-                            ?: error("backend token missing")
-                        url to token
-                    }.getOrNull()
-                } else null
+                val useKayaApi = backend == VALUE_BACKEND
                 val cloudKey = if (backend == VALUE_CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
@@ -120,14 +112,14 @@ class KayaOwnTtsEngine(context: Context) {
                         pitch = basePitchHz * unit.pitchMultiplier
                         speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
                     }
-                    val backendPcm: ShortArray? = if (backendConfig != null) {
+                    val backendPcm: ShortArray? = if (useKayaApi) {
                         runCatching {
-                            runBlocking {
-                                KayaBackendClient.synthesize(unit.text, cloudVoice, backendConfig.first, backendConfig.second)
+                            val wavBytes = runBlocking {
+                                KayaVoiceApiClient(app).synthesize(unit.text, "hi-IN", cloudVoice, "natural")
                             }
-                        }.getOrNull()?.let { synthesized ->
-                            KayaCloudTts.resamplePcm16(synthesized.pcm, synthesized.sampleRate, trackRate)
-                        }
+                            val parsed = parseBackendWav(wavBytes)
+                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                        }.getOrNull()
                     } else null
                     val cloudPcm: ShortArray? = backendPcm ?: if (cloudKey != null) {
                         runCatching {
@@ -289,6 +281,29 @@ class KayaOwnTtsEngine(context: Context) {
             current
         }
         if (request != null) runCatching { audioManager?.abandonAudioFocusRequest(request) }
+    }
+
+    private fun parseBackendWav(wav: ByteArray): Pair<ShortArray, Int> {
+        require(wav.size >= 44) { "Backend audio bahut chhota hai." }
+        fun leInt(offset: Int): Int =
+            (wav[offset].toInt() and 0xff) or
+                ((wav[offset + 1].toInt() and 0xff) shl 8) or
+                ((wav[offset + 2].toInt() and 0xff) shl 16) or
+                ((wav[offset + 3].toInt() and 0xff) shl 24)
+        val rate = leInt(24).coerceIn(8_000, 48_000)
+        var dataOffset = 44
+        var i = 12
+        while (i + 8 <= wav.size) {
+            val id = String(wav, i, 4, Charsets.US_ASCII)
+            val size = leInt(i + 4)
+            if (id == "data") {
+                dataOffset = i + 8
+                break
+            }
+            i += 8 + size + (size % 2)
+        }
+        val pcmBytes = wav.copyOfRange(dataOffset.coerceAtMost(wav.size), wav.size)
+        return KayaCloudTts.bytesToPcm16(pcmBytes) to rate
     }
 
     companion object {

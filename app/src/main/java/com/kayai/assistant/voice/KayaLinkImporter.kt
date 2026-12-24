@@ -1,9 +1,9 @@
 package com.kayai.assistant.voice
-
-import android.content.Context
-import com.kayai.assistant.ai.KayaBackendClient
+import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.security.SecureSecretStore
+
+import android.content.Context
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -233,29 +233,20 @@ class KayaLinkImporter(context: Context) {
             } else {
                 onProgress("Transcript nahi hai — selected sunne wale model se auto-transcribe koshish…", 0.78f)
                 val sttMode = KayaSttBackend.read(app)
-                val backendCfg: Pair<String, String>? = if (sttMode == KayaSttBackend.BACKEND) {
-                    val url = app.getSharedPreferences(KayaSttBackend.PREFS, Context.MODE_PRIVATE)
-                        .getString(KayaBackendClient.BASE_URL_PREF, "").orEmpty()
-                    val token = runCatching { SecureSecretStore(app).get(KayaBackendClient.TOKEN_SECRET) }.getOrNull()
-                    if (url.isNotBlank() && !token.isNullOrBlank()) url to token else null
-                } else null
                 val cloudKeyForLink = if (sttMode == KayaSttBackend.CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
-                val model = if (sttMode == KayaSttBackend.OWN) {
+                val conformerForLink = if (sttMode == KayaSttBackend.OWN) {
+                    runCatching { KayaModelStore(app).loadActiveConformer() }.getOrNull()
+                } else null
+                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null) {
                     KayaModelStore(app).loadActiveTrainedModel()
                         ?: error(
                             "Link se audio mil gaya, lekin transcript khaali hai aur koi trained model active nahi hai. " +
                                 "Upar transcript box mein video mein jo bola gaya woh likho, ya pehle apna STT model train karke Activate karo, " +
-                                "ya Live Voice tab mein Cloud/Backend sunna select karo."
+                                "ya Live Voice tab mein Cloud/Kaya API sunna select karo."
                         )
                 } else null
-                if (sttMode == KayaSttBackend.BACKEND && backendCfg == null) {
-                    error("Kaya Backend select hai lekin URL/token set nahi hai. Online AI Models tab mein set karo.")
-                }
-                if (sttMode == KayaSttBackend.CLOUD && cloudKeyForLink == null) {
-                    error("Cloud sunna select hai lekin Gemini key nahi mili. Settings mein Gemini key daalo.")
-                }
                 val chunks = KayaDatasetPolicy.splitPcmBySilence(pcm)
                 chunksUsed = chunks.size
                 val parts = mutableListOf<String>()
@@ -264,24 +255,27 @@ class KayaLinkImporter(context: Context) {
                     onProgress("Auto-transcribe chunk ${idx + 1}/${chunks.size}…", 0.78f + 0.17f * (idx + 1) / chunks.size.coerceAtLeast(1))
                     val detail = runCatching {
                         when {
-                            backendCfg != null -> {
+                            sttMode == KayaSttBackend.KAYA_API -> {
                                 val t = kotlinx.coroutines.runBlocking {
-                                    KayaBackendClient.transcribePcm(chunk, backendCfg.first, backendCfg.second)
+                                    KayaVoiceApiClient(app).transcribe(KayaCloudStt.buildWav(chunk), "audio/wav", "hi-IN", "chunk.wav")
                                 }.trim()
                                 KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
                             }
                             cloudKeyForLink != null -> {
-                                val t = kotlinx.coroutines.runBlocking {
-                                    KayaCloudStt.transcribePcm(chunk, cloudKeyForLink)
-                                }.trim()
+                                val t = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(chunk, cloudKeyForLink) }.trim()
                                 KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
+                            }
+                            conformerForLink != null -> {
+                                val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
+                                if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0) else conformerForLink.transcribeDetailed(feats)
                             }
                             else -> KayaLiveRecognitionRouter.transcribePcm16(model!!, chunk)
                         }
                     }.getOrNull()
                     val text = detail?.text?.trim().orEmpty()
+                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: emptySet()
                     if (detail != null && KayaAsrGate.isAcceptable(text, detail.confidence, detail.frames) &&
-                        KayaTextSanity.isPlausible(text, model?.lexiconWords ?: emptySet())
+                        KayaTextSanity.isPlausible(text, lexicon)
                     ) {
                         parts += text
                     }

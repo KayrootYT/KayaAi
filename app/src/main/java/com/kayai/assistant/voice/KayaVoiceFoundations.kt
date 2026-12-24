@@ -14,7 +14,7 @@ object KayaSttBackend {
     const val KEY = "stt_backend"
     const val OWN = "own"
     const val CLOUD = "cloud"
-    const val BACKEND = "backend"
+    const val KAYA_API = "kaya_api"
 
     fun read(context: Context): String =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -22,11 +22,9 @@ object KayaSttBackend {
 
     fun isCloud(context: Context): Boolean = read(context) == CLOUD
 
-    fun isBackend(context: Context): Boolean = read(context) == BACKEND
-
     fun write(context: Context, backend: String) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, if (backend == CLOUD || backend == BACKEND) backend else OWN).apply()
+            .edit().putString(KEY, when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }).apply()
     }
 }
 
@@ -55,19 +53,7 @@ object KayaLiveRecognitionRouter {
      * Returns an honest error message if no verified/quality-gated model is active.
      */
     fun transcribeWithKayaModel(context: Context, wavFile: File): Result<String> = runCatching {
-        if (KayaSttBackend.isBackend(context)) {
-            val prefs = context.applicationContext.getSharedPreferences(KayaSttBackend.PREFS, Context.MODE_PRIVATE)
-            val baseUrl = prefs.getString(com.kayai.assistant.ai.KayaBackendClient.BASE_URL_PREF, "").orEmpty()
-            val token = com.kayai.assistant.security.SecureSecretStore(context)
-                .get(com.kayai.assistant.ai.KayaBackendClient.TOKEN_SECRET)?.takeIf { it.isNotBlank() }
-                ?: error("Kaya Backend token saved nahi hai. Online AI Models tab mein token daalo.")
-            require(baseUrl.isNotBlank()) { "Kaya Backend URL set nahi hai. Online AI Models tab mein URL daalo." }
-            val text = kotlinx.coroutines.runBlocking {
-                com.kayai.assistant.ai.KayaBackendClient.transcribeBytes(wavFile.readBytes(), "audio/wav", baseUrl, token)
-            }.trim()
-            require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
-            text
-        } else if (KayaSttBackend.isCloud(context)) {
+        if (KayaSttBackend.isCloud(context)) {
             val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
                 ?.takeIf { it.isNotBlank() }
                 ?: error("Cloud voice ke liye Gemini API key chahiye. Settings mein Gemini key daalo.")

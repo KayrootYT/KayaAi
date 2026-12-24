@@ -1,172 +1,156 @@
-"""Kaya Backend — real ASR/TTS inference API.
+"""Kaya Voice API — secure, model-agnostic inference gateway.
 
-Security model:
-- If KAYA_API_TOKEN is set, every /v1/* endpoint requires it (X-API-Key or Bearer).
-- If it is NOT set, endpoints refuse requests (503 auth_not_configured) unless
-  KAYA_ALLOW_OPEN_LOCAL=1 (explicit local-dev opt-in). No silent open API.
-- Tokens/keys are never logged.
-
-Honesty model:
-- /v1/asr and /v1/tts return 503 with a precise reason when real weights/engines are
-  missing. They never fabricate transcription text or audio.
+The service deliberately refuses inference until Kaya-owned model adapters are loaded.
+It never silently forwards audio to a third-party speech provider.
 """
 from __future__ import annotations
 
-import json
-import logging
 import os
-import time
-from pathlib import Path
+import secrets
+from typing import Protocol
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .engines import AsrUnavailable, TtsUnavailable, asr_engine, device, models_dir, tts_engine
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-log = logging.getLogger("kaya-backend")
-
-MAX_UPLOAD_BYTES = int(os.environ.get("KAYA_MAX_UPLOAD_MB", "25")) * 1024 * 1024
-MAX_TEXT_CHARS = 2000
+MAX_AUDIO_BYTES = int(os.getenv("KAYA_MAX_AUDIO_BYTES", str(24 * 1024 * 1024)))
+API_TOKEN = os.getenv("KAYA_API_TOKEN", "").strip()
 
 
-def _expected_token() -> str:
-    return os.environ.get("KAYA_API_TOKEN", "").strip()
+class AsrEngine(Protocol):
+    def transcribe(self, audio: bytes, mime_type: str, language: str) -> str: ...
 
 
-def _open_local_allowed() -> bool:
-    return os.environ.get("KAYA_ALLOW_OPEN_LOCAL", "0") == "1"
+class TtsEngine(Protocol):
+    def synthesize(self, text: str, language: str, voice: str, style: str) -> tuple[bytes, str]: ...
 
 
-async def require_token(request: Request) -> None:
-    expected = _expected_token()
-    if not expected:
-        if _open_local_allowed():
-            return
-        raise HTTPException(status_code=503, detail="auth_not_configured: set KAYA_API_TOKEN on the server")
-    provided = request.headers.get("x-api-key", "").strip()
-    authorization = request.headers.get("authorization", "")
-    if authorization.lower().startswith("bearer "):
-        provided = authorization[7:].strip()
-    if provided != expected:
-        raise HTTPException(status_code=401, detail="unauthorized")
+app = FastAPI(title="Kaya Voice API", version="1.0.0")
+app.state.asr_engine = None
+app.state.tts_engine = None
 
 
-class TtsRequest(BaseModel):
-    text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
-    voice: str | None = None
-    language: str | None = None
+def _install_real_engines() -> None:
+    """Wire real local engines (faster-whisper / Piper) when packages+weights exist.
+
+    Keeps the honest contract: engines stay None (endpoints return 503) unless a real
+    model is installed and loadable. No fake inference is ever substituted.
+    """
+    try:
+        from .engines import AsrUnavailable, TtsUnavailable, asr_engine, tts_engine
+    except Exception:
+        return
+
+    class _WhisperAdapter:
+        def transcribe(self, audio: bytes, mime_type: str, language: str) -> str:
+            lang = (language or "").split("-")[0].lower() or None
+            suffix = ".wav"
+            if "mpeg" in mime_type or "mp3" in mime_type:
+                suffix = ".mp3"
+            elif "webm" in mime_type:
+                suffix = ".webm"
+            elif "ogg" in mime_type:
+                suffix = ".ogg"
+            elif "mp4" in mime_type or "m4a" in mime_type:
+                suffix = ".m4a"
+            try:
+                result = asr_engine.transcribe(audio, f"audio{suffix}", lang)
+            except AsrUnavailable as exc:
+                raise RuntimeError(str(exc)) from exc
+            return str(result.get("text", ""))
+
+    class _PiperAdapter:
+        def synthesize(self, text: str, language: str, voice: str, style: str) -> tuple[bytes, str]:
+            try:
+                return tts_engine.synthesize_wav(text, voice), "audio/wav"
+            except TtsUnavailable as exc:
+                raise RuntimeError(str(exc)) from exc
+
+    try:
+        if asr_engine.status().available:
+            app.state.asr_engine = _WhisperAdapter()
+    except Exception:
+        pass
+    try:
+        if tts_engine.status().available:
+            app.state.tts_engine = _PiperAdapter()
+    except Exception:
+        pass
 
 
-def _model_registry() -> list[dict]:
-    root = models_dir()
-    entries: list[dict] = []
-    if not root.is_dir():
-        return entries
-    for path in sorted(root.rglob("*")):
-        if path.is_file() and path.suffix.lower() in {".onnx", ".pt", ".pth", ".bin", ".json", ".tflite"}:
-            meta = {}
-            meta_path = path.with_suffix(path.suffix + ".json")
-            if meta_path.is_file():
-                try:
-                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-                except Exception:
-                    meta = {}
-            entries.append(
-                {
-                    "name": path.name,
-                    "path": str(path.relative_to(root)),
-                    "size_bytes": path.stat().st_size,
-                    "version": meta.get("version") or meta.get("model_version") or "unknown",
-                    "kind": meta.get("kind") or ("tts" if "tts" in str(path) else "asr" if "asr" in str(path) else "unknown"),
-                }
-            )
-    return entries
+_install_real_engines()
 
 
-app = FastAPI(
-    title="Kaya Voice Backend",
-    version="0.1.0",
-    description="Real ASR/TTS inference for KayaAI. Returns 503 with a precise reason when weights are missing — never fake output.",
-)
-
-_cors = [o.strip() for o in os.environ.get("KAYA_CORS_ORIGINS", "*").split(",") if o.strip()]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_cors or ["*"],
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "X-API-Key", "Authorization"],
-)
+class SpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    language: str = Field(default="hi-IN", max_length=24)
+    voice: str = Field(default="kaya-female", max_length=80)
+    style: str = Field(default="natural", max_length=40)
 
 
-@app.middleware("http")
-async def log_requests(request: Request, call_next):
-    started = time.perf_counter()
-    response = await call_next(request)
-    log.info("%s %s -> %s (%.0f ms)", request.method, request.url.path, response.status_code, (time.perf_counter() - started) * 1000)
-    return response
+def authorize(authorization: str | None) -> None:
+    if not API_TOKEN:
+        raise HTTPException(status_code=503, detail="Kaya API token is not configured on the server.")
+    scheme, _, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not supplied or not secrets.compare_digest(supplied, API_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid API credentials.")
 
 
 @app.get("/health")
-def health() -> dict:
-    return {"status": "ok", "service": "kaya-backend", "version": app.version}
-
-
-@app.get("/ready", dependencies=[Depends(require_token)])
-def ready() -> dict:
-    asr = asr_engine.status()
-    tts = tts_engine.status()
-    ready_flag = asr.available and tts.available
+def health():
     return {
-        "status": "ready" if ready_flag else "degraded",
-        "device": device(),
-        "auth_configured": bool(_expected_token()) or _open_local_allowed(),
-        "asr": {"available": asr.available, "engine": asr.engine, "reason": asr.reason, "model": asr.model},
-        "tts": {"available": tts.available, "engine": tts.engine, "reason": tts.reason, "model": tts.model},
-        "models": _model_registry(),
+        "service": "kaya-voice-api",
+        "status": "ok",
+        "asr_ready": app.state.asr_engine is not None,
+        "tts_ready": app.state.tts_engine is not None,
+        "third_party_fallback": False,
     }
 
 
-@app.get("/v1/models", dependencies=[Depends(require_token)])
-def list_models() -> dict:
-    return {"models": _model_registry()}
-
-
-@app.post("/v1/asr/transcribe", dependencies=[Depends(require_token)])
+@app.post("/v1/audio/transcriptions")
 async def transcribe(
-    audio: UploadFile = File(...),
-    language: str | None = Form(default=None),
-) -> dict:
-    data = await audio.read()
-    if len(data) == 0:
-        raise HTTPException(status_code=400, detail="empty audio upload")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"audio too large (max {MAX_UPLOAD_BYTES // (1024 * 1024)} MB)")
+    file: UploadFile = File(...),
+    language: str = "hi-IN",
+    authorization: str | None = Header(default=None),
+):
+    authorize(authorization)
+    engine: AsrEngine | None = app.state.asr_engine
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Kaya-owned ASR model is not loaded.")
+    mime = (file.content_type or "application/octet-stream").lower()
+    if not (mime.startswith("audio/") or mime.startswith("video/") or mime == "application/octet-stream"):
+        raise HTTPException(status_code=415, detail="Unsupported media type.")
+    data = await file.read(MAX_AUDIO_BYTES + 1)
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded media is empty.")
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Media exceeds the configured upload limit.")
     try:
-        return asr_engine.transcribe(data, audio.filename or "audio.wav", language)
-    except AsrUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"asr_unavailable: {exc}") from exc
-    except Exception as exc:  # decode/engine failures must surface, never fake text
-        log.warning("ASR failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=422, detail=f"asr_failed: {type(exc).__name__}: {exc}") from exc
-
-
-@app.post("/v1/tts/synthesize", dependencies=[Depends(require_token)])
-def synthesize(request: TtsRequest):
-    text = request.text.strip()
+        text = engine.transcribe(data, mime, language[:24]).strip()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Kaya ASR inference failed.") from exc
     if not text:
-        raise HTTPException(status_code=400, detail="text is empty")
+        raise HTTPException(status_code=422, detail="Kaya ASR returned an empty transcript.")
+    return {"text": text, "language": language[:24], "engine": "kaya-owned"}
+
+
+@app.post("/v1/audio/speech")
+def synthesize(request: SpeechRequest, authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    engine: TtsEngine | None = app.state.tts_engine
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Kaya-owned neural TTS model is not loaded.")
     try:
-        wav_bytes = tts_engine.synthesize_wav(text, request.voice)
-    except TtsUnavailable as exc:
-        raise HTTPException(status_code=503, detail=f"tts_unavailable: {exc}") from exc
+        audio, mime = engine.synthesize(request.text, request.language, request.voice, request.style)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Kaya TTS inference failed.") from exc
+    if not audio:
+        raise HTTPException(status_code=422, detail="Kaya TTS returned empty audio.")
+    from fastapi.responses import Response
+    return Response(content=audio, media_type=mime, headers={"X-Kaya-Engine": "kaya-owned"})
 
-    def stream():
-        view = memoryview(wav_bytes)
-        step = 64 * 1024
-        for i in range(0, len(view), step):
-            yield view[i : i + step]
 
-    return StreamingResponse(stream(), media_type="audio/wav", headers={"Content-Length": str(len(wav_bytes))})
+@app.exception_handler(Exception)
+async def unexpected_error_handler(_, exc: Exception):
+    # Do not leak stack traces, credentials, or uploaded audio in API responses.
+    return JSONResponse(status_code=500, content={"detail": "Internal Kaya API error."})
