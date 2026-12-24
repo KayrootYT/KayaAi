@@ -103,7 +103,7 @@ private enum class StudioTab(val key: String, val title: String, val icon: Image
     TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
     DATASET("dataset", "My Dataset", Icons.Outlined.Layers),
     TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
-    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Cloud),
+    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Layers),
     MODELS("models", "Kaya Models", Icons.Outlined.Memory),
     PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
     STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
