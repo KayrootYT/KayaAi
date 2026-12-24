@@ -1,0 +1,145 @@
+package com.kayai.assistant.ai
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.coroutines.coroutineContext
+
+data class KayaCloudVoice(
+    val name: String,
+    val gender: String,
+    val description: String,
+)
+
+/**
+ * Neural cloud TTS via the user's own Gemini API key (the same class of voices VoisLabs
+ * presents, e.g. Kore/Puck/Charon/Sadachbia — those are Gemini prebuilt voices).
+ *
+ * Requires internet + a saved Gemini key; falls back to Kaya's own offline voice in the
+ * engine when unavailable. This is NOT free/infinite: usage is billed to the user's
+ * Google API key per Google's pricing — the UI says so.
+ */
+object KayaCloudTts {
+    const val DEFAULT_MODEL = "gemini-2.5-flash-preview-tts"
+    const val SAMPLE_RATE = 24_000
+
+    val FEMALE_VOICES = listOf(
+        KayaCloudVoice("Kore", "Female", "Firm, clear Indian English/Hindi"),
+        KayaCloudVoice("Aoede", "Female", "Breezy, expressive"),
+        KayaCloudVoice("Leda", "Female", "Youthful, bright"),
+        KayaCloudVoice("Callirrhoe", "Female", "Easy, friendly"),
+        KayaCloudVoice("Autonoe", "Female", "Bright, detailed"),
+        KayaCloudVoice("Erinome", "Female", "Clear, steady"),
+        KayaCloudVoice("Despina", "Female", "Smooth, soft"),
+        KayaCloudVoice("Laomedeia", "Female", "Upbeat, lively"),
+        KayaCloudVoice("Pulcherrima", "Female", "Forward, confident"),
+        KayaCloudVoice("Vindemiatrix", "Female", "Gentle, conversational"),
+    )
+
+    val MALE_VOICES = listOf(
+        KayaCloudVoice("Puck", "Male", "Upbeat, playful"),
+        KayaCloudVoice("Charon", "Male", "Informative, steady"),
+        KayaCloudVoice("Fenrir", "Male", "Excitable, strong"),
+        KayaCloudVoice("Orus", "Male", "Firm, authoritative"),
+        KayaCloudVoice("Achernar", "Male", "Soft, warm"),
+        KayaCloudVoice("Iapetus", "Male", "Clear, friendly"),
+        KayaCloudVoice("Umbriel", "Male", "Easygoing, calm"),
+        KayaCloudVoice("Algenib", "Male", "Gravelly, deep"),
+        KayaCloudVoice("Alnilam", "Male", "Firm, resonant"),
+        KayaCloudVoice("Rasalgethi", "Male", "Informative, mature"),
+        KayaCloudVoice("Sadachbia", "Male", "Lively, deep Indian voice"),
+        KayaCloudVoice("Enceladus", "Male", "Breathy, soft"),
+    )
+
+    val ALL_VOICES: List<KayaCloudVoice> = FEMALE_VOICES + MALE_VOICES
+
+    fun voiceByName(name: String): KayaCloudVoice? = ALL_VOICES.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    /** Request JSON built as a plain string (no org.json) so it is JVM-testable. */
+    fun buildRequestJson(text: String, voiceName: String): String {
+        fun esc(s: String): String = s
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("\r", "\\r")
+            .replace("\t", "\\t")
+        return """{"contents":[{"parts":[{"text":"${esc(text)}"}]}],""" +
+            """"generationConfig":{"responseModalities":["AUDIO"],""" +
+            """"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"${esc(voiceName)}"}}}}}"""
+    }
+
+    fun parseSampleRate(mimeType: String): Int {
+        val rate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return (rate ?: SAMPLE_RATE).coerceIn(8_000, 48_000)
+    }
+
+    /** Little-endian PCM16 bytes -> shorts (pure, testable). */
+    fun bytesToPcm16(bytes: ByteArray): ShortArray {
+        val count = bytes.size / 2
+        return ShortArray(count) { i ->
+            val lo = bytes[i * 2].toInt() and 0xff
+            val hi = bytes[i * 2 + 1].toInt()
+            ((hi shl 8) or lo).toShort()
+        }
+    }
+
+    data class Synthesized(val pcm: ShortArray, val sampleRate: Int)
+
+    suspend fun synthesize(
+        text: String,
+        voiceName: String,
+        apiKey: String,
+        model: String = DEFAULT_MODEL,
+    ): Synthesized = withContext(Dispatchers.IO) {
+        require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
+        val cleanText = text.trim().take(900)
+        require(cleanText.isNotBlank()) { "Bolne ke liye text khaali hai." }
+        val body = buildRequestJson(cleanText, voiceName).toByteArray(Charsets.UTF_8)
+        val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"))
+            .openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 20_000
+        connection.readTimeout = 60_000
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("x-goog-api-key", apiKey)
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) runCatching { connection.disconnect() }
+        }
+        try {
+            coroutineContext.ensureActive()
+            connection.outputStream.use { it.write(body) }
+            coroutineContext.ensureActive()
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.use {
+                BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader -> reader.readText() }
+            }.orEmpty()
+            coroutineContext.ensureActive()
+            if (status !in 200..299) {
+                throw IllegalStateException("Gemini TTS HTTP $status: ${responseText.take(220)}")
+            }
+            val root = JSONObject(responseText)
+            val parts = root.optJSONArray("candidates")?.optJSONObject(0)
+                ?.optJSONObject("content")?.optJSONArray("parts")
+            val inline = parts?.optJSONObject(0)?.optJSONObject("inlineData")
+                ?: throw IllegalStateException("Gemini TTS response mein audio nahi mila.")
+            val base64 = inline.optString("data")
+            val mime = inline.optString("mimeType", "audio/L16;rate=24000")
+            require(base64.isNotBlank()) { "Gemini TTS audio khaali aaya." }
+            val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+            Synthesized(bytesToPcm16(bytes), parseSampleRate(mime))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            cancelHook?.dispose()
+            connection.disconnect()
+        }
+    }
+}

@@ -35,8 +35,12 @@ object KayaBrainStatus {
         val hearing = if (activeModel != null) {
             "Kaya own STT model active (${activeModel.id}), trained ${activeModel.trainingSteps} steps"
         } else "Koi trained model active nahi — live awaaz sunne ke liye Training Center se train karke Activate karo"
-        val voice = runCatching { KayaNeuralVoiceStore(app).describe() }
+        val ownVoice = runCatching { KayaNeuralVoiceStore(app).describe() }
             .getOrDefault("Apni offline TTS awaaz (default profile)")
+        val ttsPrefs = app.getSharedPreferences("kayai_voice_studio", Context.MODE_PRIVATE)
+        val voice = if (ttsPrefs.getString("tts_backend", "own") == "cloud") {
+            "Neural cloud Gemini awaaz (${ttsPrefs.getString("tts_cloud_voice", "Kore")}) — internet par chalti hai; $ownVoice"
+        } else ownVoice
         val chatCount = runCatching { ChatStore(app).load().size }.getOrDefault(0)
         val memoryCount = runCatching { MemoryStore(app).all().size }.getOrDefault(0)
         val memory = "$chatCount chat messages, $memoryCount saved yaadein (dono local save hain)"

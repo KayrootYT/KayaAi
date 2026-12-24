@@ -83,6 +83,7 @@ import com.kayai.assistant.voice.KayaCtcTrainer
 import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.ai.KayaCloudTts
 import com.kayai.assistant.voice.KayaLinkImporter
 import com.kayai.assistant.voice.KayaNeuralVoiceStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
@@ -1099,6 +1100,9 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     var neuralProgress by remember { mutableStateOf("") }
     var neuralFraction by remember { mutableFloatStateOf(0f) }
     val neuralCancel = remember { AtomicBoolean(false) }
+    var ttsBackend by remember { mutableStateOf(prefs.getString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN) ?: KayaOwnTtsEngine.VALUE_OWN) }
+    var cloudVoiceName by remember { mutableStateOf(prefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
+    var cloudVoiceMenu by remember { mutableStateOf(false) }
     var deviceTts by remember { mutableStateOf<TextToSpeech?>(null) }
     var deviceTtsReady by remember { mutableStateOf(false) }
     DisposableEffect(context) {
@@ -1202,6 +1206,67 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     .apply()
                 status = "Reset to defaults."
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
+            // ---- Voice engine: own offline vs neural cloud (Gemini, VoisLabs-style voices) ----
+            Text("Voice Engine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassPill(
+                    label = "Apni Offline Awaaz",
+                    accent = MaterialTheme.colorScheme.primary,
+                    active = ttsBackend != KayaOwnTtsEngine.VALUE_CLOUD,
+                    onClick = {
+                        ttsBackend = KayaOwnTtsEngine.VALUE_OWN
+                        prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN).apply()
+                        ttsEngine.stop()
+                    }
+                )
+                GlassPill(
+                    label = "Neural Cloud (Gemini)",
+                    accent = MaterialTheme.colorScheme.primary,
+                    active = ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD,
+                    onClick = {
+                        ttsBackend = KayaOwnTtsEngine.VALUE_CLOUD
+                        prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_CLOUD).apply()
+                        ttsEngine.stop()
+                    }
+                )
+            }
+            if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
+                Text(
+                    "VoisLabs jaisi natural neural awaaz — tumhari apni Gemini API key use hogi, internet chahiye, Google iska charge leta hai. Key/net na ho to apni offline awaaz chalegi.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Box {
+                    val selectedVoice = KayaCloudTts.voiceByName(cloudVoiceName)
+                    OutlinedButton(onClick = { cloudVoiceMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                        Text(
+                            if (selectedVoice != null) "${selectedVoice.name} • ${selectedVoice.gender} — ${selectedVoice.description}"
+                            else cloudVoiceName,
+                            maxLines = 1
+                        )
+                    }
+                    DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
+                        Text("Female voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        KayaCloudTts.FEMALE_VOICES.forEach { voice ->
+                            DropdownMenuItem(text = { Text("${voice.name} — ${voice.description}") }, onClick = {
+                                cloudVoiceName = voice.name
+                                prefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, voice.name).apply()
+                                cloudVoiceMenu = false
+                                ttsEngine.stop()
+                            })
+                        }
+                        Text("Male voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        KayaCloudTts.MALE_VOICES.forEach { voice ->
+                            DropdownMenuItem(text = { Text("${voice.name} — ${voice.description}") }, onClick = {
+                                cloudVoiceName = voice.name
+                                prefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, voice.name).apply()
+                                cloudVoiceMenu = false
+                                ttsEngine.stop()
+                            })
+                        }
+                    }
+                }
+            }
             // ---- Neural voice training (speaker profile + prosody MLP from dataset) ----
             Text("Neural Voice (Apne Dataset Se Train Karo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(

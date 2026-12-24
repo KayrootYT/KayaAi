@@ -9,8 +9,11 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
+import com.kayai.assistant.ai.KayaCloudTts
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
+import com.kayai.assistant.security.SecureSecretStore
+import kotlinx.coroutines.runBlocking
 import kotlin.math.max
 
 /**
@@ -68,7 +71,10 @@ class KayaOwnTtsEngine(context: Context) {
         val units = KayaSpeechText.plan(text.take(3_900), relativeStyle, baseRate, basePitch)
         if (units.isEmpty()) return false
 
-        val track = createTrack() ?: return false
+        val backend = prefs.getString(KEY_BACKEND, VALUE_OWN) ?: VALUE_OWN
+        val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
+        val trackRate = if (backend == VALUE_CLOUD) KayaCloudTts.SAMPLE_RATE else SAMPLE_RATE
+        val track = createTrack(trackRate) ?: return false
         stopInternal()
         val myGen: Long
         synchronized(lock) {
@@ -89,6 +95,9 @@ class KayaOwnTtsEngine(context: Context) {
             try {
                 // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
                 val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
+                val cloudKey = if (backend == VALUE_CLOUD) {
+                    runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else null
                 val profile = neural?.profile
                 val basePitchHz = profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH
                 for (unit in units) {
@@ -97,7 +106,14 @@ class KayaOwnTtsEngine(context: Context) {
                         pitch = basePitchHz * unit.pitchMultiplier
                         speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
                     }
-                    val pcm = runCatching {
+                    val cloudPcm: ShortArray? = if (cloudKey != null) {
+                        runCatching {
+                            runBlocking {
+                                KayaCloudTts.synthesize(unit.text, cloudVoice, cloudKey)
+                            }
+                        }.getOrNull()?.takeIf { it.sampleRate == KayaCloudTts.SAMPLE_RATE }?.pcm
+                    } else null
+                    val pcm = cloudPcm ?: runCatching {
                         synth.synthNeural(unit.text, profile, neural?.mlp)
                     }.getOrElse { synth.synth(unit.text) }
                     if (!writePcm(track, pcm, myGen)) return@Thread
@@ -195,9 +211,9 @@ class KayaOwnTtsEngine(context: Context) {
 
     fun release() = stop()
 
-    private fun createTrack(): AudioTrack? {
+    private fun createTrack(sampleRate: Int = SAMPLE_RATE): AudioTrack? {
         val minBuffer = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
+            sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
@@ -208,7 +224,7 @@ class KayaOwnTtsEngine(context: Context) {
                 .setAudioFormat(
                     AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setSampleRate(SAMPLE_RATE)
+                        .setSampleRate(sampleRate)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build()
                 )
@@ -258,6 +274,11 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_ALLOW_NETWORK_VOICE = "tts_allow_network"
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
+        const val KEY_BACKEND = "tts_backend"
+        const val VALUE_OWN = "own"
+        const val VALUE_CLOUD = "cloud"
+        const val KEY_CLOUD_VOICE = "tts_cloud_voice"
+        const val DEFAULT_CLOUD_VOICE = "Kore"
         const val DEFAULT_BASE_RATE = 0.94f
         const val DEFAULT_BASE_PITCH = 1.03f
         private const val SAMPLE_RATE = 16_000
