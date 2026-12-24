@@ -305,8 +305,10 @@ internal fun JarvisScreen(onClose: () -> Unit) {
         ) {
             Text(micLabel, fontWeight = FontWeight.SemiBold)
         }
+        val transcriptScroll = rememberScrollState()
+        LaunchedEffect(reply, heard) { transcriptScroll.scrollTo(0) }
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).verticalScroll(rememberScrollState()),
+            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).verticalScroll(transcriptScroll),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (heard.isNotBlank()) Text(heard, color = muted)

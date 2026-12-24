@@ -28,7 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
@@ -315,7 +315,7 @@ internal fun HomeScreen(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QuickGlassAction("WhatsApp", Icons.Outlined.Chat) { askChat("Open WhatsApp") }
+            QuickGlassAction("WhatsApp", Icons.AutoMirrored.Outlined.Chat) { askChat("Open WhatsApp") }
             QuickGlassAction("YouTube", Icons.Outlined.PlayArrow) { askChat("Open YouTube") }
             QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
             QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) { brief = LocalSkills.run(context, "digest") ?: "" }

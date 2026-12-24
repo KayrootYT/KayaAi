@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -106,7 +107,7 @@ internal fun KayAiFirstRunTutorial(onFinished: () -> Unit) {
 
 @Composable
 private fun IntroPage() {
-    val abilities = listOf("Call" to Icons.Outlined.Call, "WhatsApp" to Icons.Outlined.Chat, "YouTube" to Icons.Outlined.PlayCircle,
+    val abilities = listOf("Call" to Icons.Outlined.Call, "WhatsApp" to Icons.AutoMirrored.Outlined.Chat, "YouTube" to Icons.Outlined.PlayCircle,
         "Alarm" to Icons.Outlined.Alarm, "Phone chalana" to Icons.Outlined.TouchApp, "Gaane" to Icons.Outlined.MusicNote, "Yaad dilana" to Icons.Outlined.Notifications)
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
@@ -152,7 +153,7 @@ private fun KeyPage(onDone: () -> Unit) {
         OutlinedButton(
             onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))) },
             Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
-        ) { Icon(Icons.Outlined.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Free key lo") }
+        ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null); Spacer(Modifier.width(8.dp)); Text("Free key lo") }
         OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), placeholder = { Text("Apni key yahan daalo") },
             visualTransformation = PasswordVisualTransformation(), singleLine = true)
         OutlinedButton(onClick = {

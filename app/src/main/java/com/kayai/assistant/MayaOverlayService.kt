@@ -39,6 +39,7 @@ class MayaOverlayService : Service() {
     private var orbView: KayaOrbView? = null
     private var captionView: TextView? = null
     private var glow: GlowView? = null
+    private var exitView: TextView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var tappedAt = 0L
     private var pendingTapAction: Runnable? = null
@@ -204,6 +205,31 @@ class MayaOverlayService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
+        // Drag-to-exit target: bottom-center circle shown while the orb is being dragged.
+        exitView = TextView(this).apply {
+            text = "Exit"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.argb(200, 200, 30, 45))
+                setStroke((2 * d).toInt(), Color.argb(255, 255, 120, 130))
+            }
+            visibility = View.GONE
+            val exSize = (86 * d).toInt()
+            val ep = WindowManager.LayoutParams(
+                exSize, exSize, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            ep.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ep.y = (56 * d).toInt()
+            runCatching { wm.addView(this, ep) }
+        }
+
         glow = GlowView(this).also {
             val gp = WindowManager.LayoutParams(
                 -1, -1, type,
@@ -261,19 +287,47 @@ class MayaOverlayService : Service() {
         var downY = 0f
         var startX = 0
         var startY = 0
+        var nearExit = false
         row.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY
                     startX = p.x; startY = p.y
+                    nearExit = false
+                    exitView?.apply {
+                        text = "Exit"
+                        scaleX = 1f; scaleY = 1f
+                        visibility = View.VISIBLE
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     p.x = startX + (e.rawX - downX).toInt()
                     p.y = (startY + (e.rawY - downY).toInt()).coerceIn((40 * d).toInt(), resources.displayMetrics.heightPixels - (120 * d).toInt())
                     runCatching { wm.updateViewLayout(row, p) }
+                    // Bottom exit zone: orb center neeche ke hisse mein aate hi Exit bada/highlight.
+                    val exitZoneTop = resources.displayMetrics.heightPixels - (190 * d).toInt()
+                    nearExit = e.rawY > exitZoneTop
+                    exitView?.apply {
+                        text = if (nearExit) "Chhod do\nExit" else "Exit"
+                        val targetScale = if (nearExit) 1.3f else 1f
+                        scaleX = targetScale; scaleY = targetScale
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    exitView?.visibility = View.GONE
+                    nearExit = false
                 }
                 MotionEvent.ACTION_UP -> {
                     val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
+                    if (nearExit && moved >= 20) {
+                        // Orb ko neeche Exit par chhod diya: overlay + mic session band karke service exit.
+                        exitView?.visibility = View.GONE
+                        nearExit = false
+                        stopSelf()
+                        return@setOnTouchListener true
+                    }
+                    exitView?.visibility = View.GONE
+                    nearExit = false
                     if (moved < 20) {
                         val now = SystemClock.elapsedRealtime()
                         val pending = pendingTapAction
@@ -340,6 +394,8 @@ class MayaOverlayService : Service() {
         session = null
         container?.let { runCatching { wm.removeView(it) } }
         glow?.let { runCatching { wm.removeView(it) } }
+        exitView?.let { runCatching { wm.removeView(it) } }
+        exitView = null
         container = null
         orbView = null
         captionView = null

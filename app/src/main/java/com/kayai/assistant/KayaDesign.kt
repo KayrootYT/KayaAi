@@ -623,9 +623,9 @@ private fun DrawScope.drawTemple(tx: Float, ty: Float, u: Float) {
     fun roof(cx: Float, top: Float, bottom: Float, halfW: Float, color: Color) {
         val p = Path().apply {
             moveTo(cx - halfW * 1.18f, bottom - u * 1.6f)
-            quadraticBezierTo(cx - halfW * 0.80f, bottom - u * 0.2f, cx - halfW * 0.55f, bottom)
+            quadraticTo(cx - halfW * 0.80f, bottom - u * 0.2f, cx - halfW * 0.55f, bottom)
             lineTo(cx + halfW * 0.55f, bottom)
-            quadraticBezierTo(cx + halfW * 0.80f, bottom - u * 0.2f, cx + halfW * 1.18f, bottom - u * 1.6f)
+            quadraticTo(cx + halfW * 0.80f, bottom - u * 0.2f, cx + halfW * 1.18f, bottom - u * 1.6f)
             lineTo(cx + halfW * 0.72f, top)
             lineTo(cx - halfW * 0.72f, top)
             close()

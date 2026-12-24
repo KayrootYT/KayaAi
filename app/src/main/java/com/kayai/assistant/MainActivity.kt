@@ -33,12 +33,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Home
@@ -159,7 +160,7 @@ private fun launchMusicApp(context: android.content.Context) {
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     VOICE("Voice", Icons.Outlined.Mic),
-    CHAT("Chat", Icons.Outlined.Chat),
+    CHAT("Chat", Icons.AutoMirrored.Outlined.Chat),
     MEMORY("Memory", Icons.Outlined.Memory),
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
@@ -408,6 +409,15 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         }
     }
 
+    val chatListState = rememberLazyListState()
+    // Chat hamesha latest message par rakho: naya message aate hi bottom par scroll.
+    LaunchedEffect(messages.size, busy) {
+        if (messages.isNotEmpty()) {
+            val lastIndex = messages.lastIndex + if (busy) 1 else 0
+            runCatching { chatListState.animateScrollToItem(lastIndex.coerceAtLeast(0)) }
+        }
+    }
+
     LaunchedEffect(initialPrompt) {
         if (!initialPrompt.isNullOrBlank()) {
             sendPrompt(initialPrompt)
@@ -464,7 +474,8 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
             }
         } else {
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                state = chatListState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
             ) {
@@ -1473,8 +1484,8 @@ private fun ThemePreview(mode: String, modifier: Modifier = Modifier) {
             // Green hills
             val hills = Path().apply {
                 moveTo(0f, h * 0.72f)
-                quadraticBezierTo(w * 0.30f, h * 0.58f, w * 0.62f, h * 0.68f)
-                quadraticBezierTo(w * 0.84f, h * 0.74f, w, h * 0.62f)
+                quadraticTo(w * 0.30f, h * 0.58f, w * 0.62f, h * 0.68f)
+                quadraticTo(w * 0.84f, h * 0.74f, w, h * 0.62f)
                 lineTo(w, h * 0.86f)
                 lineTo(0f, h * 0.86f)
                 close()
