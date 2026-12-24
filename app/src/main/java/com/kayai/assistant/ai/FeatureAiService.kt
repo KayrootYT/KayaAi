@@ -15,7 +15,8 @@ internal data class KayaConversationReply(
     val style: KayAiSpeechStyle,
     val actionNotes: List<String> = emptyList(),
     val plan: KayAiAgentPlanner.Plan,
-    val durationMs: Long
+    val durationMs: Long,
+    val webSources: List<KayaWebResult> = emptyList()
 )
 
 /** Shared BYOK entry point uniting Mind, Memory, Skills, Style Learning, Emotions, and Phone Actions. */
@@ -71,7 +72,7 @@ object FeatureAiService {
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
 
-        val rawResponse = generateConversationResponse(appContext, requestHistory)
+        val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory)
         // Cancellation is cooperative: the HTTP layer disconnects the socket on cancel, and we
         // must never run actions or persist chat turns for an interrupted/stale voice turn.
         coroutineContext.ensureActive()
@@ -109,11 +110,18 @@ object FeatureAiService {
             style = personaStyle,
             actionNotes = actionNotes,
             plan = plan,
-            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0)
+            durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
+            webSources = webSources
         )
     }
 
-    suspend fun generateConversationResponse(context: Context, history: List<GeminiTurn>): String {
+    suspend fun generateConversationResponse(context: Context, history: List<GeminiTurn>): String =
+        generateConversationResponseWithSources(context, history).first
+
+    suspend fun generateConversationResponseWithSources(
+        context: Context,
+        history: List<GeminiTurn>
+    ): Pair<String, List<KayaWebResult>> {
         require(history.isNotEmpty() && history.any { it.role == "user" && it.text.isNotBlank() }) {
             "Voice conversation is empty."
         }
@@ -132,12 +140,21 @@ object FeatureAiService {
         val spokenText = if (latestUserIndex >= 0) boundedHistory[latestUserIndex].text else ""
         val latestUserText = LocalSkills.expand(appContext, spokenText)
         val research = spokenText.trim().startsWith("research ", true)
-        if (research && provider != AiProvider.GEMINI) return "Web research ke liye Settings me Gemini chuniye."
+        if (research && provider != AiProvider.GEMINI) {
+            // Fall through to key-less web search below instead of blocking the user.
+        }
         val plan = KayAiAgentPlanner.plan(latestUserText)
         val brainContext = runtime.buildSystemContext(latestUserText)
+        // Auto web search: latest/current questions (or explicit research) search the internet
+        // key-lessly and ground the answer; failures simply leave the answer ungrounded.
+        val webResults = if (KayaWebSearch.shouldSearch(latestUserText) || research) {
+            runCatching { KayaWebSearch.search(latestUserText) }.getOrDefault(emptyList())
+        } else emptyList()
+        val webContext = KayaWebSearch.formatForBrain(webResults)
         if (latestUserIndex >= 0) {
+            val suffix = if (webContext.isBlank()) "" else "\n\n$webContext"
             boundedHistory[latestUserIndex] = boundedHistory[latestUserIndex].copy(
-                text = "$brainContext\n\nUser said: $latestUserText"
+                text = "$brainContext$suffix\n\nUser said: $latestUserText"
             )
         }
         val startedAt = System.currentTimeMillis()
@@ -146,7 +163,7 @@ object FeatureAiService {
             val answer = result.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
-            answer
+            answer to webResults
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {

@@ -121,6 +121,9 @@ internal class KayAiAgentRuntime(context: Context) {
             if (screenContext.isNotBlank()) {
                 appendLine("\n[CURRENT PHONE SCREEN — visible to Kaya right now]\n$screenContext")
             }
+            runCatching { KayaBrainStatus.snapshot(appContext) }.getOrNull()?.let { body ->
+                appendLine("\n" + KayaBrainStatus.describe(body))
+            }
             appendLine("\n${KayAiEmotionPolicy.instructions()}")
             appendLine("\n${KayAiActionEngine.instructions()}")
         }.trim()

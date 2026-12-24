@@ -88,6 +88,9 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                 } else {
                     val result = FeatureAiService.converse(context, command, persistToChatStore = true)
                     val seconds = result.durationMs / 1000.0
+                    val webSummary = if (result.webSources.isNotEmpty()) {
+                        " • Web se mila: " + result.webSources.first().title.take(60)
+                    } else ""
                     val actionSummary = if (result.actionNotes.isNotEmpty()) {
                         " • " + result.actionNotes.joinToString(" | ")
                     } else ""
@@ -95,7 +98,7 @@ internal fun JarvisScreen(onClose: () -> Unit) {
                         speech = result.text,
                         style = result.style,
                         displayText = result.text,
-                        trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary",
+                        trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary$webSummary",
                     )
                 }
             },

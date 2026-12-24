@@ -220,6 +220,62 @@ class LocalVoiceLearningStore(context: Context) {
     }
 
     /**
+     * Imports an already-downloaded media file (e.g. from a link) as a labeled training
+     * sample. The file is validated by decoding it (quality + duplicate hash); long
+     * videos/audios are accepted here and split into chunks by the trainer.
+     */
+    @Synchronized
+    fun importMediaFile(
+        source: File,
+        transcript: String,
+        speakerId: String,
+        language: String,
+        extension: String,
+    ): Sample {
+        val cleanSpeakerId = KayaDatasetPolicy.sanitizeSpeaker(speakerId)
+            ?: throw IllegalArgumentException("Speaker ID zaroori hai.")
+        KayaDatasetPolicy.validateLanguage(language)?.let { throw IllegalArgumentException(it) }
+        val cleanLanguage = language.trim().lowercase()
+        val cleanTranscript = KayaDatasetPolicy.sanitizeTranscript(transcript)
+        KayaDatasetPolicy.validateTranscript(cleanTranscript)?.let { throw IllegalArgumentException(it) }
+        val allowed = setOf("wav", "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "webm", "mp4", "mkv", "3gp", "mov", "m4v")
+        val cleanExt = extension.lowercase().trim().trimStart('.').takeIf { it in allowed } ?: "mp3"
+        require(source.isFile && source.length() in 45L..MAX_SAMPLE_BYTES) {
+            "Downloaded file missing hai ya bahut badi hai (max 250 MB)."
+        }
+        val target = File(samples, "${UUID.randomUUID()}.$cleanExt")
+        source.inputStream().buffered().use { input ->
+            target.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        val validated = try {
+            validateAudioFile(target, fromDecodedWav = false)
+        } catch (failure: Throwable) {
+            target.delete()
+            throw failure
+        }
+        val sample = Sample(target.name, target.length(), target.lastModified(), cleanTranscript)
+        val isVideo = cleanExt in setOf("mp4", "mkv", "webm", "3gp", "mov", "m4v")
+        val manifest = readSamplesManifest()
+        manifest.put(
+            JSONObject()
+                .put("name", sample.name)
+                .put("transcript", cleanTranscript)
+                .put("speakerId", cleanSpeakerId)
+                .put("language", cleanLanguage)
+                .put("mediaType", if (isVideo) "video" else "audio")
+                .put("mimeType", "")
+                .put("addedAt", sample.addedAt)
+                .put("audioSha256", validated.first)
+                .put("durationMs", validated.second.durationMs)
+                .put("rms", validated.second.rms)
+                .put("speechRatio", validated.second.speechRatio)
+                .put("source", "link_import")
+        )
+        prefs.edit().putString(KEY_SAMPLES, manifest.toString()).apply()
+        return sample
+    }
+
+    /**
      * Decodes and validates a stored sample's audio (quality, format, duplicate hash).
      * Returns (decoded PCM SHA-256, audio stats) so callers can persist them in the manifest.
      */

@@ -69,7 +69,7 @@ object KayaMediaAudioDecoder {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
-            val maxSamplesBytes = 60L * TARGET_RATE * 2L * 4L // cap ~4 min raw buffer
+            val maxSamplesBytes = 60L * TARGET_RATE * 2L * 10L // cap ~10 min raw buffer (trainer chunks the rest)
 
             while (!outputDone && pcmOut.size() < maxSamplesBytes) {
                 if (!inputDone) {

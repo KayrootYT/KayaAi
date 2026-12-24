@@ -83,6 +83,7 @@ import com.kayai.assistant.voice.KayaCtcTrainer
 import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
+import com.kayai.assistant.voice.KayaLinkImporter
 import com.kayai.assistant.voice.KayaNeuralVoiceStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
 import com.kayai.assistant.voice.KayaVoiceTrainingExporter
@@ -520,6 +521,12 @@ private fun LanguageTrainingTab(
     }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    val linkImporter = remember { KayaLinkImporter(context) }
+    var linkUrl by remember { mutableStateOf("") }
+    var linkBusy by remember { mutableStateOf(false) }
+    var linkFraction by remember { mutableFloatStateOf(0f) }
+    var linkInfoText by remember { mutableStateOf<String?>(null) }
+    val linkCancel = remember { AtomicBoolean(false) }
 
     DisposableEffect(recorder) { onDispose { recorder.cancel() } }
 
@@ -639,6 +646,93 @@ private fun LanguageTrainingTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+            // ---- Link import: analyse video/audio from a URL and create a training sample ----
+            Text("Link se Import (YouTube / Facebook / Direct MP3-MP4)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Link paste karo. Direct mp3/mp4 link sabse reliable hai. YouTube/Facebook public video par auto-try hoga; na mile to saaf error milega, phir video download karke Upload karo. Upar transcript likha ho to wahi use hoga, khaali ho to active model se auto-transcribe ki koshish hogi.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(
+                value = linkUrl,
+                onValueChange = { linkUrl = it.take(2_000) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Video / Audio link") },
+                singleLine = true,
+                enabled = !linkBusy
+            )
+            linkInfoText?.let {
+                Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            }
+            if (linkBusy) {
+                LinearProgressIndicator(progress = { linkFraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(
+                    onClick = { linkCancel.set(true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Cancel Link Import") }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                linkInfoText = "Link check ho raha hai…"
+                                val res = withContext(Dispatchers.IO) { runCatching { linkImporter.inspect(linkUrl) } }
+                                res.onSuccess { info ->
+                                    linkInfoText = "Type: ${info.kind.name}" +
+                                        (info.title?.let { " • $it" } ?: "") +
+                                        "
+${info.note}" +
+                                        if (info.resolvedMediaUrl != null) "
+Media mila — Download + Import dabao." else ""
+                                }.onFailure { err -> linkInfoText = err.message }
+                            }
+                        },
+                        enabled = linkUrl.isNotBlank() && !working && !recording,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Link Check") }
+                    Button(
+                        onClick = {
+                            linkBusy = true
+                            linkCancel.set(false)
+                            linkFraction = 0f
+                            linkInfoText = "Download shuru…"
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        linkImporter.importFromLink(
+                                            rawUrl = linkUrl,
+                                            transcript = transcript.takeIf { it.isNotBlank() },
+                                            speakerId = speakerId,
+                                            language = lang,
+                                            store = store,
+                                            cancelled = linkCancel,
+                                        ) { st, fr ->
+                                            scope.launch(Dispatchers.Main.immediate) {
+                                                linkInfoText = st
+                                                linkFraction = fr
+                                            }
+                                        }
+                                    }
+                                }
+                                linkBusy = false
+                                res.onSuccess { imported ->
+                                    onSamplesUpdated()
+                                    transcript = ""
+                                    linkUrl = ""
+                                    status = "Link sample save ho gaya!${imported.title?.let { " ($it)" } ?: ""}" +
+                                        if (imported.autoTranscribed) " Auto-transcribe hua hai — Dataset Manager mein transcript check karke Edit se sahi karo." else ""
+                                    linkInfoText = null
+                                }.onFailure { err -> status = err.message ?: "Link import fail hua." }
+                            }
+                        },
+                        enabled = linkUrl.isNotBlank() && speakerId.isNotBlank() && !working && !recording,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Download + Import") }
+                }
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }

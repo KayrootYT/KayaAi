@@ -16,8 +16,8 @@ object KayaDatasetPolicy {
     val ALLOWED_LANGUAGES = setOf("hindi", "desi_hindi", "khadi_boli", "hinglish", "english", "other")
 
     const val MIN_DURATION_MS = 350L
-    /** Long recordings (e.g. 3 min) are accepted; the trainer splits them into <=25s chunks. */
-    const val MAX_DURATION_MS = 300_000L
+    /** Long recordings/videos (up to 30 min) are accepted; the trainer splits them into <=25s chunks. */
+    const val MAX_DURATION_MS = 1_800_000L
     const val TRAINING_CHUNK_MAX_MS = 25_000L
     const val MIN_RMS = 120.0
     const val MIN_PEAK = 500

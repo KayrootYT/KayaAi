@@ -54,10 +54,13 @@ class KayaDatasetPolicyTest {
         val clipped = ShortArray(16_000) { i -> if (i % 2 == 0) Short.MAX_VALUE else Short.MIN_VALUE }
         assertNotNull(KayaDatasetPolicy.validateAudio(KayaDatasetPolicy.analyzePcm16(clipped)))
 
-        // 31s is now accepted (trainer chunks long recordings); >5 min is still rejected.
+        // 31s is now accepted (trainer chunks long recordings); >30 min is still rejected.
         val thirtyOneSeconds = KayaDatasetPolicy.analyzePcm16(tone(31.0).copyOf(16_000 * 31))
         assertNull(KayaDatasetPolicy.validateAudio(thirtyOneSeconds))
-        val tooLong = KayaDatasetPolicy.analyzePcm16(ShortArray(16_000 * 301) { 4_000 })
+        val tooLong = KayaDatasetPolicy.AudioStats(
+            durationMs = KayaDatasetPolicy.MAX_DURATION_MS + 1, sampleRate = 16_000, channels = 1,
+            rms = 4_000.0, peak = 9_000, speechRatio = 0.9, clippedRatio = 0.0,
+        )
         assertNotNull(KayaDatasetPolicy.validateAudio(tooLong))
     }
 
@@ -166,9 +169,10 @@ class KayaDatasetPolicyTest {
     fun longAudioUpToFiveMinutesIsAcceptedForChunkedTraining() {
         val sixtySeconds = KayaDatasetPolicy.analyzePcm16(tone(60.0).copyOf(16_000 * 60))
         assertNull(KayaDatasetPolicy.validateAudio(sixtySeconds))
-        val tooLong = KayaDatasetPolicy.analyzePcm16(tone(301.0).copyOf(16_000 * 60))
-        // tone(301) generates 301s worth; slice check uses duration from stats:
-        val huge = KayaDatasetPolicy.analyzePcm16(ShortArray(16_000 * 301) { 4_000 })
+        val huge = KayaDatasetPolicy.AudioStats(
+            durationMs = KayaDatasetPolicy.MAX_DURATION_MS + 1, sampleRate = 16_000, channels = 1,
+            rms = 4_000.0, peak = 9_000, speechRatio = 0.9, clippedRatio = 0.0,
+        )
         assertNotNull(KayaDatasetPolicy.validateAudio(huge))
     }
 

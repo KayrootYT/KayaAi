@@ -396,6 +396,10 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                         append("\n\n")
                         append(result.actionNotes.joinToString("\n") { "• $it" })
                     }
+                    if (result.webSources.isNotEmpty()) {
+                        append("\n\nWeb sources:\n")
+                        append(result.webSources.joinToString("\n") { "• ${it.title} — ${it.url}" })
+                    }
                 }
                 val reply = ChatMessage(System.currentTimeMillis(), displayText, false)
                 messages.add(reply)
@@ -838,11 +842,15 @@ private fun SettingsScreen(
         mutableStateOf(context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE).getBoolean("enabled", false))
     }
     var wakeStatus by remember { mutableStateOf<String?>(null) }
+    var bodyStatus by remember { mutableStateOf<com.kayai.assistant.ai.KayaBodyStatus?>(null) }
     // Wake service khud band ho jaye (model/permission error) to Settings UI bhi sahi dikhe.
     LaunchedEffect(Unit) {
         val prefs = context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE)
         wakeEnabled = prefs.getBoolean("enabled", false)
         prefs.getString("last_error", null)?.takeIf { it.isNotBlank() }?.let { wakeStatus = it }
+        bodyStatus = withContext(Dispatchers.IO) {
+            runCatching { com.kayai.assistant.ai.KayaBrainStatus.snapshot(context) }.getOrNull()
+        }
     }
     val overlayPrefs = remember { context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE) }
     var autoOverlay by remember { mutableStateOf(overlayPrefs.getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)) }
@@ -1302,6 +1310,33 @@ private fun SettingsScreen(
             }
         }
 
+        // ---- Kaya Body System (brain connected senses dashboard) ----
+        KayaSectionHeader("Kaya Body System", "Brain se saare hisse connected — kaan, zubaan, yaad, aankh, internet")
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                val status = bodyStatus
+                if (status == null) {
+                    Text("Body status load ho raha hai…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                } else {
+                    val rows = listOf(
+                        "Sunaai (kaan)" to status.hearing,
+                        "Awaaz (zubaan)" to status.voice,
+                        "Yaad (dimaag)" to status.memory,
+                        "Hunar (skills)" to status.skills,
+                        "Aankhein (screen)" to status.vision,
+                        "Internet" to status.web,
+                        "Floating orb" to status.orb,
+                    )
+                    rows.forEach { (label, value) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(label, Modifier.weight(0.32f), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.primary)
+                            Text(value, Modifier.weight(0.68f), style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- Voice Guardian ----
         KayaSectionHeader("Voice Guardian", "Sirf aapki awaaz pehchaanne wala on-device lock")
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
@@ -1323,7 +1358,7 @@ private fun SettingsScreen(
                     }
                 }
                 Text(
-                    "Chat history and manually added memory notes are stored locally. API keys use Android Keystore encryption. Wake-word listening is opt-in, uses a visible microphone foreground-service notification, and can be stopped at any time. KayAI prefers Android's on-device speech recognizer when available; otherwise the device's system speech service may process audio according to its own privacy settings. After a wake phrase, recognized commands are handled locally when supported or sent to your selected AI provider for a reply.",
+                    "Chat history and manually added memory notes are stored locally. API keys use Android Keystore encryption. Wake-word listening is opt-in, uses a visible microphone foreground-service notification, and can be stopped at any time. Live speech uses Kaya's own on-device VAD and trained CTC model by default. After a wake phrase, recognized commands are handled locally when supported or sent to your selected AI provider for a reply. Web search (DuckDuckGo) is used only when you ask for latest/research info, and its sources are shown in chat.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                     lineHeight = 17.sp
