@@ -103,7 +103,8 @@ private enum class StudioTab(val key: String, val title: String, val icon: Image
     TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
     DATASET("dataset", "My Dataset", Icons.Outlined.Layers),
     TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
-    MODELS("models", "My Models", Icons.Outlined.Memory),
+    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Cloud),
+    MODELS("models", "Kaya Models", Icons.Outlined.Memory),
     PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
     STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
 }
@@ -234,6 +235,7 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
                 onOpenTraining = { activeTab = StudioTab.TRAIN },
                 onOpenDataset = { activeTab = StudioTab.TRAINING_DATA }
             )
+            StudioTab.ONLINE_MODELS -> OnlineAiModelsTab()
             StudioTab.PERSONALITY -> VoicePersonalityTab(store = store)
             StudioTab.STORAGE -> VoiceStorageSettingsTab(
                 store = store,
@@ -1594,4 +1596,26 @@ internal fun formatSize(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
     bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
     else -> "$bytes B"
+}
+
+
+@Composable
+private fun OnlineAiModelsTab() {
+    val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    var selected by remember { mutableStateOf(context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).getString("online_provider", "gemini") ?: "gemini") }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Internet/API se chalne wale models. Iski selection Kaya Models se alag save hoti hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                GlassPill(label = "Gemini Cloud", accent = colors.primary, active = selected == "gemini", onClick = { selected = "gemini"; context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).edit().putString("online_provider", selected).apply() })
+                Text("Existing cloud STT/TTS provider. Internet aur API key required.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                GlassPill(label = "Kaya Backend API", accent = colors.secondary, active = selected == "kaya_api", onClick = { selected = "kaya_api"; context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE).edit().putString("online_provider", selected).apply() })
+                Text("Backend client foundation available hai, lekin HTTPS server aur loaded Kaya ASR/TTS models abhi configured nahi hain.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Selected: $selected", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                Text("Abhi preference save hoti hai; live STT/TTS routing se connection agle integration step mein verify karna hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }
