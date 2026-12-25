@@ -167,17 +167,11 @@ object KayaAgentOrchestrator {
         val steps = mutableListOf<KayaAgentStep>()
         steps += KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, task)
         steps += KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, task, dependsOn = listOf("managerplan"))
-        val voiceDeps: List<String>
-        if (target.id == KayaAgents.PLANNER.id) {
-            voiceDeps = listOf("plan")
-        } else {
-            steps += KayaAgentStep(
-                "addressed", "${target.name}: naam se pukara gaya - tumhara kaam", target, task,
-                dependsOn = listOf("plan"),
-            )
-            voiceDeps = listOf("addressed")
-        }
-        steps += KayaAgentStep("voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, task, dependsOn = voiceDeps)
+        steps += KayaAgentStep(
+            "addressed", "${target.name}: naam se pukara gaya - tumhara kaam", target, task,
+            dependsOn = listOf("plan"),
+        )
+        steps += KayaAgentStep("voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, task, dependsOn = listOf("addressed"))
         return KayaTaskPlan(task = task, steps = steps)
     }
 
@@ -638,6 +632,10 @@ object KayaAgentOrchestrator {
         results: Map<String, String>,
     ): String {
         val agent = step.agent
+        if (agent.id == KayaAgents.PLANNER.id) {
+            return results["plan"]?.take(450)
+                ?: "Main Anaya hoon - task todkar agents ko kaam baantti hoon, batao kya karana hai."
+        }
         if (agent.id == KayaAgents.VOICE.id) {
             return "Main Vani hoon - tumne mujhe naam se pukara, main yahin hoon. Jo bolna hai bolo, main sunungi aur jawab dungi."
         }
