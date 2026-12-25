@@ -351,7 +351,7 @@ internal fun KayaAgentRoomScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Pixel-office style: har agent apne desk par chhota pixel character hai — typing ya reading karta hai, aur kaam transfer hone par dusre agent ke desk tak chal kar (envelope lekar) jata hai. Neeche timeline mein sab dikhega.",
+                "Pixel-office style: Manager cabin aur Training Lab ke saath har agent apne desk par chhota pixel character hai — typing ya reading karta hai, aur kaam transfer hone par dusre agent ke desk tak chal kar (envelope lekar) jata hai. Neeche timeline mein sab dikhega.",
                 color = colors.onSurfaceVariant,
                 fontSize = 13.sp,
             )
@@ -446,7 +446,7 @@ internal fun KayaAgentRoomScreen() {
                     meetingAttendees = meetingAttendees,
                     selectedId = selectedAgentId,
                     onAgentTap = { selectedAgentId = it },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 258f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 332f),
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

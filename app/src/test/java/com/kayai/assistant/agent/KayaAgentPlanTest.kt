@@ -12,20 +12,26 @@ class KayaAgentPlanTest {
         assertTrue("research" in ids)
         assertTrue("device" in ids)
         val layers = plan.layers()
-        // Layer 0: planner. Layer 1: research + device in parallel.
-        // Layer 2: Meeting Room review (hosted by Planner). Layer 3: voice.
-        assertEquals(4, layers.size)
-        assertEquals(setOf("research", "device"), layers[1].map { it.id }.toSet())
-        assertEquals(listOf("meeting"), layers[2].map { it.id })
-        assertEquals(setOf("research", "device"), layers[2][0].dependsOn.toSet())
-        assertEquals(listOf("voice"), layers[3].map { it.id })
-        assertEquals(setOf("research", "device", "meeting"), layers[3][0].dependsOn.toSet())
+        // Layer 0: Manager day-plan. Layer 1: Planner decomposes.
+        // Layer 2: research + device in parallel (each reports to Manager).
+        // Layer 3: Manager meeting. Layer 4: Trainer improvement plan. Layer 5: voice.
+        assertEquals(6, layers.size)
+        assertEquals(listOf("managerplan"), layers[0].map { it.id })
+        assertEquals(listOf("plan"), layers[1].map { it.id })
+        assertEquals(setOf("research", "device"), layers[2].map { it.id }.toSet())
+        assertEquals(listOf("meeting"), layers[3].map { it.id })
+        assertEquals("manager", layers[3][0].agent.id)
+        assertEquals(setOf("research", "device"), layers[3][0].dependsOn.toSet())
+        assertEquals(listOf("trainer"), layers[4].map { it.id })
+        assertEquals(listOf("meeting"), layers[4][0].dependsOn)
+        assertEquals(listOf("voice"), layers[5].map { it.id })
+        assertEquals(setOf("research", "device", "meeting", "trainer"), layers[5][0].dependsOn.toSet())
     }
 
     @Test
     fun simpleTaskStillGetsPlannerAndVoice() {
         val plan = KayaAgentOrchestrator.plan("namaste kaya")
-        assertEquals(listOf("plan", "voice"), plan.steps.map { it.id })
+        assertEquals(listOf("managerplan", "plan", "voice"), plan.steps.map { it.id })
         assertEquals(listOf("plan"), plan.steps.last().dependsOn)
     }
 
@@ -68,6 +74,20 @@ class KayaAgentPlanTest {
         assertTrue("device" in ids)
         assertTrue("memory" in ids)
         assertTrue("meeting" in ids)
+        assertTrue("trainer" in ids)
+    }
+
+    @Test
+    fun managerIsFirstAndTrainerFollowsMeeting() {
+        val plan = KayaAgentOrchestrator.plan("aaj ki khabar batao aur battery check karo")
+        assertEquals("managerplan", plan.steps.first().id)
+        assertEquals("manager", plan.steps.first().agent.id)
+        val ids = plan.steps.map { it.id }
+        assertTrue(ids.indexOf("meeting") < ids.indexOf("trainer"))
+        assertTrue(ids.indexOf("trainer") < ids.indexOf("voice"))
+        assertEquals(10, KayaAgents.ALL.size)
+        assertTrue(KayaAgents.ALL.any { it.id == "manager" })
+        assertTrue(KayaAgents.ALL.any { it.id == "trainer" })
     }
 
     @Test

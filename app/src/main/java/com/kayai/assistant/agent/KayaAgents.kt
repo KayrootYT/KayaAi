@@ -10,7 +10,9 @@ import com.kayai.assistant.device.KayaBankingApps
 import com.kayai.assistant.device.KayaDeviceAwareness
 import com.kayai.assistant.device.KayaInstalledAppsScanner
 import com.kayai.assistant.security.SecureSecretStore
+import com.kayai.assistant.voice.KayaModelStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
+import com.kayai.assistant.voice.LocalVoiceLearningStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -39,8 +41,10 @@ object KayaAgents {
     val BANKING = KayaAgentDef("banking", "Banking Bot", "Bank/UPI apps dikhata hai — payment kabhi khud nahi karta", 0xFF5DA9FF)
     val APPS = KayaAgentDef("apps", "Apps Bot", "Installed apps ki list laata hai", 0xFFFFB05C)
     val VOICE = KayaAgentDef("voice", "Voice Bot", "Final jawab awaaz mein sunata hai", 0xFFC59BFF)
+    val MANAGER = KayaAgentDef("manager", "Manager Bot", "Sabko manage karta hai, report leta hai, meeting bulata hai", 0xFFF2C14E)
+    val TRAINER = KayaAgentDef("trainer", "Trainer Bot", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
 
-    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE)
+    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER)
 
     fun byId(id: String): KayaAgentDef = ALL.firstOrNull { it.id == id } ?: PLANNER
 }
@@ -100,7 +104,8 @@ object KayaAgentOrchestrator {
         val t = task.lowercase(Locale.ROOT)
         fun has(vararg words: String) = words.any { it in t }
         val steps = mutableListOf<KayaAgentStep>()
-        steps += KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, task)
+        steps += KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, task)
+        steps += KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, task, dependsOn = listOf("managerplan"))
 
         if (has("khabar", "news", "latest", "mausam", "weather", "score", "research", "search", "internet par", "taaza", "aaj ka")) {
             steps += KayaAgentStep("research", "Web par taaza jaankari dhoondna", KayaAgents.RESEARCH, task, listOf("plan"))
@@ -121,21 +126,26 @@ object KayaAgentOrchestrator {
             steps += KayaAgentStep("apps", "Installed apps ki list lana", KayaAgents.APPS, task, listOf("plan"))
         }
 
-        val workerIds = steps.map { it.id }.filter { it != "plan" }
+        val workerIds = steps.map { it.id }.filter { it != "plan" && it != "managerplan" }
         // Multi-agent work gets a mid-task Meeting Room review: every worker
         // reports what it did, failures get a sudhaar plan, and only then does
         // the Voice Bot speak the final summary. A task that explicitly says
         // "meeting" gets one even with a single worker.
-        val wantMeeting = workerIds.size >= 2 || has("meeting")
+        val wantMeeting = workerIds.size >= 2 || has("meeting", "train", "training", "improve", "sudhaar", "manager")
         val voiceDeps = mutableListOf<String>()
         if (wantMeeting) {
             val meetingDeps = workerIds.ifEmpty { listOf("plan") }
             steps += KayaAgentStep(
-                "meeting", "Meeting Room mein sab milkar review aur plan", KayaAgents.PLANNER, task,
+                "meeting", "Manager meeting: sab milkar review aur plan", KayaAgents.MANAGER, task,
                 dependsOn = meetingDeps,
+            )
+            steps += KayaAgentStep(
+                "trainer", "Trainer: improve aur training plan banana", KayaAgents.TRAINER, task,
+                dependsOn = listOf("meeting"),
             )
             voiceDeps += meetingDeps
             voiceDeps += "meeting"
+            voiceDeps += "trainer"
         } else {
             voiceDeps += workerIds.ifEmpty { listOf("plan") }
         }
@@ -162,7 +172,7 @@ object KayaAgentOrchestrator {
             for (layer in plan.layers()) {
                 val meetingStep = layer.firstOrNull { it.id == "meeting" }
                 if (meetingStep != null) {
-                    val attendees = listOf(KayaAgents.PLANNER) +
+                    val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER) +
                         plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" }.map { it.agent }
                     onEvent(KayaAgentEvent.MeetingStarted(attendees.distinctBy { it.id }))
                 }
@@ -213,6 +223,9 @@ object KayaAgentOrchestrator {
         speakAnswer: Boolean,
         results: Map<String, String>,
     ): String {
+        if (step.id == "managerplan") {
+            return managerPlan(context, originalTask)
+        }
         if (step.id == "meeting") {
             return meetingMinutes(context, originalTask, results)
         }
@@ -321,8 +334,97 @@ object KayaAgentOrchestrator {
                 engine.release()
             }
         }
+        KayaAgents.TRAINER.id -> trainerReport(context, originalTask, results)
+        KayaAgents.MANAGER.id -> managerPlan(context, originalTask)
         else -> "Is task ke liye koi specialist agent nahi mila."
         }
+    }
+
+    /**
+     * Manager Bot ka day-plan: asal phone/memory haal dekhkar aaj ka kaam,
+     * assignment aur reporting rule tay karna. Plan memory mein save hota hai
+     * taaki Manager agli meeting mein iski progress review kar sake.
+     */
+    private suspend fun managerPlan(context: Context, task: String): String {
+        val lines = mutableListOf<String>()
+        lines += "Manager plan (aaj ka kaam) - ${task.take(140)}"
+        runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = false) }.getOrNull()?.let { snap ->
+            lines += "Phone status check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}, network ${snap.networkType ?: "?"}."
+        }
+        val memoryCount = runCatching { MemoryStore(context).all().size }.getOrDefault(0)
+        lines += "Memory check: $memoryCount saved notes pehle se hain (purani meeting/report yahin milengi)."
+        lines += "Assignment: Manager ne Planner Bot ko task toda diya hai; specialists apne-apne rooms mein kaam karenge; har agent khatam karke Manager ko Meeting Room mein report karega - kya hua, kya baaki hai. Trainer Bot baad mein improvement/training plan dega."
+        lines += "Manager rule: jo hissa fail ho use chhupana nahi - meeting mein saaf report, phir sudhaar plan. Bina asal kaam ke koi agent 'ho gaya' nahi bolega."
+        val text = lines.joinToString("\n").take(1_200)
+        runCatching {
+            MemoryStore(context).add("Manager plan (${task.take(60)}): " + lines.drop(1).joinToString(" | ").take(340))
+        }
+        return text
+    }
+
+    /**
+     * Trainer Bot ki asal report: training dataset (samples/transcripts/speakers),
+     * active model ki haalat aur is task ke fail hisso ko dekhkar improve/training
+     * ka plan banana. Training khud phone par nahi hoti (PC/GPU pipeline scripts
+     * se hoti hai) - Trainer ye saaf batata hai aur taiyaari ka hisaab deta hai.
+     * Plan memory mein save hota hai; Manager agli meeting mein review karega.
+     */
+    private suspend fun trainerReport(context: Context, task: String, results: Map<String, String>): String {
+        val samples = withContext(Dispatchers.IO) {
+            runCatching { LocalVoiceLearningStore(context).listSamples() }.getOrDefault(emptyList())
+        }
+        val withTranscript = samples.count { it.transcript.isNotBlank() }
+        val speakers = samples.map { it.speakerId.trim() }.filter { it.isNotBlank() }.distinct().size
+        val byLang = samples.groupingBy { it.language.lowercase(Locale.ROOT) }.eachCount()
+        val models = withContext(Dispatchers.IO) {
+            runCatching { KayaModelStore(context).listModels() }.getOrDefault(emptyList())
+        }
+        val activeTrained = models.firstOrNull { it.isActive && it.isTrained }
+        val failures = results.entries
+            .filter { it.key != "voice" && it.key != "trainer" && it.value.startsWith("Kaam nahi ho paya") }
+            .map { KayaAgents.byId(it.key).name }
+
+        val lines = mutableListOf<String>()
+        lines += "Trainer report - improve aur training plan:"
+        val langText = if (byLang.isEmpty()) "koi sample nahi" else byLang.entries.joinToString(", ") { (k, v) -> "$k $v" }
+        lines += "Dataset check: kul ${samples.size} samples, $withTranscript par sahi transcript hai, $speakers speakers, languages: $langText."
+        if (activeTrained != null) {
+            val cer = activeTrained.validationCer.takeIf { it.isFinite() }?.let { "%.1f".format(it * 100) + "%" } ?: "?"
+            val wer = activeTrained.validationWer.takeIf { it.isFinite() }?.let { "%.1f".format(it * 100) + "%" } ?: "?"
+            val gate = activeTrained.qualityRejectionReason ?: "quality gate pass hai"
+            lines += "Active model: ${activeTrained.id} (trained, ${activeTrained.trainingSteps} steps, validation CER $cer, WER $wer) - $gate."
+        } else {
+            lines += "Abhi koi trained model active nahi hai (models mile: ${models.size}) - isliye own-offline awaaz pehchan kamzor hogi."
+        }
+        if (failures.isEmpty()) {
+            lines += "Is task mein sab hisse chale - koi fail hissa nahi mila, isliye improvement ka focus dataset/model quality par rahega."
+        } else {
+            lines += "Weak areas (fail hue hisse): ${failures.joinToString(", ")} - inhi scenarios ke samples aur practice sabse pehle chahiye."
+        }
+        if (samples.isEmpty()) {
+            lines += "Plan 1: Pehle Voice Studio > Language Training mein samples jodo (saaf audio + sahi transcript har sample par)."
+        } else {
+            if (withTranscript < samples.size) {
+                lines += "Plan 1: ${samples.size - withTranscript} samples par transcript nahi hai - labels bharo, bina label training nahi hogi."
+            }
+            if (samples.size < 50) {
+                lines += "Plan 2: Aur samples collect karo (filhaal ${samples.size} hain) - zyada saaf Hinglish samples se model ki accuracy badhegi."
+            }
+        }
+        if (activeTrained == null) {
+            lines += "Plan 3: PC/GPU par training/train_asr.py se model train karke yahan import + Activate karo. Training phone par nahi hoti - ye imaandari se bata raha hoon."
+        } else if (activeTrained.validationCer.isFinite() && activeTrained.validationCer > 0.30f) {
+            lines += "Plan 3: Active model ka CER zyada hai - zyada saaf samples ke saath dobara train karke naya model Activate karo."
+        }
+        if (failures.isNotEmpty()) {
+            lines += "Plan 4: Fail hue hisso (${failures.joinToString(", ")}) ke liye khaas samples jodo aur dobara test karo; Manager agli meeting mein progress review karega."
+        }
+        lines += "Ye trainer plan memory mein save kar raha hoon taaki agli meeting mein is par kaam hua ya nahi, Manager check kar sake."
+        val text = lines.joinToString("\n").take(1_400)
+        runCatching {
+            MemoryStore(context).add("Trainer plan (${task.take(60)}): " + lines.drop(1).joinToString(" | ").take(340))
+        }
+        return text
     }
 
     /**
@@ -334,7 +436,7 @@ object KayaAgentOrchestrator {
     private suspend fun meetingMinutes(context: Context, task: String, results: Map<String, String>): String {
         val lines = mutableListOf<String>()
         lines += "Meeting Room minutes — topic: ${task.take(120)}"
-        lines += "Planner Bot (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
+        lines += "Manager Bot (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
         val failures = mutableListOf<String>()
         results.entries.forEach { (id, result) ->
             if (id == "voice" || id == "meeting") return@forEach
@@ -347,7 +449,7 @@ object KayaAgentOrchestrator {
             }
         }
         runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = false) }.getOrNull()?.let { snap ->
-            lines += "Planner Bot ne phone bhi check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}."
+            lines += "Manager Bot ne phone bhi check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}."
         }
         val memoryCount = runCatching { MemoryStore(context).all().size }.getOrDefault(0)
         lines += "Memory Bot bola: filhaal $memoryCount saved yaadein hain — ye meeting minutes bhi save ho rahe hain taaki agli baar kaam aayein."
@@ -355,9 +457,9 @@ object KayaAgentOrchestrator {
             lines += "Sudhaar plan (Vision): pehle photo select karo ya Live Video se frame bhejo, tab Vision Bot asal mein dekh payega — bina frame ke andaza nahi lagayenge."
         }
         if (failures.isEmpty()) {
-            lines += "Agla plan: sab hisse ho gaye — Voice Bot final summary sunayega aur mili hui jaankari user ke sawal se jodkar jawab hoga."
+            lines += "Agla plan: sab hisse ho gaye — Trainer Bot improvement notes dega, phir Voice Bot final summary sunayega aur mili hui jaankari user ke sawal se jodkar jawab hoga."
         } else {
-            lines += "Sudhaar plan: ${failures.joinToString(", ")} ke fail hisso ko dobara sahi tareeke se try karo (sahi model/backend select karke), phir dobara meeting mein review karo. Jab tak hissa asal mein na ho, user ko saaf batao ki wo hissa nahi ho paya."
+            lines += "Sudhaar plan: ${failures.joinToString(", ")} ke fail hisso ko dobara sahi tareeke se try karo (sahi model/backend select karke), phir Trainer Bot us par training/improvement plan banayega aur Manager agli meeting mein uski progress review karega. Jab tak hissa asal mein na ho, user ko saaf batao ki wo hissa nahi ho paya."
         }
         val minutes = lines.joinToString("\n").take(1_400)
         runCatching {
@@ -399,15 +501,17 @@ object KayaAgentOrchestrator {
             }
         }
 
-        runWorker(KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, cleanTopic))
+        runWorker(KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, cleanTopic))
+        runWorker(KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, cleanTopic, dependsOn = listOf("managerplan")))
         runWorker(KayaAgentStep("device", "Device ki asal jaankari lena", KayaAgents.DEVICE, cleanTopic))
         runWorker(KayaAgentStep("memory", "Saved yaadein dhoondna", KayaAgents.MEMORY, cleanTopic))
+        runWorker(KayaAgentStep("trainer", "Trainer: improve aur training plan banana", KayaAgents.TRAINER, cleanTopic, dependsOn = listOf("device", "memory")))
 
-        val attendees = listOf(KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.VOICE)
+        val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.TRAINER, KayaAgents.VOICE)
         onEvent(KayaAgentEvent.MeetingStarted(attendees))
         val meetingStep = KayaAgentStep(
-            "meeting", "Meeting Room mein sab milkar review aur plan", KayaAgents.PLANNER, cleanTopic,
-            dependsOn = listOf("plan", "device", "memory"),
+            "meeting", "Manager meeting: sab milkar review aur plan", KayaAgents.MANAGER, cleanTopic,
+            dependsOn = listOf("plan", "device", "memory", "trainer"),
         )
         val minutes = runWorker(meetingStep)
         onEvent(KayaAgentEvent.MeetingEnded(minutes))
