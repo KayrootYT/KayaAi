@@ -174,6 +174,20 @@ class KayaModelStore(context: Context) {
     }
 
     /**
+     * True only when a properly trained model is active and its files are present.
+     * Used to keep the inbuilt (own) engine DISABLED while it is still under
+     * training: no usable active model means the own backend must not run.
+     */
+    fun hasUsableActiveModel(): Boolean {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return false
+        val info = listModels().firstOrNull { it.id == id } ?: return false
+        if (!info.isTrained || info.trainingSteps <= 0) return false
+        if (File(root, "sherpa/$id/tokens.txt").isFile) return true
+        if (File(root, "$id.onnx").isFile) return true
+        return File(root, "$id.json").isFile
+    }
+
+    /**
      * Imports a trained ONNX model plus its JSON meta sidecar (both exported by
      * training/train_asr.py). The meta becomes <id>.onnx.json so My Models lists it
      * like any other model; the .onnx binary becomes <id>.onnx.

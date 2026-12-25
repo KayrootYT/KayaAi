@@ -102,6 +102,9 @@ class KayaOwnTtsEngine(context: Context) {
             try {
                 // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
                 val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
+                if (backend == VALUE_OWN && neural == null) {
+                    error("Apna (inbuilt) TTS Under Training hai - neural voice train nahi hui hai, isliye ye abhi DISABLED hai. Pehle Voice Studio mein apni awaaz train karo; tab tak Google Cloud (Default) chalega.")
+                }
                 val useKayaApi = backend == VALUE_BACKEND
                 val cloudKey = if (backend == VALUE_CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }

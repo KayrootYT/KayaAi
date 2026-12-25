@@ -470,8 +470,12 @@ private fun LiveVoiceTab(
                     accent = colors.primary,
                     active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.OWN,
                     onClick = {
-                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
-                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                        if (!hasTrainedModel) {
+                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo; tab tak Google Cloud (Default) chalega."
+                        } else {
+                            sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
+                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                        }
                     }
                 )
                 GlassPill(
@@ -1377,7 +1381,8 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                                 val ok = ttsEngine.speak(
                                     "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
                                     applyProfileOffset = false,
-                                    finished = { status = "Kaya experimental preview done." }
+                                    finished = { status = "Kaya experimental preview done." },
+                                    failed = { message -> status = message }
                                 )
                                 status = if (ok) "Neural cloud voice speaking…" else "AudioTrack start nahi hua."
                             }
@@ -1386,7 +1391,8 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                         val ok = ttsEngine.speak(
                             "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
                             applyProfileOffset = false,
-                            finished = { status = "Kaya experimental preview done." }
+                            finished = { status = "Kaya experimental preview done." },
+                                    failed = { message -> status = message }
                         )
                         status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
                     }
@@ -1635,6 +1641,8 @@ private fun OnlineAiModelsTab() {
     var cloudVoiceName by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
     var cloudVoiceMenu by remember { mutableStateOf(false) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
+    val ownSttUsable = remember { runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false) }
+    val hasTrainedVoice = remember { runCatching { com.kayai.assistant.voice.KayaNeuralVoiceStore.loadCached(context) }.getOrNull() != null }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -1648,10 +1656,14 @@ private fun OnlineAiModelsTab() {
                 Text("Jo provider aapki baat sun kar text banayega. Default: Google Gemini. Kaya Offline/API abhi Under Training hain.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Kaya Offline (Under Training)", accent = colors.primary, active = selectedStt == "offline", onClick = {
-                        selectedStt = "offline"
-                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
-                        prefs.edit().putString("online_provider", "offline").apply()
-                        status = "Kaya Offline (Under Training) selected - ye development mein hai; trained model ke bina awaaz nahi pehchani jayegi."
+                        if (!ownSttUsable) {
+                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo."
+                        } else {
+                            selectedStt = "offline"
+                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                            prefs.edit().putString("online_provider", "offline").apply()
+                            status = "Kaya Offline selected - trained model active hai."
+                        }
                     })
                     GlassPill(label = "Google Gemini (Default)", accent = colors.primary, active = selectedStt == "gemini", onClick = {
                         selectedStt = "gemini"
@@ -1670,8 +1682,13 @@ private fun OnlineAiModelsTab() {
                 Text("Jo provider Kaya ki awaaz generate karega. STT aur TTS alag-alag select hote hain. Default: Google Gemini.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Kaya Offline (Under Training)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_OWN
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        if (!hasTrainedVoice) {
+                            status = "Apna (inbuilt) TTS Under Training hai - neural voice train nahi hui hai, isliye ye abhi DISABLED hai. Pehle Voice Studio mein apni awaaz train karo; tab tak Google Cloud (Default) chalega."
+                        } else {
+                            selectedTts = KayaOwnTtsEngine.VALUE_OWN
+                            voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                            status = "Kaya Offline TTS selected - trained neural voice active hai."
+                        }
                     })
                     GlassPill(label = "Google Gemini (Default)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
                         selectedTts = KayaOwnTtsEngine.VALUE_CLOUD

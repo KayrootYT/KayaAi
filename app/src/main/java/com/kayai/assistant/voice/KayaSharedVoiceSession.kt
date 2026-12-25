@@ -172,6 +172,14 @@ class KayaSharedVoiceSession(
                 return@launch
             }
             cloudSttKey = null
+            val ownUsable = withContext(Dispatchers.IO) {
+                runCatching { com.kayai.assistant.voice.KayaModelStore(app).hasUsableActiveModel() }.getOrDefault(false)
+            }
+            if (!active || released) return@launch
+            if (!ownUsable) {
+                failSession("Apna (inbuilt) model Under Training hai - trained + activate kiya hua model nahi mila, isliye ye abhi DISABLED hai. Pehle My Models mein model train karke Activate karo; tab tak Google Cloud (Default) use karo (Voice Studio > Online AI Models).")
+                return@launch
+            }
             val sherpaResult = withContext(Dispatchers.IO) {
                 runCatching { KayaModelStore(app).loadActiveSherpa() }.getOrNull()
             }

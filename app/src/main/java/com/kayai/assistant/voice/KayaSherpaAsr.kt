@@ -73,16 +73,20 @@ class KayaSherpaAsr private constructor(
                 numThreads = 2
                 provider = "cpu"
             }
-            if (encoder != null && decoder != null && joiner != null) {
-                val whisperPair = encoder.contains("whisper", ignoreCase = true)
+            if (encoder != null && decoder != null) {
+                // HuggingFace sherpa Whisper exports are an encoder+decoder pair
+                // with NO joiner file; transducer (zipformer) models have all three.
+                val whisperPair = joiner == null || encoder.contains("whisper", ignoreCase = true)
                 if (whisperPair) {
                     configs += base().apply {
                         whisper = OfflineWhisperModelConfig(encoder = encoder, decoder = decoder)
                     }
                 }
-                configs += base().apply {
-                    transducer = OfflineTransducerModelConfig(encoder = encoder, decoder = decoder, joiner = joiner)
-                    modelType = "transducer"
+                if (joiner != null) {
+                    configs += base().apply {
+                        transducer = OfflineTransducerModelConfig(encoder = encoder, decoder = decoder, joiner = joiner)
+                        modelType = "transducer"
+                    }
                 }
             }
             if (single != null) {
