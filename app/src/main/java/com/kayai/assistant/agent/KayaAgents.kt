@@ -1,6 +1,8 @@
 package com.kayai.assistant.agent
 
 import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVisionClient
@@ -114,7 +116,90 @@ sealed interface KayaAgentEvent {
  */
 object KayaAgentOrchestrator {
 
+    /** Personal first names of all 15 agents (each name uniquely identifies one agent). */
+    private val ADDRESS_TOKENS: Map<String, KayaAgentDef> = KayaAgents.ALL.associateBy {
+        it.name.substringBefore(" ").lowercase(Locale.ROOT)
+    }
+
+    /** Role words only when explicitly qualified ("device agent", "manager bot"). */
+    private val ROLE_TOKENS: Map<String, KayaAgentDef> = KayaAgents.ALL.associateBy { it.id }
+
+    /**
+     * Distinct agents addressed by personal name (or "role + agent/bot") in
+     * [task], in mention order. Plain role words like "banking" or "device" do
+     * NOT hijack ordinary commands such as "mera banking app kholo".
+     */
+    fun matchedAgents(task: String): List<KayaAgentDef> {
+        val tokens = task.lowercase(Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.isNotEmpty() }
+        val seen = linkedSetOf<KayaAgentDef>()
+        tokens.forEach { token -> ADDRESS_TOKENS[token]?.let { seen += it } }
+        for (i in tokens.indices) {
+            if (i + 1 < tokens.size && (tokens[i + 1] == "agent" || tokens[i + 1] == "bot")) {
+                ROLE_TOKENS[tokens[i]]?.let { seen += it }
+            }
+        }
+        return seen.toList()
+    }
+
+    /** The single addressed agent, or null when none/multiple are named. */
+    fun addressedAgent(task: String): KayaAgentDef? = matchedAgents(task).singleOrNull()
+
+    /** True when the user asks ALL agents to respond/speak together. */
+    fun isGroupAddress(task: String): Boolean {
+        val t = task.lowercase(Locale.ROOT)
+        if ("agent room" in t) return false
+        val phrases = listOf(
+            "sab bolo", "sab bolein", "sab bole", "sab baat", "sabko baat", "sabse baat",
+            "sabko bulao", "sab ko bulao", "sab ek sath", "sab ek saath", "sab saath bolo",
+            "sab milkar", "sab mil kar", "sab mil ke bolo", "sab agent", "sabhi agent",
+            "sabko bolo", "sab jawab", "sabko pukaro", "sab response", "ek saath bolo",
+            "ek sath bolo", "sabko bol", "sab reply",
+        )
+        if (phrases.any { it in t }) return true
+        val tokens = t.split(Regex("[^\\p{L}\\p{N}]+"))
+        return "sabko" in tokens || "sabhi" in tokens
+    }
+
+    private fun addressedPlan(task: String, target: KayaAgentDef): KayaTaskPlan {
+        val steps = mutableListOf<KayaAgentStep>()
+        steps += KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, task)
+        steps += KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, task, dependsOn = listOf("managerplan"))
+        val voiceDeps: List<String>
+        if (target.id == KayaAgents.PLANNER.id) {
+            voiceDeps = listOf("plan")
+        } else {
+            steps += KayaAgentStep(
+                "addressed", "${target.name}: naam se pukara gaya - tumhara kaam", target, task,
+                dependsOn = listOf("plan"),
+            )
+            voiceDeps = listOf("addressed")
+        }
+        steps += KayaAgentStep("voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, task, dependsOn = voiceDeps)
+        return KayaTaskPlan(task = task, steps = steps)
+    }
+
+    private fun groupPlan(task: String): KayaTaskPlan {
+        val steps = mutableListOf<KayaAgentStep>()
+        steps += KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, task)
+        steps += KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, task, dependsOn = listOf("managerplan"))
+        KayaAgents.ALL.forEach { agent ->
+            steps += KayaAgentStep(
+                "greet-${agent.id}", "${agent.name} ek saath jawab de raha hai", agent, task,
+                dependsOn = listOf("plan"),
+            )
+        }
+        steps += KayaAgentStep(
+            "voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, task,
+            dependsOn = KayaAgents.ALL.map { "greet-${it.id}" },
+        )
+        return KayaTaskPlan(task = task, steps = steps)
+    }
+
     fun plan(task: String): KayaTaskPlan {
+        if (isGroupAddress(task)) return groupPlan(task)
+        matchedAgents(task).singleOrNull()?.let { return addressedPlan(task, it) }
         val t = task.lowercase(Locale.ROOT)
         fun has(vararg words: String) = words.any { it in t }
         val steps = mutableListOf<KayaAgentStep>()
@@ -248,6 +333,12 @@ object KayaAgentOrchestrator {
         if (step.id == "meeting") {
             return meetingMinutes(context, originalTask, results)
         }
+        if (step.id == "addressed") {
+            return addressedPerform(context, step, originalTask, imageJpeg, results)
+        }
+        if (step.id.startsWith("greet-")) {
+            return greetingFor(context, step.agent, originalTask, results)
+        }
         return when (step.agent.id) {
         KayaAgents.PLANNER.id -> {
             val plan = plan(originalTask)
@@ -330,33 +421,119 @@ object KayaAgentOrchestrator {
         }
         KayaAgents.VOICE.id -> {
             if (!speakAnswer) return "Awaaz band thi, isliye jawab sirf likha gaya (upar dekho)."
-            val textToSpeak = results.entries
-                .filter { it.key != "voice" }
-                .joinToString("\n") { (id, value) -> "${KayaAgents.byId(id).name}: ${value.take(200)}" }
-                .ifBlank { "Ho gaya." }
-                .take(900)
+            val addressed = KayaAgentOrchestrator.addressedAgent(originalTask)
+            val groupLines = results.entries.filter { it.key.startsWith("greet-") }
+            val textToSpeak = when {
+                addressed != null && results["addressed"] != null ->
+                    "${addressed.name.substringBefore(" ")} ka jawab: ${results["addressed"]!!.take(650)}"
+                groupLines.isNotEmpty() ->
+                    groupLines.sortedBy { it.key }.joinToString(". ") { (_, value) -> value.take(140) }
+                        .ifBlank { "Sab agents yahan hain." }
+                        .take(1_500)
+                else -> results.entries
+                    .filter { it.key != "voice" }
+                    .joinToString("\n") { (id, value) -> "${KayaAgents.byId(id).name}: ${value.take(200)}" }
+                    .ifBlank { "Ho gaya." }
+                    .take(1_500)
+            }
             val engine = KayaOwnTtsEngine(context)
+            var spoken = false
             try {
-                withTimeoutOrNull(45_000L) {
+                spoken = withTimeoutOrNull(60_000L) {
                     suspendCancellableCoroutine { cont ->
-                        val started = engine.speak(textToSpeak, finished = {
-                            if (cont.isActive) cont.resume(Unit)
-                        }, failed = {
-                            if (cont.isActive) cont.resume(Unit)
-                        })
-                        if (!started && cont.isActive) cont.resume(Unit)
+                        var resumed = false
+                        fun resumeOnce(value: Boolean) {
+                            if (cont.isActive && !resumed) {
+                                resumed = true
+                                cont.resume(value)
+                            }
+                        }
+                        val started = engine.speak(
+                            textToSpeak,
+                            finished = { resumeOnce(true) },
+                            failed = { resumeOnce(false) },
+                        )
+                        if (!started) resumeOnce(false)
                         cont.invokeOnCancellation { engine.stop() }
                     }
-                }
-                "Jawab awaaz mein suna diya."
+                } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                spoken = false
             } finally {
                 engine.release()
+            }
+            if (spoken) {
+                "Jawab awaaz mein suna diya."
+            } else {
+                val deviceSpoken = speakViaDeviceTts(context, textToSpeak)
+                if (deviceSpoken) {
+                    "Google awaaz nahi mili, isliye device awaaz se jawab suna diya. (Awaaz ke liye Voice Studio mein Google key/model check karo - jawab terminal mein bhi likha hai.)"
+                } else {
+                    "Awaaz bilkul nahi nikli (Google awaaz fail + device awaaz bhi fail) - jawab screen aur terminal mein likha hai. Voice Studio > Test Voice se awaaz check karo."
+                }
             }
         }
         KayaAgents.TRAINER.id -> trainerReport(context, originalTask, results)
         KayaAgents.MANAGER.id -> managerPlan(context, originalTask)
         else -> "Is task ke liye koi specialist agent nahi mila."
         }
+    }
+
+    /**
+     * Audible fallback for the Agent Room voice step only: if the selected
+     * Google cloud voice fails (key/model/network), speak the same answer with
+     * the device's installed speech voice so the user always HEARs a reply when
+     * they typed a task in the room. Returns true only on a real onDone.
+     */
+    private suspend fun speakViaDeviceTts(context: Context, text: String): Boolean {
+        val app = context.applicationContext
+        return withTimeoutOrNull(50_000L) {
+            suspendCancellableCoroutine { cont ->
+                var tts: TextToSpeech? = null
+                var resumed = false
+                fun resumeOnce(value: Boolean) {
+                    if (cont.isActive && !resumed) {
+                        resumed = true
+                        runCatching { tts?.stop() }
+                        runCatching { tts?.shutdown() }
+                        cont.resume(value)
+                    }
+                }
+                val engine = TextToSpeech(app) { status ->
+                    if (status != TextToSpeech.SUCCESS) {
+                        resumeOnce(false)
+                        return@TextToSpeech
+                    }
+                    val local = tts
+                    if (local == null) {
+                        resumeOnce(false)
+                        return@TextToSpeech
+                    }
+                    local.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) = Unit
+                        override fun onDone(utteranceId: String?) {
+                            resumeOnce(true)
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            resumeOnce(false)
+                        }
+                        override fun onError(utteranceId: String?, errorCode: Int) {
+                            resumeOnce(false)
+                        }
+                    })
+                    val result = local.speak(text.take(1_200), TextToSpeech.QUEUE_FLUSH, null, "kaya-agent-voice")
+                    if (result != TextToSpeech.SUCCESS) resumeOnce(false)
+                }
+                tts = engine
+                cont.invokeOnCancellation {
+                    runCatching { engine.stop() }
+                    runCatching { engine.shutdown() }
+                }
+            }
+        } ?: false
     }
 
     /**
@@ -444,6 +621,108 @@ object KayaAgentOrchestrator {
             MemoryStore(context).add("Trainer plan (${task.take(60)}): " + lines.drop(1).joinToString(" | ").take(340))
         }
         return text
+    }
+
+    /**
+     * One named agent performs the task himself (user addressed him by name in
+     * text or voice). Specialists run their real branch via delegation; the
+     * Manager runs his plan/meeting, Vani answers in person, and free agents
+     * do a small real check of their own choosing.
+     */
+    private suspend fun addressedPerform(
+        context: Context,
+        step: KayaAgentStep,
+        originalTask: String,
+        imageJpeg: ByteArray?,
+        results: Map<String, String>,
+    ): String {
+        val agent = step.agent
+        if (agent.id == KayaAgents.VOICE.id) {
+            return "Main Vani hoon - tumne mujhe naam se pukara, main yahin hoon. Jo bolna hai bolo, main sunungi aur jawab dungi."
+        }
+        if (KayaAgents.FREE_ROAMERS.any { it.id == agent.id }) {
+            return freeAgentAction(context, agent)
+        }
+        if (agent.id == KayaAgents.MANAGER.id && "meeting" in originalTask.lowercase(Locale.ROOT)) {
+            return meetingMinutes(context, originalTask, results)
+        }
+        return runStep(context, step.copy(id = "addressed-run"), originalTask, imageJpeg, false, results)
+    }
+
+    /** A free agent's own small real check (no fixed task - apni marzi ka kaam). */
+    private suspend fun freeAgentAction(context: Context, agent: KayaAgentDef): String = when (agent.id) {
+        KayaAgents.FREE1.id -> freeTrainerLite(context)
+        KayaAgents.FREE2.id -> {
+            val snap = KayaDeviceAwareness.snapshot(context, measureCpu = false)
+            "Maine phone check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)} - ghumte-ghumte ye bhi dekh liya."
+        }
+        KayaAgents.FREE3.id -> {
+            val found = withContext(Dispatchers.IO) { KayaWebSearch.search("aaj ki mukhya khabar", maxResults = 2) }
+            val top = found.firstOrNull()
+            if (top != null) "Internet par taaza khabar mili: ${top.title} - ${top.snippet.take(110)}"
+            else "Internet par is waqt kuch khaas nahi mila, phir bhi ghoom kar aayi hoon."
+        }
+        KayaAgents.FREE4.id -> {
+            val count = withContext(Dispatchers.IO) { runCatching { MemoryStore(context).all().size }.getOrDefault(0) }
+            "Maine yaadien gini: $count saved notes hain - sab sun kar jodne ka kaam mera hi hai."
+        }
+        else -> {
+            val count = withContext(Dispatchers.IO) {
+                runCatching { KayaInstalledAppsScanner.scan(context).size }.getOrDefault(0)
+            }
+            "Maine apps gin liye: $count visible apps hain. Shaanti se sab dekh liya."
+        }
+    }
+
+    /** One agent's own line in a group (sab-ek-saath) response. */
+    private suspend fun greetingFor(
+        context: Context,
+        agent: KayaAgentDef,
+        task: String,
+        results: Map<String, String>,
+    ): String = when (agent.id) {
+        KayaAgents.MANAGER.id ->
+            results["managerplan"]?.lines()?.firstOrNull()?.take(160)
+                ?: "Main ${agent.name} hoon - sab agents ko manage karta hoon, sab yahan hain!"
+        KayaAgents.PLANNER.id ->
+            results["plan"]?.take(160) ?: "Main ${agent.name} hoon - task todkar sabko kaam baantna mera kaam hai."
+        KayaAgents.RESEARCH.id -> {
+            val found = withContext(Dispatchers.IO) { KayaWebSearch.search("aaj ki mukhya khabar", maxResults = 1) }
+            val top = found.firstOrNull()
+            if (top != null) "Taaza khabar: ${top.title}" else "Internet abhi nahi mila - khabar ke liye net chahiye hoga."
+        }
+        KayaAgents.DEVICE.id -> {
+            val snap = KayaDeviceAwareness.snapshot(context, measureCpu = false)
+            "Phone: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}, network ${snap.networkType ?: "?"}."
+        }
+        KayaAgents.VISION.id ->
+            "Camera free time mein band rehta hai (privacy) - photo bhejo to main dekhkar jawab dungi."
+        KayaAgents.MEMORY.id -> {
+            val count = withContext(Dispatchers.IO) { runCatching { MemoryStore(context).all().size }.getOrDefault(0) }
+            "Mere paas $count saved yaadein hain - jo bataya tha wo bhoolti nahi hoon."
+        }
+        KayaAgents.BANKING.id -> {
+            val banking = withContext(Dispatchers.IO) {
+                runCatching { KayaInstalledAppsScanner.scan(context, bankOnly = true) }.getOrDefault(emptyList())
+            }
+            if (banking.isEmpty()) "Koi banking/UPI app installed nahi mila."
+            else "Banking/UPI apps mile: " + banking.take(3).joinToString(", ") { it.label } + " - payment hamesha tum khud app mein karoge."
+        }
+        KayaAgents.APPS.id -> {
+            val count = withContext(Dispatchers.IO) {
+                runCatching { KayaInstalledAppsScanner.scan(context).size }.getOrDefault(0)
+            }
+            "Phone mein $count visible apps hain."
+        }
+        KayaAgents.VOICE.id ->
+            "Main Vani hoon - sabki awaaz ek saath sunane ke liye taiyaar hoon, final jawab main dungi."
+        KayaAgents.TRAINER.id -> freeTrainerLite(context)
+        else -> {
+            val freeIndex = KayaAgents.FREE_ROAMERS.indexOfFirst { it.id == agent.id }
+            val line = if (freeIndex >= 0) FREE_ROAM_LINES[freeIndex % FREE_ROAM_LINES.size]
+                else "Main ${agent.name} hoon, free hoon - bolo kya help karun."
+            line
+        }
     }
 
     /**

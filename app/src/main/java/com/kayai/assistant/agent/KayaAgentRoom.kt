@@ -82,14 +82,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class KayaAgentRoomActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_TASK = "kaya_agent_room_task"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mode = normalizeThemeMode(
             getSharedPreferences("kayai_appearance", MODE_PRIVATE).getString("mode", "dark")
         )
+        val initialTask = intent.getStringExtra(EXTRA_TASK)?.trim().takeUnless { it.isNullOrBlank() }
         setContent {
             KayaTheme(mode = mode) {
-                KayaAgentRoomScreen()
+                KayaAgentRoomScreen(initialTask = initialTask)
             }
         }
     }
@@ -249,7 +254,7 @@ internal data class AgentUiState(
 )
 
 @Composable
-internal fun KayaAgentRoomScreen() {
+internal fun KayaAgentRoomScreen(initialTask: String? = null) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -326,6 +331,23 @@ internal fun KayaAgentRoomScreen() {
             }
         }
     }
+    LaunchedEffect(initialTask) {
+        val task = initialTask ?: return@LaunchedEffect
+        taskText = task
+        events.clear()
+        running = true
+        try {
+            KayaAgentOrchestrator.execute(
+                context = context.applicationContext,
+                task = task,
+                imageJpeg = null,
+                speakAnswer = true,
+            ) { event -> eventChannel.trySend(event) }
+        } finally {
+            running = false
+        }
+    }
+
     LaunchedEffect(walks) {
         val current = walks
         if (current.isNotEmpty()) {

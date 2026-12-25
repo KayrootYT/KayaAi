@@ -151,7 +151,7 @@ class MayaOverlayService : Service() {
             if (PhoneControl.hasPendingConfirmation()) {
                 wakeGate.armAfterConfirmation(SystemClock.elapsedRealtime())
             }
-            return KayaVoiceReply(action.message, trace = "Phone action")
+            return KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
         }
         val result = FeatureAiService.converse(this, clean, persistToChatStore = true)
         if (PhoneControl.hasPendingConfirmation()) {

@@ -27,6 +27,8 @@ data class KayaVoiceReply(
     val style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
     val displayText: String = speech,
     val trace: String = "",
+    /** False when another screen (e.g. Agent Room) is speaking the answer itself. */
+    val speak: Boolean = true,
 )
 
 /**
@@ -491,6 +493,11 @@ class KayaSharedVoiceSession(
                 val resolved = if (reply.speech.isBlank()) reply.copy(speech = speech) else reply
                 onReply(resolved)
                 if (!core.acceptAiResult(turn, speech)) return@launch
+                if (!resolved.speak) {
+                    core.finishSpeaking(turn)
+                    onState(KayaVoiceState.IDLE)
+                    return@launch
+                }
                 onState(KayaVoiceState.SPEAKING)
                 runCatching { vad?.setTtsActive(true) }
                 val started = tts.speak(

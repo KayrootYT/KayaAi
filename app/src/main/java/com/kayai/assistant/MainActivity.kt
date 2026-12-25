@@ -384,6 +384,12 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         error = null
         val phoneAction = PhoneActionDispatcher.execute(context, cleanPrompt)
         if (phoneAction.handled) {
+            if (!phoneAction.speakReply) {
+                val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
+                messages.add(userMessage)
+                store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
+                return
+            }
             val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
             messages.add(userMessage)
             store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))

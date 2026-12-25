@@ -28,7 +28,9 @@ import com.kayai.assistant.device.KayaPaymentConfirmActivity
 internal data class PhoneCommandResult(
     val handled: Boolean,
     val message: String,
-    val opened: Boolean = false
+    val opened: Boolean = false,
+    /** False when the opened screen (Agent Room) speaks the answer itself. */
+    val speakReply: Boolean = true
 )
 
 /** Routes explicit spoken/text commands (Hindi, Hinglish, English) to safe Android actions. */
@@ -448,6 +450,28 @@ internal object PhoneActionDispatcher {
                 }
                 PhoneCommandResult(true, description, true)
             }.getOrElse { PhoneCommandResult(true, "Settings nahi khul payi: " + (it.message ?: "unavailable")) }
+        }
+
+        // ---- Named agent / all-agents voice or text address ----
+        // "Aarav, aaj ka plan batao" -> only Aarav performs & replies.
+        // "Sab bolo" -> all 15 agents reply together in Agent Room.
+        val addressed = com.kayai.assistant.agent.KayaAgentOrchestrator.matchedAgents(clean)
+        val groupAddress = com.kayai.assistant.agent.KayaAgentOrchestrator.isGroupAddress(clean)
+        if (addressed.size == 1 || groupAddress) {
+            val who = if (groupAddress) "Sab agents" else addressed.single().name.substringBefore(" ")
+            return runCatching {
+                val intent = Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(com.kayai.assistant.agent.KayaAgentRoomActivity.EXTRA_TASK, clean)
+                }
+                context.startActivity(intent)
+                PhoneCommandResult(
+                    true,
+                    "$who ko bula rahi hoon - Agent Room mein jawab suno.",
+                    opened = true,
+                    speakReply = false,
+                )
+            }.getOrElse { PhoneCommandResult(true, "Agent Room nahi khul paya: ${it.message}") }
         }
 
         // Installed app launcher matching.

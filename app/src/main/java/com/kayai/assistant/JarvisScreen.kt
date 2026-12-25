@@ -90,7 +90,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         chatStore.append(StoredMessage(now, command, true, now))
                         chatStore.append(StoredMessage(now + 1, action.message, false, now + 1))
                     }
-                    KayaVoiceReply(action.message, trace = "Phone action")
+                    KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
                 } else {
                     val result = FeatureAiService.converse(context, command, persistToChatStore = true)
                     val seconds = result.durationMs / 1000.0
