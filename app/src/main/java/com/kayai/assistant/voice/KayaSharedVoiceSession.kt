@@ -508,14 +508,37 @@ class KayaSharedVoiceSession(
                     failed = { message ->
                         main.post {
                             if (active && !released && core.isCurrent(turn)) {
-                                runCatching { vad?.setTtsActive(false) }
-                                failSession("Voice output fail: $message")
+                                // Gemini TTS quota/rate-limit must not kill the
+                                // listening session. Speak the same answer with
+                                // the phone's installed offline TTS instead.
+                                tts.stop()
+                                scope.launch {
+                                    val localSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
+                                    if (localSpoken) {
+                                        onTtsFinished(turn)
+                                    } else {
+                                        runCatching { vad?.setTtsActive(false) }
+                                        val quota = if (
+                                            message.contains("429") ||
+                                            message.contains("quota", ignoreCase = true) ||
+                                            message.contains("rate limit", ignoreCase = true)
+                                        ) "Gemini TTS quota khatam hai; phone ki offline voice bhi available nahi mili." else
+                                            "Voice output fail hua: $message"
+                                        failSession(quota)
+                                    }
+                                }
                             }
                         }
                     }
                 )
                 if (!started) {
-                    failSession("Voice output start nahi hua (audio device busy).")
+                    scope.launch {
+                        if (KayaSpokenReply.speakDeviceOnly(app, resolved.speech)) {
+                            onTtsFinished(turn)
+                        } else {
+                            failSession("Voice output start nahi hua; phone ki offline voice bhi available nahi mili.")
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

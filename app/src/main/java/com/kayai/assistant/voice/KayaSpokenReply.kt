@@ -18,6 +18,9 @@ object KayaSpokenReply {
     suspend fun speak(context: Context, text: String): Boolean {
         val clean = text.trim().take(1_500)
         if (clean.isBlank()) return false
+        if (KayaOwnTtsEngine.isCloudQuotaCooling(context)) {
+            return speakViaDeviceTts(context, clean)
+        }
         val engine = KayaOwnTtsEngine(context)
         val cloudOk = try {
             withTimeoutOrNull(60_000L) {
@@ -48,6 +51,10 @@ object KayaSpokenReply {
         }
         return cloudOk || speakViaDeviceTts(context, clean)
     }
+
+    /** Uses only Android's installed speech engine; never calls Gemini. */
+    suspend fun speakDeviceOnly(context: Context, text: String): Boolean =
+        speakViaDeviceTts(context, text.trim().take(1_500))
 
     /** Audible device-voice fallback: returns true only on a real onDone. */
     private suspend fun speakViaDeviceTts(context: Context, text: String): Boolean {
