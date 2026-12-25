@@ -57,7 +57,8 @@ class KayaOwnTtsEngine(context: Context) {
         text: String,
         style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
         applyProfileOffset: Boolean = true,
-        finished: () -> Unit
+        finished: () -> Unit,
+        failed: (String) -> Unit = {}
     ): Boolean {
         val resolved = if (applyProfileOffset) KayAiVoiceProfile.speechStyle(app, style) else style
         // Map emotion multipliers around the neutral baseline so default voice stays natural.
@@ -112,25 +113,30 @@ class KayaOwnTtsEngine(context: Context) {
                         pitch = basePitchHz * unit.pitchMultiplier
                         speed = unit.rateMultiplier.coerceIn(0.55f, 1.35f)
                     }
-                    val backendPcm: ShortArray? = if (useKayaApi) {
-                        runCatching {
+                    val pcm = when {
+                        useKayaApi -> {
                             val wavBytes = runBlocking {
                                 KayaVoiceApiClient(app).synthesize(unit.text, "hi-IN", cloudVoice, "natural")
                             }
                             val parsed = parseBackendWav(wavBytes)
-                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate).takeIf { it.size >= 160 }
-                        }.getOrNull()
-                    } else null
-                    val cloudPcm: ShortArray? = backendPcm ?: if (cloudKey != null) {
-                        runCatching {
-                            runBlocking {
-                                KayaCloudTts.synthesize(unit.text, cloudVoice, cloudKey)
-                            }
-                        }.getOrNull()?.takeIf { it.sampleRate == KayaCloudTts.SAMPLE_RATE }?.pcm?.takeIf { it.size >= 160 }
-                    } else null
-                    val pcm = cloudPcm ?: runCatching {
-                        synth.synthNeural(unit.text, profile, neural?.mlp)
-                    }.getOrElse { synth.synth(unit.text) }
+                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                                .also { require(it.size >= 160) { "Kaya Backend ne valid audio nahi diya." } }
+                        }
+                        backend == VALUE_CLOUD -> {
+                            val key = cloudKey ?: error("Cloud TTS ke liye Gemini API key missing hai.")
+                            val audio = runBlocking { KayaCloudTts.synthesize(unit.text, cloudVoice, key) }
+                            require(audio.pcm.size >= 160) { "Cloud TTS audio bahut chhota hai." }
+                            KayaCloudTts.resamplePcm16(audio.pcm, audio.sampleRate, trackRate)
+                        }
+                        else -> {
+                            val ownPcm = runCatching {
+                                synth.synthNeural(unit.text, profile, neural?.mlp)
+                            }.getOrElse { synth.synth(unit.text) }
+                            // FormantSynth always emits 16 kHz PCM. Keep it at 16 kHz;
+                            // never feed it into a 22.05/24 kHz AudioTrack unconverted.
+                            KayaCloudTts.resamplePcm16(ownPcm, SAMPLE_RATE, trackRate)
+                        }
+                    }
                     if (!writePcm(track, pcm, myGen)) return@Thread
                     if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
                 }
@@ -139,8 +145,10 @@ class KayaOwnTtsEngine(context: Context) {
                     runCatching { track.stop() }
                     completed = true
                 }
-            } catch (_: Throwable) {
+            } catch (failure: Throwable) {
                 completed = false
+                val message = failure.message?.takeIf { it.isNotBlank() } ?: "Kaya voice playback fail hua."
+                main.post { if (isActive(myGen)) failed(message) }
             } finally {
                 releaseTrack(track)
                 abandonFocus()
