@@ -462,9 +462,20 @@ class KayaSharedVoiceSession(
                 if (!core.acceptAiResult(turn, speech)) return@launch
                 onState(KayaVoiceState.SPEAKING)
                 runCatching { vad?.setTtsActive(true) }
-                val started = tts.speak(resolved.speech, resolved.style, applyProfileOffset = true) {
-                    main.post { onTtsFinished(turn) }
-                }
+                val started = tts.speak(
+                    resolved.speech,
+                    resolved.style,
+                    applyProfileOffset = true,
+                    finished = { main.post { onTtsFinished(turn) } },
+                    failed = { message ->
+                        main.post {
+                            if (active && !released && core.isCurrent(turn)) {
+                                runCatching { vad?.setTtsActive(false) }
+                                failSession("Voice output fail: $message")
+                            }
+                        }
+                    }
+                )
                 if (!started) {
                     failSession("Voice output start nahi hua (audio device busy).")
                 }
