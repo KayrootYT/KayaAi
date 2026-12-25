@@ -91,6 +91,25 @@ class KayaAgentPlanTest {
     }
 
     @Test
+    fun freeRotationCoversEveryActivity() {
+        val ids = (0 until 14).map { KayaAgentOrchestrator.freeActivityForRound(it) }
+        assertTrue(ids.containsAll(KayaAgentOrchestrator.FREE_ACTIVITY_IDS))
+        assertEquals("device", KayaAgentOrchestrator.freeActivityForRound(0))
+        assertEquals("device", KayaAgentOrchestrator.freeActivityForRound(7))
+    }
+
+    @Test
+    fun brainSuggestionMapsToRealActivities() {
+        assertEquals("research", KayaAgentOrchestrator.brainSuggestionActivity("Aaj ki khabar aur mausam dekho"))
+        assertEquals("device", KayaAgentOrchestrator.brainSuggestionActivity("Battery aur storage check karo"))
+        assertEquals("memory", KayaAgentOrchestrator.brainSuggestionActivity("Purani yaadein review karo"))
+        assertEquals("trainer", KayaAgentOrchestrator.brainSuggestionActivity("Model ko train karke improve karo"))
+        assertEquals("banking", KayaAgentOrchestrator.brainSuggestionActivity("Banking apps ki list dekho"))
+        assertEquals("vision", KayaAgentOrchestrator.brainSuggestionActivity("Camera se photo dekho"))
+        assertEquals(null, KayaAgentOrchestrator.brainSuggestionActivity("Bas aaram karo"))
+    }
+
+    @Test
     fun allAgentsHaveDistinctIdsAndColors() {
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.id }.distinct().size)
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.colorHex }.distinct().size)

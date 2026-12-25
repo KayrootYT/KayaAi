@@ -258,6 +258,7 @@ internal fun KayaAgentRoomScreen() {
     val events = remember { mutableStateListOf<KayaAgentEvent>() }
     val eventChannel = remember { Channel<KayaAgentEvent>(Channel.UNLIMITED) }
 
+    var freeMode by remember { mutableStateOf(false) }
     var walks by remember { mutableStateOf<List<KayaWalkAnim>>(emptyList()) }
     var meetingAttendees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedAgentId by remember { mutableStateOf<String?>(null) }
@@ -295,6 +296,19 @@ internal fun KayaAgentRoomScreen() {
                     selectedAgentId = event.step.agent.id
                 }
                 else -> Unit
+            }
+        }
+    }
+    LaunchedEffect(freeMode) {
+        if (freeMode) {
+            try {
+                KayaAgentOrchestrator.runFreeSession(
+                    context = context.applicationContext,
+                    onEvent = { event -> eventChannel.trySend(event) },
+                    isActive = { freeMode },
+                )
+            } finally {
+                if (!freeMode) running = false
             }
         }
     }
@@ -379,6 +393,22 @@ internal fun KayaAgentRoomScreen() {
                 Text("Jawab awaaz mein bhi sunao (Voice Bot)", fontSize = 13.sp)
                 Switch(checked = speakAnswer, onCheckedChange = { speakAnswer = it }, enabled = !running)
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("Free Mode - agents ko free chhodo (ye screen khuli rahe to ye ghumenge, coordinate karenge)", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = freeMode,
+                    onCheckedChange = { on ->
+                        if (on) {
+                            events.clear()
+                            running = true
+                        }
+                        freeMode = on
+                    },
+                )
+            }
+            if (freeMode) {
+                Text("Free Mode chal raha hai: agents khud kaam chun rahe hain, office mein ghum rahe hain, sab main brain se jude hain. Band karne ke liye upar wala switch off karo.", color = colors.primary, fontSize = 12.sp)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, Modifier.weight(1f), enabled = !running) {
                     Text(imageName?.let { "Photo: $it ✓" } ?: "Photo Chuno (Vision ke liye)")
@@ -430,7 +460,7 @@ internal fun KayaAgentRoomScreen() {
 
             Text("Pixel Office", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Har agent ki apni desk aur character hai. Kaam karte hue typing/reading dikhega, kaam transfer hua to character chal kar dusre desk tak jayega. Kisi desk par tap karo — us agent ki detail neeche dikhegi.",
+                "Har agent ki apni desk aur character hai. Kaam karte hue typing/reading dikhega, kaam transfer hua to character chal kar dusre desk tak jayega. Kisi desk par tap karo — us agent ki detail neeche dikhegi. Free Mode on karo to ye table se uthkar khud ghumte, dusron se milte aur main brain se jude kaam karte dikhenge.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -534,6 +564,7 @@ private fun TimelineRow(event: KayaAgentEvent) {
         is KayaAgentEvent.TaskDone -> colors.primary to "Sab kaam ho gaya:\n${event.summary.take(600)}"
         is KayaAgentEvent.MeetingStarted -> Color(0xFFC59BFF) to
             "Meeting Room: ${event.attendees.joinToString(", ") { it.name }} sab baith gaye — review shuru"
+        is KayaAgentEvent.FreeLog -> Color(0xFF4BE3A4) to "Free: ${event.text.take(220)}"
         is KayaAgentEvent.MeetingEnded -> Color(0xFFC59BFF) to
             "Meeting khatam — minutes:\n${event.minutes.take(700)}"
     }

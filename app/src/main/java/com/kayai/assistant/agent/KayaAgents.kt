@@ -1,6 +1,7 @@
 package com.kayai.assistant.agent
 
 import android.content.Context
+import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVisionClient
 import com.kayai.assistant.ai.KayaWebSearch
@@ -14,6 +15,7 @@ import com.kayai.assistant.voice.KayaModelStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -91,6 +93,8 @@ sealed interface KayaAgentEvent {
     data class MeetingStarted(val attendees: List<KayaAgentDef>) : KayaAgentEvent
     /** Meeting finished; [minutes] is the review + plan the host produced. */
     data class MeetingEnded(val minutes: String) : KayaAgentEvent
+    /** Free-mode coordination chatter line shown in the office timeline. */
+    data class FreeLog(val text: String) : KayaAgentEvent
 }
 
 /**
@@ -521,5 +525,173 @@ object KayaAgentOrchestrator {
         }
         onEvent(KayaAgentEvent.TaskDone(minutes.take(600)))
         return minutes
+    }
+
+    /** Free-time activities an agent can pick on its own. Vision stays log-only (privacy). */
+    val FREE_ACTIVITY_IDS: List<String> = listOf("device", "research", "memory", "trainer", "banking", "apps", "vision")
+
+    fun freeActivityForRound(round: Int): String =
+        FREE_ACTIVITY_IDS[((round % FREE_ACTIVITY_IDS.size) + FREE_ACTIVITY_IDS.size) % FREE_ACTIVITY_IDS.size]
+
+    /** Maps a main-brain free-time suggestion to a real activity, or null to keep the rotation. */
+    fun brainSuggestionActivity(suggestion: String): String? {
+        val t = suggestion.lowercase(Locale.ROOT)
+        return when {
+            "khabar" in t || "news" in t || "mausam" in t || "internet" in t -> "research"
+            "camera" in t || "photo" in t || "vision" in t || "tasveer" in t -> "vision"
+            "train" in t || "improve" in t || "sudhaar" in t || "model" in t || "dataset" in t -> "trainer"
+            "battery" in t || "storage" in t || "device" in t || "phone" in t -> "device"
+            "yaad" in t || "memory" in t -> "memory"
+            "bank" in t || "upi" in t -> "banking"
+            "app" in t -> "apps"
+            else -> null
+        }
+    }
+
+    private suspend fun freeTrainerLite(context: Context): String {
+        val samples = withContext(Dispatchers.IO) {
+            runCatching { LocalVoiceLearningStore(context).listSamples() }.getOrDefault(emptyList())
+        }
+        val models = withContext(Dispatchers.IO) {
+            runCatching { KayaModelStore(context).listModels() }.getOrDefault(emptyList())
+        }
+        val active = models.firstOrNull { it.isActive && it.isTrained }
+        val withTranscript = samples.count { it.transcript.isNotBlank() }
+        return "Dataset check: ${samples.size} samples, $withTranscript par transcript; active trained model: " +
+            "${active?.id ?: "koi nahi"} - aur saaf samples jodenge to improve hoga."
+    }
+
+    private fun freeTargetResponse(activityId: String): String = when (activityId) {
+        "research" -> "Ye jaankari useful hai - main isey apni agli report mein Manager ko dunga."
+        "device" -> "Phone ki haalat dekh kar achha laga, dhyaan rahega."
+        "memory" -> "Purani baatein review karna achhi aadat hai - yaadein save rahenge."
+        "trainer" -> "Improvement plan note kar liya - agli meeting mein Manager progress dekhega."
+        "banking" -> "Banking apps sirf list mein dikhe hain - payment free time mein kabhi nahi hoga, sirf tum khud app mein karoge."
+        "apps" -> "App list saaf dikhi, kuch aur saaf karne ki zaroorat nahi lagi."
+        "vision" -> "Camera band hi rehta hai free time mein - bilkul sahi hai."
+        else -> "Theek hai, coordinate karte hain."
+    }
+
+    /**
+     * FREE MODE - the user stops assigning tasks and simply lets the agents be
+     * free, like people in an office. While the Agent Room stays open, agents
+     * leave their desks, visit each other across the connected rooms, pick
+     * their own activities (all connected to the main brain: the Manager asks
+     * Kaya's brain what to do next, and every ~4th round follows its
+     * suggestion), use real internet/device/memory checks, spontaneously
+     * gather in the Meeting Room for coordination, and report to the Manager.
+     * Everything is visible in the office and the timeline; nothing happens
+     * silently in the background. Camera stays off unless the user explicitly
+     * starts a photo/live session (privacy rule).
+     */
+    suspend fun runFreeSession(
+        context: Context,
+        onEvent: (KayaAgentEvent) -> Unit,
+        isActive: () -> Boolean,
+    ) {
+        val app = context.applicationContext
+        val recent = mutableListOf<String>()
+        fun log(text: String) {
+            recent += text
+            if (recent.size > 24) recent.removeAt(0)
+            onEvent(KayaAgentEvent.FreeLog(text))
+        }
+        onEvent(KayaAgentEvent.TaskStarted("Free Mode: agents free hain"))
+        log("Manager Bot: Free time shuru - sab agents free hain, table se uthkar jo chahein karein. Internet access hai, sab main brain (Kaya) se jude hain. Safety rules waise hi hain: banking mein payment kabhi khud nahi, camera free time mein band.")
+        val researchTopics = listOf("aaj ki mukhya khabar", "technology ki taaza khabar", "aaj ka mausam kaisa hai")
+        var researchRound = 0
+        var brainWarned = false
+        val freeResults = mutableMapOf<String, String>()
+        var round = 0
+        while (isActive()) {
+            var activityId = freeActivityForRound(round)
+            if (round > 0 && round % 4 == 0 && isActive()) {
+                val prompt = "Tum KayaAI ke Manager Bot ho aur saara main brain tum hi ho. Tumhare agents free time mein hain, office mein ghum sakte hain, internet bhi hai. Pichhli free activities: " +
+                    recent.takeLast(6).joinToString(" | ") +
+                    ". Agli free activity batao: kaun agent kya kare aur kyun - 1-2 line Hinglish mein, sirf ek chhota suggestion."
+                val brainText = withContext(Dispatchers.IO) {
+                    runCatching { FeatureAiService.converse(app, prompt, persistToChatStore = false).text }.getOrNull()
+                }
+                if (brainText != null) {
+                    log("Main brain (Manager): ${brainText.take(220)}")
+                    brainSuggestionActivity(brainText)?.let { suggested ->
+                        if (suggested in FREE_ACTIVITY_IDS) activityId = suggested
+                    }
+                } else if (!brainWarned) {
+                    brainWarned = true
+                    log("Main brain abhi reachable nahi hai (API key/internet check karo) - free activities rule-based rotation se chal rahi hain, saare checks asal hain.")
+                }
+            }
+            if (!isActive()) break
+
+            val spec: Triple<KayaAgentDef, String, String> = when (activityId) {
+                "research" -> Triple(
+                    KayaAgents.RESEARCH, "Free time: internet par taaza jaankari",
+                    researchTopics[researchRound++ % researchTopics.size],
+                )
+                "memory" -> Triple(KayaAgents.MEMORY, "Free time: yaadein review karna", "free time mein purani yaadein review karo")
+                "trainer" -> Triple(KayaAgents.TRAINER, "Free time: dataset aur model check", "free time mein improve aur train ki taiyaari check karo")
+                "banking" -> Triple(KayaAgents.BANKING, "Free time: banking apps check karna", "banking apps dikhao")
+                "apps" -> Triple(KayaAgents.APPS, "Free time: installed apps review karna", "installed apps ki list dikhao")
+                "vision" -> Triple(KayaAgents.VISION, "Free time: Vision check", "free time")
+                else -> Triple(KayaAgents.DEVICE, "Free time: phone health check karna", "free time mein phone ki jaankari check karo")
+            }
+            val (actor, title, topic) = spec
+
+            var visitTarget: KayaAgentDef? = null
+            if (round % 3 == 2) {
+                val candidates = KayaAgents.ALL.filter { it.id != actor.id }
+                visitTarget = candidates[round % candidates.size]
+                onEvent(KayaAgentEvent.Handoff(actor, visitTarget, "Free time mein coordinate karne ja raha hai"))
+                log("${actor.name} -> ${visitTarget.name} ke paas gaya (free-time coordination)")
+                delay(2_100L)
+            }
+            if (!isActive()) break
+
+            if (activityId == "vision") {
+                freeResults["vision"] = "Camera band raha (privacy) - user session ke bina koi frame nahi liya."
+                log("Vision Bot: free time mein camera band rahega - photo sirf tumhare kehne par khulegi (privacy rule).")
+            } else {
+                val step = KayaAgentStep("free-$activityId", title, actor, topic)
+                onEvent(KayaAgentEvent.StepStarted(step))
+                val startedAt = System.currentTimeMillis()
+                try {
+                    val result = if (activityId == "trainer") {
+                        freeTrainerLite(app)
+                    } else {
+                        withContext(Dispatchers.IO) { runStep(app, step, topic, null, false, freeResults) }
+                    }
+                    freeResults[activityId] = result
+                    onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
+                    log("${actor.name} bola: ${result.take(160)}")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val msg = e.message?.take(180) ?: e.javaClass.simpleName
+                    freeResults[activityId] = "Kaam nahi ho paya: $msg"
+                    onEvent(KayaAgentEvent.StepFailed(step, msg))
+                    log("${actor.name} bola: mera free-time kaam fail hua ($msg) - Manager ko report karunga.")
+                }
+                if (visitTarget != null) {
+                    log("${visitTarget.name} bola: ${freeTargetResponse(activityId)}")
+                }
+            }
+
+            if (round > 0 && round % 6 == 5 && isActive()) {
+                val attendees = listOf(
+                    KayaAgents.MANAGER, KayaAgents.PLANNER, actor,
+                    visitTarget ?: KayaAgents.TRAINER,
+                ).distinctBy { it.id }
+                onEvent(KayaAgentEvent.MeetingStarted(attendees))
+                log("Manager Bot: free agents, chhoti si meeting kar lete hain - sab apni report do.")
+                delay(9_000L)
+                val minutes = meetingMinutes(app, "Free time coordination review", freeResults)
+                onEvent(KayaAgentEvent.MeetingEnded(minutes))
+                log("Manager Bot: meeting khatam - minutes save ho gaye. Agla free plan: sab apne hisse ki taiyaari rakhenge.")
+            }
+            if (!isActive()) break
+            delay(6_500L)
+            round++
+        }
     }
 }
