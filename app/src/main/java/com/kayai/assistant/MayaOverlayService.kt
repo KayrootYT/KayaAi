@@ -33,6 +33,7 @@ import kotlin.math.abs
 class MayaOverlayService : Service() {
     private val wm by lazy { getSystemService(WindowManager::class.java) }
     private val main = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
     private var session: KayaSharedVoiceSession? = null
     private val wakeGate = KayaOverlayWakeGate(autoArmMs = 15_000L, confirmArmMs = 25_000L)
     private var container: LinearLayout? = null
@@ -50,6 +51,13 @@ class MayaOverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the foreground overlay alive when Kaya's task is swiped away.
+        // Android may still stop it for force-stop/battery policy; those are
+        // reported through the persistent notification rather than hidden.
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
             stopSelf()
@@ -57,6 +65,11 @@ class MayaOverlayService : Service() {
         }
         if (container != null) return START_STICKY
         isRunning = true
+        runCatching {
+            wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KayaAi:VoiceOverlay")
+                .apply { setReferenceCounted(false); acquire() }
+        }
 
         val channel = "maya_overlay"
         if (Build.VERSION.SDK_INT >= 26) {
@@ -104,7 +117,13 @@ class MayaOverlayService : Service() {
             },
             onError = { message -> setVisualState(OverlayState.ERROR, message?.take(90) ?: "Voice error") },
             onUnclear = { setVisualState(OverlayState.LISTENING, "Awaaz clear nahi mili — phir bolo") },
-            onIdleTimeout = { setVisualState(OverlayState.IDLE, "Kuch sunai nahi diya — mic band") },
+            onIdleTimeout = {
+                // Overlay mode is hands-free: an empty 25-second window must
+                // not turn the persistent listener off. The capture remains
+                // alive and a fresh turn is opened automatically.
+                session?.interruptAndListen()
+                setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
+            },
             onTranscriptionError = { message -> setVisualState(OverlayState.LISTENING, message.take(90)) },
             onLevel = { level -> orbView?.setLevel(level) },
             onSpeechDetected = { setVisualState(OverlayState.LISTENING, "Sun liya — bolte raho…") },
@@ -349,8 +368,10 @@ class MayaOverlayService : Service() {
                             main.removeCallbacks(pending)
                             pendingTapAction = null
                             lastTapUpAtMs = 0L
-                            session?.stop()
-                            setVisualState(OverlayState.IDLE, "Mic band")
+                            // A tap while listening must not turn the persistent
+                            // background listener off. Use notification Stop or
+                            // drag-to-Exit for an explicit stop.
+                            setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
                         } else {
                             lastTapUpAtMs = now
                             val action = Runnable {
@@ -365,7 +386,8 @@ class MayaOverlayService : Service() {
                                     if (result == com.kayai.assistant.voice.KayaMicTapAction.START_LISTENING) {
                                         setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon…")
                                     } else if (result == com.kayai.assistant.voice.KayaMicTapAction.STOP) {
-                                        setVisualState(OverlayState.IDLE, "Mic band")
+                                        controller.interruptAndListen()
+                                        setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
                                     }
                                 }
                             }
@@ -402,6 +424,8 @@ class MayaOverlayService : Service() {
     override fun onDestroy() {
         isRunning = false
         main.removeCallbacksAndMessages(null)
+        runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
+        wakeLock = null
         session?.release()
         session = null
         container?.let { runCatching { wm.removeView(it) } }

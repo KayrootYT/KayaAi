@@ -117,9 +117,13 @@ internal object PhoneControl {
     }
 
     fun run(context: Context, text: String): String? {
+        val input = text.trim()
+            .replace(Regex("^(?:hey|ok|hi)\\s+kaya[,\\s]+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(?:हे|ओके|हाय)\\s*काया[,\\s]+"), "")
+            .trim()
         val p = pending
         if (p != null) {
-            val said = text.lowercase().trim().trimEnd('.', '!', '?', '।')
+            val said = input.lowercase().trim().trimEnd('.', '!', '?', '।')
             if (System.currentTimeMillis() - p.at > 60_000) pending = null
             else if (said in setOf(
                     "haan", "ha", "haa", "yes", "yup", "sure", "bhejo", "bhej do", "bhej de",
@@ -136,12 +140,12 @@ internal object PhoneControl {
                 return "Theek hai, cancel kar diya."
             }
         }
-        when (text.lowercase().trim().trimEnd('.', '!', '?', '।')) {
+        when (input.lowercase().trim().trimEnd('.', '!', '?', '।')) {
             "call utha lo", "call uthao", "phone uthao", "कॉल उठाओ", "फोन उठाओ" -> return answer(context, true)
             "call kaat do", "call cut karo", "phone kaato", "कॉल काटो", "फोन काटो" -> return answer(context, false)
         }
-        hindiWa.matchEntire(text.trim())?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
-        val trimmed = text.trim().trimEnd('.', '!', '?', '।')
+        hindiWa.matchEntire(input)?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
+        val trimmed = input.trim().trimEnd('.', '!', '?', '।')
         val lowerTrimmed = trimmed.lowercase()
         val hasYouTubeWord = listOf("youtube", "यूट्यूब", "युट्यूब").any { it in lowerTrimmed }
         // Support English "play X on youtube" too.
@@ -151,10 +155,10 @@ internal object PhoneControl {
             val song = hasYouTubeWord || listOf("गाना", "सॉन्ग", "song", "gana", "gaana", "video", "वीडियो").any { it in lowerTrimmed }
             if (song) return play(context, m.groupValues[1].ifBlank { "hindi songs" }, preferYouTube = hasYouTubeWord)
         }
-        callRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return call(context, it.groupValues[1]) }
-        smsRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "SMS", ::sendSms) }
-        waRe.firstNotNullOfOrNull { it.matchEntire(text.trim()) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
-        mailRe.matchEntire(text.trim())?.let { m ->
+        callRe.firstNotNullOfOrNull { it.matchEntire(input) }?.let { return call(context, it.groupValues[1]) }
+        smsRe.firstNotNullOfOrNull { it.matchEntire(input) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "SMS", ::sendSms) }
+        waRe.firstNotNullOfOrNull { it.matchEntire(input) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "WhatsApp", ::sendWhatsApp) }
+        mailRe.matchEntire(input)?.let { m ->
             return runCatching {
                 context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${m.groupValues[1]}")).putExtra(Intent.EXTRA_TEXT, m.groupValues[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 "Email taiyaar hai, email app me Send dabaiye."
