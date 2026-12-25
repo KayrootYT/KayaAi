@@ -18,8 +18,16 @@ import kotlin.coroutines.coroutineContext
  * explicitly selectable in the UI, never a silent fallback.
  */
 object KayaCloudStt {
-    const val DEFAULT_MODEL = "gemini-2.5-flash"
-    val FALLBACK_MODELS = listOf(DEFAULT_MODEL, "gemini-2.0-flash", "gemini-2.5-flash-lite")
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    /** Static preference order, used when the live models list cannot be fetched. */
+    val STT_PREFERENCE = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash-lite",
+    )
+    val FALLBACK_MODELS = STT_PREFERENCE
     const val PROMPT =
         "Transcribe this Hindi/Hinglish/English speech exactly as spoken. Return only the transcript text, no explanation, no translation."
 
@@ -41,8 +49,8 @@ object KayaCloudStt {
             out[offset + 1] = ((value shr 8) and 0xff).toByte()
         }
         putStr(0, "RIFF"); putInt(4, 36 + audioBytes); putStr(8, "WAVEfmt ")
-        putInt(12, 16); putShort(16, 1); putShort(18, 1)
-        putInt(20, sampleRate); putInt(24, sampleRate * 2); putShort(28, 2); putShort(32, 16)
+        putInt(16, 16); putShort(20, 1); putShort(22, 1)
+        putInt(24, sampleRate); putInt(28, sampleRate * 2); putShort(32, 2); putShort(34, 16)
         putStr(36, "data"); putInt(40, audioBytes)
         pcm.forEachIndexed { i, sample ->
             val v = sample.toInt()
@@ -59,13 +67,81 @@ object KayaCloudStt {
             """"generationConfig":{"temperature":0}}"""
     }
 
+    /**
+     * Orders STT candidates: the caller's preferred model first (only when it is actually
+     * available for this key), then the static preference list filtered by the live
+     * available-models list, then any other available flash models. Pure/testable.
+     */
+    fun orderSttModels(preferred: String, available: List<String>): List<String> {
+        val avail = available.map { it.removePrefix("models/") }
+        val ordered = mutableListOf<String>()
+        fun add(name: String) {
+            val clean = name.removePrefix("models/")
+            if (clean.isNotBlank() && clean !in ordered && (avail.isEmpty() || clean in avail)) ordered.add(clean)
+        }
+        add(preferred)
+        STT_PREFERENCE.forEach { add(it) }
+        avail.filter { it.contains("flash") && !it.contains("tts") && !it.contains("image") }
+            .sorted()
+            .forEach { add(it) }
+        if (ordered.isEmpty()) {
+            ordered.add(preferred)
+            STT_PREFERENCE.forEach { if (it !in ordered) ordered.add(it) }
+        }
+        return ordered
+    }
+
+    @Volatile private var cachedModels: List<String>? = null
+    @Volatile private var cachedModelsAtMs: Long = 0L
+    @Volatile private var cachedModelsKeyHash: Int = 0
+
+    /**
+     * Lists models actually available to this API key (GET /v1beta/models).
+     * Cached for 10 minutes. Returns empty list on any failure (callers fall back
+     * to the static preference order). Never throws.
+     */
+    suspend fun listAvailableModels(apiKey: String): List<String> {
+        val now = System.currentTimeMillis()
+        val keyHash = apiKey.hashCode()
+        cachedModels?.let { if (keyHash == cachedModelsKeyHash && now - cachedModelsAtMs < 600_000L) return it }
+        val fetched = runCatching {
+            withContext(Dispatchers.IO) {
+                val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"))
+                    .openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 30_000
+                connection.setRequestProperty("x-goog-api-key", apiKey)
+                try {
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) return@withContext emptyList()
+                    val arr = JSONObject(body).optJSONArray("models") ?: return@withContext emptyList()
+                    (0 until arr.length()).mapNotNull { i ->
+                        arr.optJSONObject(i)?.optString("name")?.removePrefix("models/")?.takeIf { it.isNotBlank() }
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (fetched.isNotEmpty()) {
+            cachedModels = fetched
+            cachedModelsAtMs = System.currentTimeMillis()
+            cachedModelsKeyHash = keyHash
+        }
+        return fetched
+    }
+
     suspend fun transcribePcm(pcm: ShortArray, apiKey: String, model: String = DEFAULT_MODEL): String =
         transcribeBytes(buildWav(pcm), "audio/wav", apiKey, model)
 
     suspend fun transcribeBytes(bytes: ByteArray, mimeType: String, apiKey: String, model: String = DEFAULT_MODEL): String {
         require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
         val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-        val models = listOf(model) + FALLBACK_MODELS.filter { it != model }
+        val available = listAvailableModels(apiKey)
+        val models = orderSttModels(model, available)
         var lastError: Throwable? = null
         for (candidate in models) {
             try {

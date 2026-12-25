@@ -1,4 +1,7 @@
 package com.kayai.assistant.voice
+import com.kayai.assistant.ai.KayaVoiceApiClient
+import com.kayai.assistant.ai.KayaCloudStt
+import com.kayai.assistant.security.SecureSecretStore
 
 import android.content.Context
 import java.io.File
@@ -228,22 +231,66 @@ class KayaLinkImporter(context: Context) {
             val finalTranscript: String = if (!transcript.isNullOrBlank()) {
                 transcript
             } else {
-                onProgress("Transcript nahi hai — apne active model se auto-transcribe koshish…", 0.78f)
-                val model = KayaModelStore(app).loadActiveTrainedModel()
-                    ?: error(
-                        "Link se audio mil gaya, lekin transcript khaali hai aur koi trained model active nahi hai. " +
-                            "Upar transcript box mein video mein jo bola gaya woh likho, ya pehle apna STT model train karke Activate karo."
-                    )
+                onProgress("Transcript nahi hai — selected sunne wale model se auto-transcribe koshish…", 0.78f)
+                val sttMode = KayaSttBackend.read(app)
+                val cloudKeyForLink = if (sttMode == KayaSttBackend.CLOUD) {
+                    runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else null
+                val sherpaForLink = if (sttMode == KayaSttBackend.OWN) {
+                    runCatching { KayaModelStore(app).loadActiveSherpa() }.getOrNull()
+                } else null
+                val onnxForLink = if (sttMode == KayaSttBackend.OWN && sherpaForLink == null) {
+                    runCatching { KayaModelStore(app).loadActiveOnnx() }.getOrNull()
+                } else null
+                val conformerForLink = if (sttMode == KayaSttBackend.OWN && onnxForLink == null && sherpaForLink == null) {
+                    runCatching { KayaModelStore(app).loadActiveConformer() }.getOrNull()
+                } else null
+                val model = if (sttMode == KayaSttBackend.OWN && conformerForLink == null && onnxForLink == null && sherpaForLink == null) {
+                    KayaModelStore(app).loadActiveTrainedModel()
+                        ?: error(
+                            "Link se audio mil gaya, lekin transcript khaali hai aur koi trained model active nahi hai. " +
+                                "Upar transcript box mein video mein jo bola gaya woh likho, ya pehle apna STT model train karke Activate karo, " +
+                                "ya Live Voice tab mein Cloud/Kaya API sunna select karo."
+                        )
+                } else null
                 val chunks = KayaDatasetPolicy.splitPcmBySilence(pcm)
                 chunksUsed = chunks.size
                 val parts = mutableListOf<String>()
                 chunks.forEachIndexed { idx, chunk ->
                     if (cancelled.get()) error("Link import cancelled by user.")
                     onProgress("Auto-transcribe chunk ${idx + 1}/${chunks.size}…", 0.78f + 0.17f * (idx + 1) / chunks.size.coerceAtLeast(1))
-                    val detail = runCatching { KayaLiveRecognitionRouter.transcribePcm16(model, chunk) }.getOrNull()
+                    val detail = runCatching {
+                        when {
+                            sttMode == KayaSttBackend.KAYA_API -> {
+                                val t = kotlinx.coroutines.runBlocking {
+                                    KayaVoiceApiClient(app).transcribe(KayaCloudStt.buildWav(chunk), "audio/wav", "hi-IN", "chunk.wav")
+                                }.trim()
+                                KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
+                            }
+                            cloudKeyForLink != null -> {
+                                val t = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(chunk, cloudKeyForLink) }.trim()
+                                KayaAcousticModel.Detail(t, if (KayaTextSanity.isPlausible(t)) 0.9f else 0.1f, chunk.size / 160)
+                            }
+                            sherpaForLink != null -> {
+                                sherpaForLink.transcribePcm(chunk).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
+                            onnxForLink != null -> {
+                                val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
+                                if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                                else onnxForLink.transcribeDetailed(feats).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
+                            conformerForLink != null -> {
+                                val feats = KayaLogMelFrontend.extractFromPcm16(chunk)
+                                if (feats.isEmpty()) KayaAcousticModel.Detail("", 0f, 0) else conformerForLink.transcribeDetailed(feats).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
+                            else -> model?.let { KayaLiveRecognitionRouter.transcribePcm16(it, chunk) }
+                                ?: KayaAcousticModel.Detail("", 0f, 0)
+                        }
+                    }.getOrNull()
                     val text = detail?.text?.trim().orEmpty()
+                    val lexicon = model?.lexiconWords ?: conformerForLink?.lexiconWords ?: onnxForLink?.lexiconWords ?: sherpaForLink?.lexiconWords ?: emptySet()
                     if (detail != null && KayaAsrGate.isAcceptable(text, detail.confidence, detail.frames) &&
-                        KayaTextSanity.isPlausible(text, model.lexiconWords)
+                        KayaTextSanity.isPlausible(text, lexicon)
                     ) {
                         parts += text
                     }

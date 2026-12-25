@@ -18,6 +18,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.MainActivity
 import com.kayai.assistant.ai.KayaCloudStt
+import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.WakeSignal
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,10 @@ class WakeWordService : Service() {
     private var vad: KayAiLiveAudioVad? = null
     private var model: KayaAcousticModel? = null
     @Volatile private var cloudKey: String? = null
+    @Volatile private var kayaApiEnabled: Boolean = false
+    @Volatile private var conformer: KayaConformerAsr? = null
+    @Volatile private var onnxModel: KayaOnnxAsr? = null
+    @Volatile private var sherpaModel: KayaSherpaAsr? = null
     private var running = false
     private var busy = false
 
@@ -87,6 +92,19 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         scope.launch {
+            if (KayaSttBackend.read(this@WakeWordService) == KayaSttBackend.KAYA_API) {
+                val health = withContext(Dispatchers.IO) {
+                    runCatching { kotlinx.coroutines.runBlocking { KayaVoiceApiClient(this@WakeWordService).health() } }
+                }
+                if (!running) return@launch
+                if (health.getOrNull()?.optBoolean("asr_ready", false) != true) {
+                    reportErrorAndStop(health.exceptionOrNull()?.message ?: "Kaya API connected hai, lekin server par ASR model load nahi hai.")
+                } else {
+                    kayaApiEnabled = true
+                    beginCapture(null)
+                }
+                return@launch
+            }
             if (KayaSttBackend.isCloud(this@WakeWordService)) {
                 val key = withContext(Dispatchers.IO) {
                     runCatching { SecureSecretStore(this@WakeWordService).get("gemini.api_key") }.getOrNull()
@@ -98,6 +116,33 @@ class WakeWordService : Service() {
                     cloudKey = key
                     beginCapture(null)
                 }
+                return@launch
+            }
+            val sherpaLoaded = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(this@WakeWordService).loadActiveSherpa() }.getOrNull()
+            }
+            if (!running) return@launch
+            if (sherpaLoaded != null) {
+                sherpaModel = sherpaLoaded
+                beginCapture(null)
+                return@launch
+            }
+            val onnxLoaded = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(this@WakeWordService).loadActiveOnnx() }.getOrNull()
+            }
+            if (!running) return@launch
+            if (onnxLoaded != null) {
+                onnxModel = onnxLoaded
+                beginCapture(null)
+                return@launch
+            }
+            val conformerModel = withContext(Dispatchers.IO) {
+                runCatching { KayaModelStore(this@WakeWordService).loadActiveConformer() }.getOrNull()
+            }
+            if (!running) return@launch
+            if (conformerModel != null) {
+                conformer = conformerModel
+                beginCapture(null)
                 return@launch
             }
             val result = withContext(Dispatchers.IO) {
@@ -132,21 +177,47 @@ class WakeWordService : Service() {
     private fun handleUtterance(pcm: ShortArray) {
         if (!running || busy) return
         val activeModel = model
+        val activeConformer = conformer
+        val activeOnnx = onnxModel
+        val activeSherpa = sherpaModel
         val key = cloudKey
-        if (activeModel == null && key == null) return
+        val useKayaApi = kayaApiEnabled
+        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null) return
         busy = true
         scope.launch {
             val detail = withContext(Dispatchers.Default) {
                 runCatching {
-                    if (key != null) {
+                    if (useKayaApi) {
+                        val wav = KayaCloudStt.buildWav(pcm)
+                        val apiText = kotlinx.coroutines.runBlocking {
+                            KayaVoiceApiClient(this@WakeWordService).transcribe(wav, "audio/wav", "hi-IN", "wake.wav")
+                        }.trim()
+                        KayaAcousticModel.Detail(
+                            apiText,
+                            if (KayaTextSanity.isPlausible(apiText)) 0.9f else 0.1f,
+                            pcm.size / 160,
+                        )
+                    } else if (key != null) {
                         val cloudText = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(pcm, key) }.trim()
                         KayaAcousticModel.Detail(
                             cloudText,
                             if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                             pcm.size / 160,
                         )
+                    } else if (activeSherpa != null) {
+                        activeSherpa.transcribePcm(pcm).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                    } else if (activeOnnx != null) {
+                        val features = KayaLogMelFrontend.extractFromPcm16(pcm)
+                        if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                        else activeOnnx.transcribeDetailed(features).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                    } else if (activeConformer != null) {
+                        val features = KayaLogMelFrontend.extractFromPcm16(pcm)
+                        if (features.isEmpty()) KayaAcousticModel.Detail("", 0f, 0)
+                        else activeConformer.transcribeDetailed(features).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                    } else if (activeModel != null) {
+                        KayaLiveRecognitionRouter.transcribePcm16(activeModel, pcm)
                     } else {
-                        KayaLiveRecognitionRouter.transcribePcm16(activeModel!!, pcm)
+                        KayaAcousticModel.Detail("", 0f, 0)
                     }
                 }.getOrNull()
             }
@@ -154,7 +225,7 @@ class WakeWordService : Service() {
             if (!running) return@launch
             val text = detail?.text?.trim().orEmpty()
             if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: emptySet())
+                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: activeSherpa?.lexiconWords ?: emptySet())
             ) return@launch
             if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
@@ -174,8 +245,10 @@ class WakeWordService : Service() {
         }
         handler.postDelayed({
             if (running) {
-                val activeModel = model
-                if (activeModel != null) beginCapture(activeModel)
+                // Restart in whichever backend was active (own/cloud/backend/conformer/onnx/sherpa).
+                val anyMode = model != null || conformer != null || onnxModel != null || sherpaModel != null ||
+                    cloudKey != null || kayaApiEnabled
+                if (anyMode) beginCapture(model)
             }
         }, RESTART_DELAY_MS)
     }
@@ -197,6 +270,10 @@ class WakeWordService : Service() {
         runCatching { capture?.stop() }
         model = null
         cloudKey = null
+        kayaApiEnabled = false
+        conformer = null
+        onnxModel = null
+        sherpaModel = null
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }

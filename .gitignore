@@ -11,3 +11,7 @@ keystore.properties
 *.keystore
 # Shared debug signing key for reproducible CI builds (not for Play Store release).
 !signing/kayai-debug.jks
+
+__pycache__/
+*.py[cod]
+app/libs/sherpa-onnx-android.aar

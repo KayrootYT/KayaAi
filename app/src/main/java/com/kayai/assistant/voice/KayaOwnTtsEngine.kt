@@ -1,6 +1,7 @@
 package com.kayai.assistant.voice
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -10,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
 import com.kayai.assistant.ai.KayaCloudTts
+import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
 import com.kayai.assistant.security.SecureSecretStore
@@ -56,7 +58,8 @@ class KayaOwnTtsEngine(context: Context) {
         text: String,
         style: KayAiSpeechStyle = KayAiSpeechStyle.NEUTRAL,
         applyProfileOffset: Boolean = true,
-        finished: () -> Unit
+        finished: () -> Unit,
+        failed: (String) -> Unit = {}
     ): Boolean {
         val resolved = if (applyProfileOffset) KayAiVoiceProfile.speechStyle(app, style) else style
         // Map emotion multipliers around the neutral baseline so default voice stays natural.
@@ -71,9 +74,13 @@ class KayaOwnTtsEngine(context: Context) {
         val units = KayaSpeechText.plan(text.take(3_900), relativeStyle, baseRate, basePitch)
         if (units.isEmpty()) return false
 
-        val backend = prefs.getString(KEY_BACKEND, VALUE_OWN) ?: VALUE_OWN
+        val backend = resolveBackend(prefs)
         val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
-        val trackRate = if (backend == VALUE_CLOUD) KayaCloudTts.SAMPLE_RATE else SAMPLE_RATE
+        val trackRate = when (backend) {
+            VALUE_CLOUD -> KayaCloudTts.SAMPLE_RATE
+            VALUE_BACKEND -> 22_050
+            else -> SAMPLE_RATE
+        }
         val track = createTrack(trackRate) ?: return false
         stopInternal()
         val myGen: Long
@@ -95,6 +102,10 @@ class KayaOwnTtsEngine(context: Context) {
             try {
                 // Cached trained voice (speaker profile + prosody MLP), loaded off the main thread.
                 val neural = runCatching { KayaNeuralVoiceStore.loadCached(app) }.getOrNull()
+                if (backend == VALUE_OWN && neural == null) {
+                    error("Apna (inbuilt) TTS Under Training hai - neural voice train nahi hui hai, isliye ye abhi DISABLED hai. Pehle Voice Studio mein apni awaaz train karo; tab tak Google Cloud (Default) chalega.")
+                }
+                val useKayaApi = backend == VALUE_BACKEND
                 val cloudKey = if (backend == VALUE_CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
@@ -104,18 +115,32 @@ class KayaOwnTtsEngine(context: Context) {
                     if (!isActive(myGen)) return@Thread
                     val synth = FormantSynth(SAMPLE_RATE).apply {
                         pitch = basePitchHz * unit.pitchMultiplier
-                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.8f)
+                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.35f)
                     }
-                    val cloudPcm: ShortArray? = if (cloudKey != null) {
-                        runCatching {
-                            runBlocking {
-                                KayaCloudTts.synthesize(unit.text, cloudVoice, cloudKey)
+                    val pcm = when {
+                        useKayaApi -> {
+                            val wavBytes = runBlocking {
+                                KayaVoiceApiClient(app).synthesize(unit.text, "hi-IN", cloudVoice, "natural")
                             }
-                        }.getOrNull()?.takeIf { it.sampleRate == KayaCloudTts.SAMPLE_RATE }?.pcm
-                    } else null
-                    val pcm = cloudPcm ?: runCatching {
-                        synth.synthNeural(unit.text, profile, neural?.mlp)
-                    }.getOrElse { synth.synth(unit.text) }
+                            val parsed = parseBackendWav(wavBytes)
+                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                                .also { require(it.size >= 160) { "Kaya Backend ne valid audio nahi diya." } }
+                        }
+                        backend == VALUE_CLOUD -> {
+                            val key = cloudKey ?: error("Cloud TTS ke liye Gemini API key missing hai.")
+                            val audio = runBlocking { KayaCloudTts.synthesize(unit.text, cloudVoice, key) }
+                            require(audio.pcm.size >= 160) { "Cloud TTS audio bahut chhota hai." }
+                            KayaCloudTts.resamplePcm16(audio.pcm, audio.sampleRate, trackRate)
+                        }
+                        else -> {
+                            val ownPcm = runCatching {
+                                synth.synthNeural(unit.text, profile, neural?.mlp)
+                            }.getOrElse { synth.synth(unit.text) }
+                            // FormantSynth always emits 16 kHz PCM. Keep it at 16 kHz;
+                            // never feed it into a 22.05/24 kHz AudioTrack unconverted.
+                            KayaCloudTts.resamplePcm16(ownPcm, SAMPLE_RATE, trackRate)
+                        }
+                    }
                     if (!writePcm(track, pcm, myGen)) return@Thread
                     if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
                 }
@@ -124,8 +149,10 @@ class KayaOwnTtsEngine(context: Context) {
                     runCatching { track.stop() }
                     completed = true
                 }
-            } catch (_: Throwable) {
+            } catch (failure: Throwable) {
                 completed = false
+                val message = failure.message?.takeIf { it.isNotBlank() } ?: "Kaya voice playback fail hua."
+                main.post { if (isActive(myGen)) failed(message) }
             } finally {
                 releaseTrack(track)
                 abandonFocus()
@@ -268,6 +295,29 @@ class KayaOwnTtsEngine(context: Context) {
         if (request != null) runCatching { audioManager?.abandonAudioFocusRequest(request) }
     }
 
+    private fun parseBackendWav(wav: ByteArray): Pair<ShortArray, Int> {
+        require(wav.size >= 44) { "Backend audio bahut chhota hai." }
+        fun leInt(offset: Int): Int =
+            (wav[offset].toInt() and 0xff) or
+                ((wav[offset + 1].toInt() and 0xff) shl 8) or
+                ((wav[offset + 2].toInt() and 0xff) shl 16) or
+                ((wav[offset + 3].toInt() and 0xff) shl 24)
+        val rate = leInt(24).coerceIn(8_000, 48_000)
+        var dataOffset = 44
+        var i = 12
+        while (i + 8 <= wav.size) {
+            val id = String(wav, i, 4, Charsets.US_ASCII)
+            val size = leInt(i + 4)
+            if (id == "data") {
+                dataOffset = i + 8
+                break
+            }
+            i += 8 + size + (size % 2)
+        }
+        val pcmBytes = wav.copyOfRange(dataOffset.coerceAtMost(wav.size), wav.size)
+        return KayaCloudTts.bytesToPcm16(pcmBytes) to rate
+    }
+
     companion object {
         const val VOICE_PREFS = "kayai_voice_studio"
         const val KEY_VOICE_ID = "tts_voice_id"
@@ -275,8 +325,31 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
         const val KEY_BACKEND = "tts_backend"
+        private const val KEY_TTS_DEFAULT_GOOGLE_V2 = "tts_default_google_v2"
+
+        /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+        fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
+            if (!alreadyMigrated) VALUE_CLOUD else current ?: VALUE_CLOUD
+
+        /**
+         * Resolves the TTS backend, applying the one-time Google-Cloud default
+         * migration once. Kaya's own voice is under training/development, so it
+         * is only used when the user explicitly selects it in Voice Studio.
+         */
+        fun resolveBackend(prefs: SharedPreferences): String {
+            val alreadyMigrated = prefs.getBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, false)
+            val resolved = migratedDefault(prefs.getString(KEY_BACKEND, null), alreadyMigrated)
+            if (!alreadyMigrated) {
+                prefs.edit()
+                    .putString(KEY_BACKEND, resolved)
+                    .putBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, true)
+                    .apply()
+            }
+            return resolved
+        }
         const val VALUE_OWN = "own"
         const val VALUE_CLOUD = "cloud"
+        const val VALUE_BACKEND = "backend"
         const val KEY_CLOUD_VOICE = "tts_cloud_voice"
         const val DEFAULT_CLOUD_VOICE = "Kore"
         const val DEFAULT_BASE_RATE = 0.94f

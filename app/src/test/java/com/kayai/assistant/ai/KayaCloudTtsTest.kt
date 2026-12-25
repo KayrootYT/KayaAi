@@ -46,4 +46,23 @@ class KayaCloudTtsTest {
         assertEquals(258, pcm[0].toInt())
         assertEquals(-2, pcm[1].toInt())
     }
+
+    @Test
+    fun resamplePcm16ConvertsRates() {
+        val pcm = shortArrayOf(0, 1000, -1000, 0)
+        val same = KayaCloudTts.resamplePcm16(pcm, 24000, 24000)
+        assertTrue(same.contentEquals(pcm))
+        val doubled = KayaCloudTts.resamplePcm16(pcm, 8000, 16000)
+        assertEquals(8, doubled.size)
+        val halved = KayaCloudTts.resamplePcm16(pcm, 16000, 8000)
+        assertEquals(2, halved.size)
+    }
+
+    @Test
+    fun ttsOrderingFiltersToAvailableTtsModels() {
+        val available = listOf("models/gemini-2.5-flash-preview-tts", "models/gemini-3.5-flash-lite")
+        val ordered = KayaCloudTts.orderTtsModels("gemini-2.5-pro-preview-tts", available)
+        assertEquals("gemini-2.5-flash-preview-tts", ordered.first())
+        assertTrue(ordered.none { it.contains("flash-lite") })
+    }
 }

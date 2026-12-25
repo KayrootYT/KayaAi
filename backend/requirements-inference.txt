@@ -1,0 +1,5 @@
+# Optional real-inference engines (heavy, GPU-friendly). Install only when weights exist.
+# faster-whisper: pip install faster-whisper  (WhisperModel, MIT) + ffmpeg on PATH
+# piper-tts:      pip install piper-tts       (PiperVoice, MIT) + a licensed .onnx voice
+faster-whisper>=1.0,<2.0
+piper-tts>=1.2,<2.0

@@ -22,7 +22,10 @@ import kotlin.math.sqrt
  * user speech fires [onBargeIn] immediately so playback stops and the same turn continues
  * as a fresh listening turn.
  *
- * This is an energy VAD plus echo gate, not a neural/noise-robust VAD.
+ * This is an energy VAD plus echo gate, not a neural/noise-robust VAD. Thresholds
+ * and noise-floor learning live in [KayaVadThreshold] (pure, unit-tested): a soft
+ * voice must never be learned as "noise" and lock the detector out. The platform
+ * AEC is attached when the device offers it; the echo gate above it stays on top.
  */
 class KayAiLiveAudioVad(
     private val context: Context,
@@ -40,9 +43,10 @@ class KayAiLiveAudioVad(
         const val SAMPLE_RATE = 16_000
         private const val FRAME_SAMPLES = 320 // 20 ms
         private const val PRE_ROLL_FRAMES = 10 // 200 ms
-        private const val END_SILENCE_FRAMES = 25 // 500 ms
+        private const val END_SILENCE_FRAMES = 35 // 700 ms: natural mid-sentence pauses must not cut the utterance
         private const val MAX_UTTERANCE_FRAMES = 1_500 // 30 seconds
         private const val MIN_SPEECH_FRAMES = 8 // 160 ms
+        private const val CANDIDATE_FRAMES = 4 // 80 ms of above-floor syllable peaks
     }
 
     private val running = AtomicBoolean(false)
@@ -51,7 +55,8 @@ class KayAiLiveAudioVad(
     @Volatile private var worker: Thread? = null
     private val preRoll = ArrayDeque<ShortArray>()
     private val utterance = ArrayList<ShortArray>()
-    private var noiseFloor = 180.0
+    private var noiseFloor = 120.0
+    private var candidateRun = 0
     private var silenceFrames = 0
     private var speechFrames = 0
     private var inSpeech = false
@@ -62,6 +67,7 @@ class KayAiLiveAudioVad(
     fun setTtsActive(active: Boolean) {
         echoGate.setTtsActive(active, android.os.SystemClock.elapsedRealtime())
         if (active) {
+            candidateRun = 0
             // Discard any half-captured listening frame; TTS starts only after a completed turn.
             utterance.clear()
             preRoll.clear()
@@ -99,8 +105,10 @@ class KayAiLiveAudioVad(
         try {
             audio.startRecording()
             check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state." }
-            // Use the platform speech-recognition input path; avoid VoIP processing on STT audio.
-            echoCanceler = null
+            // Platform AEC for this capture session when the device offers it (safe
+            // no-op wrapper otherwise). It only cancels playback echo; the echo gate
+            // in processFrame still decides what counts as a barge-in.
+            echoCanceler = runCatching { KayAiAcousticEchoCanceler.attach(audio.audioSessionId) }.getOrNull()
             running.set(true)
             onState(State.LISTENING)
             worker = Thread({ captureLoop(audio) }, "KayaAi-Live-VAD").apply {
@@ -162,7 +170,8 @@ class KayAiLiveAudioVad(
             echoGate.onBargeInAccepted()
             preRoll.clear()
             utterance.clear()
-            noiseFloor = 180.0
+            noiseFloor = 120.0
+            candidateRun = 0
             inSpeech = true
             speechFrames = 1
             silenceFrames = 0
@@ -172,16 +181,23 @@ class KayAiLiveAudioVad(
             onSpeechStart()
             return
         }
-        val threshold = maxOf(420.0, noiseFloor * 2.5)
-        val voiced = rms >= threshold
+        val threshold = KayaVadThreshold.activeThreshold(noiseFloor, inSpeech)
 
         if (!inSpeech) {
-            if (!voiced) {
-                noiseFloor = (noiseFloor * 0.95) + (rms * 0.05)
+            candidateRun = if (KayaVadThreshold.isCandidate(rms, noiseFloor)) candidateRun + 1 else 0
+            // A short run of above-floor syllable peaks starts speech even if the
+            // frame RMS stays under the absolute start threshold (soft/distant voice).
+            val voiced = rms >= threshold || candidateRun >= CANDIDATE_FRAMES
+            if (!voiced && candidateRun == 0) {
+                // Learn the floor only from frames that look like background. The
+                // old 5%-per-frame update absorbed soft speech into the floor and
+                // raised the threshold above it forever (listener lock-out).
+                noiseFloor = KayaVadThreshold.updatedFloor(noiseFloor, rms)
             }
             preRoll.addLast(frame)
             while (preRoll.size > PRE_ROLL_FRAMES) preRoll.removeFirst()
             if (voiced) {
+                candidateRun = 0
                 inSpeech = true
                 speechFrames = 1
                 silenceFrames = 0
@@ -194,6 +210,7 @@ class KayAiLiveAudioVad(
             return
         }
 
+        val voiced = rms >= threshold
         utterance.add(frame)
         if (voiced) {
             speechFrames++
@@ -214,6 +231,7 @@ class KayAiLiveAudioVad(
         utterance.clear()
         preRoll.clear()
         inSpeech = false
+        candidateRun = 0
         silenceFrames = 0
         speechFrames = 0
         onState(State.LISTENING)
@@ -264,7 +282,8 @@ class KayAiLiveAudioVad(
         synchronized(this) {
             preRoll.clear()
             utterance.clear()
-            noiseFloor = 180.0
+            noiseFloor = 120.0
+            candidateRun = 0
             silenceFrames = 0
             speechFrames = 0
             inSpeech = false

@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -613,7 +614,7 @@ private fun MessageBubble(message: ChatMessage) {
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
-                message.text,
+                com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(message.text),
                 color = if (message.fromUser) Color.White else colors.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
                 lineHeight = 21.sp
@@ -1314,6 +1315,22 @@ private fun SettingsScreen(
                     ) { Text("Stop") }
                 }
                 wakeStatus?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
+        // ---- Device Health entry ----
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KayaIconBadge(Icons.Outlined.Tune, listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)), size = 36.dp, iconSize = 17.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text("Device Health & Apps", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("CPU, RAM, battery, storage, network, installed apps aur diagnostics", fontSize = 11.sp, color = colors.onSurfaceVariant)
+                    }
+                }
+                Button(onClick = {
+                    context.startActivity(android.content.Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java))
+                }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Device Dashboard Kholo") }
             }
         }
 

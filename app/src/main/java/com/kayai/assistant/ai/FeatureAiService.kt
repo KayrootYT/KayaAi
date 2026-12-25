@@ -66,7 +66,7 @@ object FeatureAiService {
         val appContext = context.applicationContext
         val chatStore = ChatStore(appContext)
         val priorHistory = chatStore.load().takeLast(20).map { msg ->
-            GeminiTurn(if (msg.fromUser) "user" else "model", msg.text)
+            GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))
         }
         val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(22)
         val startedAt = System.currentTimeMillis()

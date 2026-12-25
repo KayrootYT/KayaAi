@@ -8,22 +8,44 @@ import java.io.File
  * The live pipeline is intentionally single-backend: Kaya's own trained CTC model.
  * Android SpeechRecognizer is never used as a hidden fallback.
  */
-/** User-selectable speech-to-text backend: own offline model vs Gemini cloud. */
+/**
+ * User-selectable speech-to-text backend.
+ *
+ * Default is Google Gemini Cloud: Kaya's own offline model is still UNDER
+ * TRAINING (development), so it must never be the silent default on a fresh
+ * or updated install. The own/backend options stay available in Voice Studio
+ * for development/testing, clearly labelled as under training.
+ */
 object KayaSttBackend {
     const val PREFS = "kayai_voice_studio"
     const val KEY = "stt_backend"
     const val OWN = "own"
     const val CLOUD = "cloud"
+    const val KAYA_API = "kaya_api"
+    private const val KEY_DEFAULT_GOOGLE_V2 = "stt_default_google_v2"
 
-    fun read(context: Context): String =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, OWN) ?: OWN
+    /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+    fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
+        if (!alreadyMigrated) CLOUD else current ?: CLOUD
+
+    fun read(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val alreadyMigrated = prefs.getBoolean(KEY_DEFAULT_GOOGLE_V2, false)
+        val resolved = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
+        if (!alreadyMigrated) {
+            prefs.edit()
+                .putString(KEY, resolved)
+                .putBoolean(KEY_DEFAULT_GOOGLE_V2, true)
+                .apply()
+        }
+        return resolved
+    }
 
     fun isCloud(context: Context): Boolean = read(context) == CLOUD
 
     fun write(context: Context, backend: String) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, if (backend == CLOUD) CLOUD else OWN).apply()
+            .edit().putString(KEY, when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }).apply()
     }
 }
 
@@ -62,9 +84,45 @@ object KayaLiveRecognitionRouter {
             require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
             text
         } else {
-            val model = KayaModelStore(context).loadActiveTrainedModel()
-                ?: error(ERROR_NO_MODEL)
-            transcribeWithModel(model, wavFile)
+            val store = KayaModelStore(context)
+            val features = KayaLogMelFrontend.extract(wavFile)
+            require(features.isNotEmpty()) { "Audio bahut chhota tha." }
+            val sherpa = store.loadActiveSherpa()
+            val onnx = if (sherpa == null) store.loadActiveOnnx() else null
+            val conformer = if (onnx == null && sherpa == null) store.loadActiveConformer() else null
+            when {
+                sherpa != null -> {
+                    val pcmBytes = wavFile.readBytes()
+                    val samples = ShortArray((pcmBytes.size - 44).coerceAtLeast(0) / 2) { i ->
+                        val lo = pcmBytes[44 + i * 2].toInt() and 0xff
+                        val hi = pcmBytes[45 + i * 2].toInt()
+                        ((hi shl 8) or lo).toShort()
+                    }
+                    val detail = sherpa.transcribePcm(samples)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, sherpa.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
+                onnx != null -> {
+                    val detail = onnx.transcribeDetailed(features)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, onnx.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
+                conformer != null -> {
+                    val detail = conformer.transcribeDetailed(features)
+                    val text = detail.text.trim()
+                    require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+                    require(KayaTextSanity.isPlausible(text, conformer.lexiconWords)) { ERROR_UNCLEAR }
+                    text
+                }
+                else -> {
+                    val model = store.loadActiveTrainedModel() ?: error(ERROR_NO_MODEL)
+                    transcribeWithModel(model, wavFile)
+                }
+            }
         }
     }
 

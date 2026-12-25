@@ -141,6 +141,148 @@ class KayaModelStore(context: Context) {
         return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
 
+    /** Loads the active model as a Conformer ASR when its file uses that format (else null). */
+    fun loadActiveConformer(): KayaConformerAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val file = File(root, "$id.json")
+        if (!file.isFile || !integritySatisfied(id)) return null
+        return runCatching {
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            if (json.optString("format") != "kaya-conformer-ctc") return null
+            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            KayaConformerAsr.fromJson(json)
+        }.getOrNull()
+    }
+
+    /** Loads the active model as ONNX ASR when an .onnx file + meta sidecar are present. */
+    fun loadActiveOnnx(): KayaOnnxAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val onnxFile = File(root, "$id.onnx")
+        val metaFile = File(root, "$id.onnx.json")
+        if (!onnxFile.isFile || !metaFile.isFile) return null
+        return runCatching {
+            val json = JSONObject(metaFile.readText(Charsets.UTF_8))
+            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            val tokensArray = json.getJSONArray("tokenizerTokens")
+            val tokens = List(tokensArray.length()) { tokensArray.getString(it) }
+            KayaOnnxAsr.load(onnxFile, KayaTokenizer(tokens)).apply {
+                json.optJSONArray("lexiconWords")?.let { arr ->
+                    lexiconWords = List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+                }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * True only when a properly trained model is active and its files are present.
+     * Used to keep the inbuilt (own) engine DISABLED while it is still under
+     * training: no usable active model means the own backend must not run.
+     */
+    fun hasUsableActiveModel(): Boolean {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return false
+        val info = listModels().firstOrNull { it.id == id } ?: return false
+        if (!info.isTrained || info.trainingSteps <= 0) return false
+        if (File(root, "sherpa/$id/tokens.txt").isFile) return true
+        if (File(root, "$id.onnx").isFile) return true
+        return File(root, "$id.json").isFile
+    }
+
+    /**
+     * Imports a trained ONNX model plus its JSON meta sidecar (both exported by
+     * training/train_asr.py). The meta becomes <id>.onnx.json so My Models lists it
+     * like any other model; the .onnx binary becomes <id>.onnx.
+     */
+    fun importOnnxModel(onnxSource: File, metaSource: File): ModelInfo {
+        require(onnxSource.isFile && onnxSource.length() > 0L) { "ONNX model file nahi mili." }
+        require(onnxSource.length() <= 500L * 1024 * 1024) { "ONNX model 500 MB se badi hai." }
+        val metaJson = runCatching { JSONObject(metaSource.readText(Charsets.UTF_8)) }
+            .getOrElse { throw IllegalArgumentException("Meta JSON valid nahi hai (tokenizerTokens wala .json select karo).") }
+        require(metaJson.optBoolean("isTrained", false) && metaJson.optInt("trainingSteps", 0) > 0) {
+            "Meta untrained model ka hai. Pehle train kiya hua ONNX export import karo."
+        }
+        require(metaJson.has("tokenizerTokens")) { "Meta me tokenizerTokens nahi hain — ye sahi export nahi hai." }
+        val baseName = onnxSource.nameWithoutExtension
+        val id = baseName.takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) }
+            ?: metaJson.optString("modelId", "").trim().takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) }
+            ?: error("Model file name sahi nahi hai (letters/numbers/-/_ rakho).")
+        metaJson.put("modelId", id)
+        metaJson.put("format", "kaya-onnx-ctc")
+        val destOnnx = File(root, "$id.onnx")
+        val tmpOnnx = File(root, "$id.onnx.tmp")
+        onnxSource.inputStream().buffered().use { input ->
+            tmpOnnx.outputStream().buffered().use { output -> input.copyTo(output) }
+        }
+        if (destOnnx.exists()) destOnnx.delete()
+        check(tmpOnnx.renameTo(destOnnx)) { "ONNX model import save nahi hua." }
+        val destMeta = File(root, "$id.onnx.json")
+        val tmpMeta = File(root, "$id.onnx.json.tmp")
+        tmpMeta.writeText(metaJson.toString(2), Charsets.UTF_8)
+        if (destMeta.exists()) destMeta.delete()
+        check(tmpMeta.renameTo(destMeta)) { "ONNX meta import save nahi hua." }
+        return inspectFile(destMeta) ?: error("Imported ONNX meta readable nahi hai.")
+    }
+
+    /** Loads the active sherpa-onnx model directory when present (see importSherpaZip). */
+    fun loadActiveSherpa(): KayaSherpaAsr? {
+        val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
+        val dir = File(root, "sherpa/$id")
+        if (!dir.isDirectory || !File(dir, "tokens.txt").isFile) return null
+        return runCatching { KayaSherpaAsr.load(dir) }.getOrNull()
+    }
+
+    /**
+     * Imports a sherpa-onnx model ZIP (encoder/decoder/joiner.onnx + tokens.txt, or a
+     * single model.onnx + tokens.txt) from openly-licensed sources (e.g. k2-fsa exports).
+     * Files land in sherpa/<id>/ and a meta sidecar makes the model list/activate-able.
+     */
+    fun importSherpaZip(source: File): ModelInfo {
+        require(source.isFile && source.length() > 0L) { "Sherpa ZIP file nahi mili." }
+        val rawId = source.nameWithoutExtension.replace(Regex("[^A-Za-z0-9._-]"), "-").take(48)
+        val id = rawId.takeIf { it.matches(Regex("[a-zA-Z0-9._-]{2,64}")) } ?: "sherpa-model"
+        val destDir = File(root, "sherpa/$id")
+        if (destDir.exists()) destDir.deleteRecursively()
+        destDir.mkdirs()
+        val destCanonical = destDir.canonicalPath
+        java.util.zip.ZipInputStream(source.inputStream().buffered()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val outFile = File(destDir, entry.name)
+                require(outFile.canonicalPath.startsWith(destCanonical)) { "ZIP me unsafe path hai: ${entry.name}" }
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    outFile.outputStream().buffered().use { out -> zip.copyTo(out) }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        // Flatten one nested level if the zip wraps files in a top folder.
+        if (!File(destDir, "tokens.txt").isFile) {
+            val nested = destDir.walkTopDown().firstOrNull { it.isFile && it.name == "tokens.txt" }?.parentFile
+                ?: error("ZIP me tokens.txt nahi mila — ye sherpa model ZIP nahi lagta.")
+            nested.listFiles()?.forEach { child ->
+                val target = File(destDir, child.name)
+                if (!target.exists()) child.copyTo(target)
+            }
+        }
+        require(File(destDir, "tokens.txt").isFile) { "tokens.txt nahi mila." }
+        require(destDir.listFiles()?.any { it.name.endsWith(".onnx") } == true) { "ZIP me koi .onnx model file nahi mili." }
+        val meta = JSONObject()
+            .put("modelId", id)
+            .put("format", "kaya-sherpa-onnx")
+            .put("schemaVersion", 1)
+            .put("createdAt", System.currentTimeMillis())
+            .put("trainingSteps", 1)
+            .put("isTrained", true)
+            .put("lastLoss", 0.0)
+            .put("source", "sherpa-onnx pretrained model (open license upstream)")
+        val metaFile = File(root, "$id.sherpa.json")
+        metaFile.writeText(meta.toString(2), Charsets.UTF_8)
+        return inspectFile(metaFile) ?: error("Imported sherpa meta readable nahi hai.")
+    }
+
     /** Loads a verified incomplete checkpoint so training can resume from it. */
     fun loadCheckpointForResume(modelId: String): KayaAcousticModel? {
         val info = listModels().firstOrNull { it.id == modelId } ?: return null
@@ -164,6 +306,11 @@ class KayaModelStore(context: Context) {
     fun deleteModel(modelId: String) {
         File(root, "$modelId.json").delete()
         File(root, "$modelId.sha256").delete()
+        File(root, "$modelId.onnx").delete()
+        File(root, "$modelId.onnx.json").delete()
+        File(root, "$modelId.onnx.sha256").delete()
+        File(root, "sherpa/$modelId").deleteRecursively()
+        File(root, "$modelId.sherpa.json").delete()
         if (activeModelId() == modelId) setActiveModel(null)
     }
 
@@ -263,7 +410,12 @@ class KayaModelStore(context: Context) {
             id = id,
             fileName = file.name,
             createdAt = json.optLong("createdAt", file.lastModified()),
-            sizeBytes = file.length(),
+            sizeBytes = file.length() + if (file.name.endsWith(".onnx.json")) {
+                File(file.parentFile, file.name.removeSuffix(".json")).length()
+            } else if (file.name.endsWith(".sherpa.json")) {
+                val sherpaId = file.name.removeSuffix(".sherpa.json")
+                File(file.parentFile, "sherpa/$sherpaId").walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            } else 0L,
             trainingSteps = steps,
             lastLoss = json.optDouble("lastLoss", Double.NaN).toFloat(),
             validationCer = if (cer >= 0f) cer else Float.NaN,

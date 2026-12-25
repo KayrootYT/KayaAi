@@ -17,6 +17,13 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import com.kayai.assistant.camera.KayaCameraActivity
+import com.kayai.assistant.camera.KayaLiveVideoActivity
+import com.kayai.assistant.device.KayaBankingApps
+import com.kayai.assistant.device.KayaDeviceCommands
+import com.kayai.assistant.device.KayaDeviceController
+import com.kayai.assistant.device.KayaInstalledAppsScanner
+import com.kayai.assistant.device.KayaPaymentConfirmActivity
 
 internal data class PhoneCommandResult(
     val handled: Boolean,
@@ -146,6 +153,143 @@ internal object PhoneActionDispatcher {
         var clean = normalized
         listOf("hey kaya ", "ok kaya ", "hi kaya ", "kaya ", "zara ", "jara ", "please ", "bhai ", "yaar ")
             .forEach { prefix -> if (clean.startsWith(prefix)) clean = clean.removePrefix(prefix).trim() }
+
+        // ---- Payment safety guard (Module 19): never ask for or handle secrets/payments ----
+        if (KayaDeviceCommands.isPaymentSecretRequest(clean)) {
+            return PhoneCommandResult(
+                true,
+                "Ruko — PIN, OTP, CVV ya password main kabhi nahi maangungi, aur paise bhi main khud nahi bhejungi. " +
+                    "Payment sirf official bank/UPI app mein tum khud confirm karo. Kisi ko bhi PIN/OTP mat batao."
+            )
+        }
+        KayaDeviceCommands.parseUpiPayment(clean)?.let { payment ->
+            return runCatching {
+                val intent = Intent(context, KayaPaymentConfirmActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(KayaPaymentConfirmActivity.EXTRA_UPI_ID, payment.upiId)
+                    putExtra(KayaPaymentConfirmActivity.EXTRA_AMOUNT, payment.amountRupees)
+                    putExtra(KayaPaymentConfirmActivity.EXTRA_PAYEE, payment.payeeName.orEmpty())
+                }
+                context.startActivity(intent)
+                PhoneCommandResult(
+                    true,
+                    "Payment summary khol di hai: ${payment.payeeName ?: "paane wala"} ko ₹${payment.amountRupees}. " +
+                        "Official app mein naam, UPI ID aur amount khud check karke hi confirm karna — main khud payment nahi bhejungi.",
+                    opened = true,
+                )
+            }.getOrElse { PhoneCommandResult(true, "Payment summary nahi khul payi: ${it.message}") }
+        }
+
+        // ---- Agent Room: multi-agent task room ----
+        if ("agent room" in clean || "agents chalao" in clean || "multi agent" in clean) {
+            return runCatching {
+                context.startActivity(Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Agent Room khol rahi hoon — wahan har agent ka kaam live dikhega.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Agent Room nahi khul paya: ${it.message}") }
+        }
+
+        // ---- Camera / live video (explicit user session only, visible indicator in screen) ----
+        if ("live video" in clean || "video baat karo" in clean || "video call" in clean || "mujhe dekho" in clean) {
+            return runCatching {
+                context.startActivity(Intent(context, KayaLiveVideoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Live video khol rahi hoon — camera sirf is session mein chalega.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Live video nahi khul paya: ${it.message}") }
+        }
+        if ("selfie" in clean) {
+            return runCatching {
+                context.startActivity(Intent(context, KayaCameraActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(KayaCameraActivity.EXTRA_FRONT, true)
+                })
+                PhoneCommandResult(true, "Selfie camera khol rahi hoon.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Camera nahi khul paya: ${it.message}") }
+        }
+        if ("video recording" in clean || "recording start" in clean) {
+            return runCatching {
+                context.startActivity(Intent(context, KayaCameraActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(KayaCameraActivity.EXTRA_FRONT, false)
+                    putExtra(KayaCameraActivity.EXTRA_RECORD, true)
+                })
+                PhoneCommandResult(true, "Video recording screen khol rahi hoon — recording wahan se shuru hogi.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Camera nahi khul paya: ${it.message}") }
+        }
+        if ("camera kholo" in clean || "back camera" in clean || "front camera" in clean) {
+            val front = "front" in clean || "selfie" in clean
+            return runCatching {
+                context.startActivity(Intent(context, KayaCameraActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(KayaCameraActivity.EXTRA_FRONT, front)
+                })
+                PhoneCommandResult(true, "Camera khol rahi hoon.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Camera nahi khul paya: ${it.message}") }
+        }
+
+        // ---- Device dashboard / health / storage ----
+        if (listOf("device health", "phone ki jaankari", "phone ki jankari", "device dashboard", "health dikhao", "phone health").any { it in clean }) {
+            return runCatching {
+                context.startActivity(Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Device health dashboard khol rahi hoon — battery, storage, RAM sab wahin dikhega.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Dashboard nahi khul paya: ${it.message}") }
+        }
+        if ("storage" in clean && listOf("kitna", "bacha", "available", "free", "batao").any { it in clean }) {
+            return runCatching {
+                val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+                val freeMb = stat.availableBlocksLong * stat.blockSizeLong / (1024 * 1024)
+                val totalMb = stat.blockSizeLong * stat.blockCountLong / (1024 * 1024)
+                PhoneCommandResult(true, "Phone mein takreeban $freeMb MB jagah bachi hai (kul $totalMb MB internal storage).")
+            }.getOrElse { PhoneCommandResult(true, "Storage jaankari nahi mil payi.") }
+        }
+
+        // ---- Banking / payment apps (open only — never transact) ----
+        val bankingQuery = KayaDeviceCommands.bankingOpenQuery(clean)
+        val namedBankingApp = listOf("phonepe", "paytm", "google pay", "gpay", "bhim", "amazon pay").firstOrNull { it in clean }
+        if (bankingQuery != null || namedBankingApp != null) {
+            val banking = runCatching { KayaInstalledAppsScanner.scan(context, bankOnly = true) }.getOrDefault(emptyList())
+            val wanted = namedBankingApp
+            val match = if (wanted != null) {
+                banking.firstOrNull { app ->
+                    val hay = (app.label + " " + app.packageName).lowercase(Locale.ROOT)
+                    wanted.split(" ").all { it in hay } || wanted in hay
+                }
+            } else null
+            return when {
+                match != null -> {
+                    val opened = KayaInstalledAppsScanner.launchApp(context, match.packageName)
+                    PhoneCommandResult(
+                        true,
+                        if (opened) "${match.label} khol diya hai. Payment ho to app mein khud check karke confirm karna — PIN/OTP kabhi mat dena." else "${match.label} khul nahi paya.",
+                        opened = opened,
+                    )
+                }
+                banking.isEmpty() -> PhoneCommandResult(true, "Installed banking/UPI apps nahi mile (Android visibility se kuch chhup sakte hain). Banking section Device Dashboard mein dekho.")
+                wanted != null -> PhoneCommandResult(true, "$wanted install nahi mila. Dashboard ke Banking section mein saare mile apps dekho.")
+                else -> {
+                    val names = banking.take(5).joinToString(", ") { it.label }
+                    runCatching {
+                        context.startActivity(Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    PhoneCommandResult(true, "Tumhare banking/UPI apps: $names. Dashboard khol diya hai — wahan se apna app chuno. Payment app mein khud hi confirm karna.", opened = true)
+                }
+            }
+        }
+
+        // ---- Brightness / screen timeout / volume percent / ringer ----
+        KayaDeviceCommands.brightnessPercent(clean)?.let { pct ->
+            return PhoneCommandResult(true, KayaDeviceController.setBrightnessPercent(context, pct), opened = KayaDeviceController.canWriteSettings(context).not())
+        }
+        KayaDeviceCommands.screenTimeoutMs(clean)?.let { ms ->
+            return PhoneCommandResult(true, KayaDeviceController.setScreenTimeoutMs(context, ms), opened = KayaDeviceController.canWriteSettings(context).not())
+        }
+        KayaDeviceCommands.volumeCommand(clean)?.let { (stream, pct) ->
+            return PhoneCommandResult(true, KayaDeviceController.setVolumePercent(context, stream, pct))
+        }
+        if (KayaDeviceCommands.isSilentCommand(clean)) {
+            return PhoneCommandResult(true, KayaDeviceController.setSilent(context, true))
+        }
+        if (KayaDeviceCommands.isUnmuteCommand(clean)) {
+            return PhoneCommandResult(true, KayaDeviceController.setSilent(context, false))
+        }
 
         // Relative reminders in English & Hindi.
         val relativeReminder = Regex(

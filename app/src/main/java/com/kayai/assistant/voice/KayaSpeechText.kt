@@ -43,11 +43,65 @@ object KayaSpeechText {
             .replace("%", " percent ")
             .replace("₹", " rupees ")
             .replace("+", " plus ")
+            .replace(numberToken) { match -> expandNumberToken(match.value) }
+            .replace(abbreviationToken) { match ->
+                ABBREVIATIONS[match.value.trimEnd('.').lowercase()] ?: match.value
+            }
             .replace(emoji, " ")
             .replace(Regex("\\n+"), ". ")
             .replace(spaces, " ")
             .replace(Regex("(?:\\s*\\.){2,}$"), "...")
             .trim()
+    }
+
+    private val numberToken = Regex("""\d[\d,]*(?:\.\d+)?""")
+    private val abbreviationToken = Regex(
+        """\b(mr|mrs|dr|prof|pls|plz|thx|asap|btw|omg|fyi|approx|vs|etc)\.?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ABBREVIATIONS = mapOf(
+        "mr" to "mister", "mrs" to "missus", "dr" to "doctor", "prof" to "professor",
+        "pls" to "please", "plz" to "please", "thx" to "thanks",
+        "asap" to "as soon as possible", "btw" to "by the way", "omg" to "oh my god",
+        "fyi" to "for your information", "approx" to "approximately",
+        "vs" to "versus", "etc" to "etcetera",
+    )
+    private val SMALL_NUMBERS = listOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+        "seventeen", "eighteen", "nineteen",
+    )
+    private val TENS = listOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+    private fun cardinalBelowThousand(n: Int): String = when {
+        n < 20 -> SMALL_NUMBERS[n]
+        n < 100 -> {
+            val tens = TENS[n / 10]
+            val rest = n % 10
+            if (rest == 0) tens else "$tens ${SMALL_NUMBERS[rest]}"
+        }
+        else -> {
+            val hundreds = "${SMALL_NUMBERS[n / 100]} hundred"
+            val rest = n % 100
+            if (rest == 0) hundreds else "$hundreds ${cardinalBelowThousand(rest)}"
+        }
+    }
+
+    private fun digitByDigit(digits: String): String =
+        digits.map { SMALL_NUMBERS[it.digitToInt()] }.joinToString(" ")
+
+    /** "5" -> "five", "250" -> "two hundred fifty", "2024" -> "two zero two four", "3.5" -> "three point five". */
+    fun expandNumberToken(token: String): String {
+        val clean = token.replace(",", "")
+        val dot = clean.indexOf('.')
+        if (dot >= 0) {
+            val intPart = clean.substring(0, dot)
+            val fracPart = clean.substring(dot + 1)
+            val intWords = if (intPart.length <= 3) cardinalBelowThousand(intPart.toIntOrNull() ?: 0) else digitByDigit(intPart)
+            return intWords + " point " + digitByDigit(fracPart)
+        }
+        val value = clean.toIntOrNull() ?: return digitByDigit(clean)
+        return if (value < 1000) cardinalBelowThousand(value) else digitByDigit(clean)
     }
 
     /** Splits cleaned text into natural sentences and shapes rate/pitch by punctuation. */

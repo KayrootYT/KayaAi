@@ -108,16 +108,17 @@ class KayaPersonaEngineTest {
         val withSafety = KayaPersonaTracker.ensureSafetyLine("Sun rahi hoon main." , user)
         assertTrue(withSafety.contains("112"))
         val tagged = KayaPersonaTracker.applyTag(withSafety, style)
-        assertTrue(tagged.startsWith("[caring:2]"))
+        assertFalse(tagged.contains("[caring:2]"))
         assertTrue(tagged.contains("112"))
     }
 
     @Test
-    fun applyTagAlwaysPrefixesAndReplacesOldTag() {
+    fun applyTagStripsTagSoUserNeverSeesIt() {
         val style = KayAiEmotionEngine.styleFor(KayAiEmotion.JOY, 0.65f)
-        assertEquals("[happy:2] Yay!", KayaPersonaTracker.applyTag("Yay!", style))
-        assertEquals("[happy:2] Yay!", KayaPersonaTracker.applyTag("[sad:1] Yay!", style))
-        assertEquals("[happy:2]", KayaPersonaTracker.applyTag("", style))
+        assertEquals("Yay!", KayaPersonaTracker.applyTag("Yay!", style))
+        assertEquals("Yay!", KayaPersonaTracker.applyTag("[sad:1] Yay!", style))
+        assertEquals("Yay!", KayaPersonaTracker.applyTag("[happy:2] Yay!", style))
+        assertEquals("", KayaPersonaTracker.applyTag("", style))
     }
 
     @Test

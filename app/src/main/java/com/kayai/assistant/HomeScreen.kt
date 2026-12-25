@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -309,6 +312,36 @@ internal fun HomeScreen(
 
         Spacer(Modifier.height(14.dp))
 
+        // ---- Agent Room prominent entry (opens its own full window) ----
+        Spacer(Modifier.height(12.dp))
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .clickable {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java)
+                        )
+                    }
+                }
+        ) {
+            Row(
+                Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF2E8BFF), Color(0xFF8A5CFF))))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Agent Room", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Chhote robot agents ko kaam par lagao — live dekho", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
+                }
+                Text("›", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
         // ---- Quick 1-tap glass actions ----
         Text("Quick Actions", color = colors.onBackground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
@@ -320,6 +353,12 @@ internal fun HomeScreen(
             QuickGlassAction("YouTube", Icons.Outlined.PlayArrow) { askChat("Open YouTube") }
             QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
             QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) { brief = LocalSkills.run(context, "digest") ?: "" }
+            QuickGlassAction("Agent Room", Icons.Outlined.SmartToy) {
+                context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java))
+            }
+            QuickGlassAction("Device Health", Icons.Outlined.Tune) {
+                context.startActivity(android.content.Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java))
+            }
         }
 
         Spacer(Modifier.height(14.dp))
