@@ -407,7 +407,7 @@ internal fun KayaAgentRoomScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Live pixel office \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
+                "Live KayaAI Room \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
                 color = colors.onSurfaceVariant,
                 fontSize = 13.sp,
             )
@@ -421,7 +421,7 @@ internal fun KayaAgentRoomScreen() {
                 Text("Agents kaam kar rahe hain… neeche realtime dekho.", color = colors.primary, fontSize = 13.sp)
             }
 
-            Text("Pixel Office", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("KayaAI Room", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 "Free Mode on karo to agents ghumte aur coordinate karte dikhenge.",
                 color = colors.onSurfaceVariant,

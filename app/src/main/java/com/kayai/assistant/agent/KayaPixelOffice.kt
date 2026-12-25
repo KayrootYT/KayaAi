@@ -27,7 +27,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * Pixel-office visualisation for the Agent Room.
+ * KayaAI Room visualisation for the Agent Room.
  *
  * Inspired by Pixel Agents (https://pixel-agents.com, MIT License, Copyright
  * (c) 2026 Pablo De Lucca) — the "each agent is a little character at a desk in
@@ -38,7 +38,7 @@ import kotlin.math.sin
  * Kaya pixel character here is drawn procedurally in code.
  *
  * Kaya's office is organised by hierarchy as connected themed rooms — the
- * Manager Cabin (Manager Bot, on top) and Training Lab (Trainer Bot) sit above
+ * Manager Cabin (Aarav, the Manager, on top) and Training Lab (Guru, the Trainer) sit above
  * Command (Planner), Library (Research + Memory), Vision Studio (Vision),
  * Sound Booth (Voice), Device Lab (Device + Apps) and Banking Vault (Banking),
  * all opening into the central Meeting Room, where the agents gather mid-task
@@ -127,7 +127,7 @@ internal fun KayaPixelOffice(
     onAgentTap: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "pixel-office")
+    val transition = rememberInfiniteTransition(label = "kayai-room")
     val phase by transition.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Restart),

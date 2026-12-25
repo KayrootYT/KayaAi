@@ -39,7 +39,7 @@ class KayaTerminalTest {
             "12:00:03",
         )
         assertEquals("handoff", line.kind)
-        assertTrue(line.text.contains("Planner Bot => Research Bot"))
+        assertTrue(line.text.contains("Anaya (Planner) => Rohan (Research)"))
     }
 
     @Test
@@ -49,7 +49,7 @@ class KayaTerminalTest {
             "12:00:04",
         )
         assertEquals("meeting", meeting.kind)
-        assertTrue("Manager Bot" in meeting.text)
+        assertTrue("Aarav (Manager)" in meeting.text)
         val free = kayaTerminalLineFor(
             KayaAgentEvent.FreeLog("Device Bot office mein ghuma"),
             "12:00:05",

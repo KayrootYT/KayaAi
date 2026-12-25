@@ -121,5 +121,7 @@ class KayaAgentPlanTest {
     fun allAgentsHaveDistinctIdsAndColors() {
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.id }.distinct().size)
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.colorHex }.distinct().size)
+        assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.name }.distinct().size)
+        assertTrue(KayaAgents.ALL.all { it.name.contains("(") })
     }
 }

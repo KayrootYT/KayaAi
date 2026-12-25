@@ -35,23 +35,23 @@ data class KayaAgentDef(
 )
 
 object KayaAgents {
-    val PLANNER = KayaAgentDef("planner", "Planner Bot", "Task todkar agents ko kaam baant-ta hai", 0xFF6FE7FF)
-    val RESEARCH = KayaAgentDef("research", "Research Bot", "Internet se taaza jaankari laata hai", 0xFF9B7BFF)
-    val DEVICE = KayaAgentDef("device", "Device Bot", "Battery, storage, RAM, network check karta hai", 0xFF4BE3A4)
-    val VISION = KayaAgentDef("vision", "Vision Bot", "Camera/photo dekhkar batata hai", 0xFFFFD166)
-    val MEMORY = KayaAgentDef("memory", "Memory Bot", "Tumhari yaadein aur pichli baatein dhoondhta hai", 0xFFFF8FB1)
-    val BANKING = KayaAgentDef("banking", "Banking Bot", "Bank/UPI apps dikhata hai — payment kabhi khud nahi karta", 0xFF5DA9FF)
-    val APPS = KayaAgentDef("apps", "Apps Bot", "Installed apps ki list laata hai", 0xFFFFB05C)
-    val VOICE = KayaAgentDef("voice", "Voice Bot", "Final jawab awaaz mein sunata hai", 0xFFC59BFF)
-    val MANAGER = KayaAgentDef("manager", "Manager Bot", "Sabko manage karta hai, report leta hai, meeting bulata hai", 0xFFF2C14E)
-    val TRAINER = KayaAgentDef("trainer", "Trainer Bot", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
+    val PLANNER = KayaAgentDef("planner", "Anaya (Planner)", "Task todkar agents ko kaam baant-ta hai", 0xFF6FE7FF)
+    val RESEARCH = KayaAgentDef("research", "Rohan (Research)", "Internet se taaza jaankari laata hai", 0xFF9B7BFF)
+    val DEVICE = KayaAgentDef("device", "Dev (Device)", "Battery, storage, RAM, network check karta hai", 0xFF4BE3A4)
+    val VISION = KayaAgentDef("vision", "Naina (Vision)", "Camera/photo dekhkar batata hai", 0xFFFFD166)
+    val MEMORY = KayaAgentDef("memory", "Smriti (Memory)", "Tumhari yaadein aur pichli baatein dhoondhta hai", 0xFFFF8FB1)
+    val BANKING = KayaAgentDef("banking", "Kuber (Banking)", "Bank/UPI apps dikhata hai — payment kabhi khud nahi karta", 0xFF5DA9FF)
+    val APPS = KayaAgentDef("apps", "Rahul (Apps)", "Installed apps ki list laata hai", 0xFFFFB05C)
+    val VOICE = KayaAgentDef("voice", "Vani (Voice)", "Final jawab awaaz mein sunata hai", 0xFFC59BFF)
+    val MANAGER = KayaAgentDef("manager", "Aarav (Manager)", "Sabko manage karta hai, report leta hai, meeting bulata hai", 0xFFF2C14E)
+    val TRAINER = KayaAgentDef("trainer", "Guru (Trainer)", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
     // Free agents: no fixed specialty task at all. They roam the office on their
     // own will, visit whoever is working, chat, and join meetings to listen in.
-    val FREE1 = KayaAgentDef("free1", "Flick Bot", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
-    val FREE2 = KayaAgentDef("free2", "Roam Bot", "Free agent - koi fixed task nahi, office mein ghumta hai", 0xFFB6FF3C)
-    val FREE3 = KayaAgentDef("free3", "Pip Bot", "Free agent - koi fixed task nahi, sabse baat karta hai", 0xFFFF7A59)
-    val FREE4 = KayaAgentDef("free4", "Echo Bot", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
-    val FREE5 = KayaAgentDef("free5", "Zen Bot", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
+    val FREE1 = KayaAgentDef("free1", "Flick (Free)", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
+    val FREE2 = KayaAgentDef("free2", "Roam (Free)", "Free agent - koi fixed task nahi, office mein ghumta hai", 0xFFB6FF3C)
+    val FREE3 = KayaAgentDef("free3", "Pip (Free)", "Free agent - koi fixed task nahi, sabse baat karta hai", 0xFFFF7A59)
+    val FREE4 = KayaAgentDef("free4", "Echo (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
+    val FREE5 = KayaAgentDef("free5", "Zen (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
     val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
 
@@ -372,7 +372,7 @@ object KayaAgentOrchestrator {
         }
         val memoryCount = runCatching { MemoryStore(context).all().size }.getOrDefault(0)
         lines += "Memory check: $memoryCount saved notes pehle se hain (purani meeting/report yahin milengi)."
-        lines += "Assignment: Manager ne Planner Bot ko task toda diya hai; specialists apne-apne rooms mein kaam karenge; har agent khatam karke Manager ko Meeting Room mein report karega - kya hua, kya baaki hai. Trainer Bot baad mein improvement/training plan dega."
+        lines += "Assignment: ${KayaAgents.MANAGER.name} ne ${KayaAgents.PLANNER.name} ko task toda diya hai; specialists apne-apne rooms mein kaam karenge; har agent khatam karke Manager ko Meeting Room mein report karega - kya hua, kya baaki hai. ${KayaAgents.TRAINER.name} baad mein improvement/training plan dega."
         lines += "Manager rule: jo hissa fail ho use chhupana nahi - meeting mein saaf report, phir sudhaar plan. Bina asal kaam ke koi agent 'ho gaya' nahi bolega."
         val text = lines.joinToString("\n").take(1_200)
         runCatching {
@@ -455,7 +455,7 @@ object KayaAgentOrchestrator {
     private suspend fun meetingMinutes(context: Context, task: String, results: Map<String, String>): String {
         val lines = mutableListOf<String>()
         lines += "Meeting Room minutes — topic: ${task.take(120)}"
-        lines += "Manager Bot (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
+        lines += "${KayaAgents.MANAGER.name} (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
         val failures = mutableListOf<String>()
         results.entries.forEach { (id, result) ->
             if (id == "voice" || id == "meeting") return@forEach
@@ -468,17 +468,17 @@ object KayaAgentOrchestrator {
             }
         }
         runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = false) }.getOrNull()?.let { snap ->
-            lines += "Manager Bot ne phone bhi check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}."
+            lines += "${KayaAgents.MANAGER.name} ne phone bhi check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}."
         }
         val memoryCount = runCatching { MemoryStore(context).all().size }.getOrDefault(0)
-        lines += "Memory Bot bola: filhaal $memoryCount saved yaadein hain — ye meeting minutes bhi save ho rahe hain taaki agli baar kaam aayein."
+        lines += "${KayaAgents.MEMORY.name} bola: filhaal $memoryCount saved yaadein hain — ye meeting minutes bhi save ho rahe hain taaki agli baar kaam aayein."
         if (results.values.any { "frame abhi nahi mila" in it }) {
-            lines += "Sudhaar plan (Vision): pehle photo select karo ya Live Video se frame bhejo, tab Vision Bot asal mein dekh payega — bina frame ke andaza nahi lagayenge."
+            lines += "Sudhaar plan (Vision): pehle photo select karo ya Live Video se frame bhejo, tab ${KayaAgents.VISION.name} asal mein dekh payega — bina frame ke andaza nahi lagayenge."
         }
         if (failures.isEmpty()) {
-            lines += "Agla plan: sab hisse ho gaye — Trainer Bot improvement notes dega, phir Voice Bot final summary sunayega aur mili hui jaankari user ke sawal se jodkar jawab hoga."
+            lines += "Agla plan: sab hisse ho gaye — ${KayaAgents.TRAINER.name} improvement notes dega, phir ${KayaAgents.VOICE.name} final summary sunayega aur mili hui jaankari user ke sawal se jodkar jawab hoga."
         } else {
-            lines += "Sudhaar plan: ${failures.joinToString(", ")} ke fail hisso ko dobara sahi tareeke se try karo (sahi model/backend select karke), phir Trainer Bot us par training/improvement plan banayega aur Manager agli meeting mein uski progress review karega. Jab tak hissa asal mein na ho, user ko saaf batao ki wo hissa nahi ho paya."
+            lines += "Sudhaar plan: ${failures.joinToString(", ")} ke fail hisso ko dobara sahi tareeke se try karo (sahi model/backend select karke), phir ${KayaAgents.TRAINER.name} us par training/improvement plan banayega aur ${KayaAgents.MANAGER.name} agli meeting mein uski progress review karega. Jab tak hissa asal mein na ho, user ko saaf batao ki wo hissa nahi ho paya."
         }
         val minutes = lines.joinToString("\n").take(1_400)
         runCatching {
@@ -625,7 +625,7 @@ object KayaAgentOrchestrator {
             onEvent(KayaAgentEvent.FreeLog(text))
         }
         onEvent(KayaAgentEvent.TaskStarted("Free Mode: agents free hain"))
-        log("Manager Bot: Free time shuru - sab agents free hain, table se uthkar jo chahein karein. Internet access hai, sab main brain (Kaya) se jude hain. Safety rules waise hi hain: banking mein payment kabhi khud nahi, camera free time mein band.")
+        log("${KayaAgents.MANAGER.name}: Free time shuru - sab agents free hain, table se uthkar jo chahein karein. Internet access hai, sab main brain (Kaya) se jude hain. Safety rules waise hi hain: banking mein payment kabhi khud nahi, camera free time mein band.")
         val researchTopics = listOf("aaj ki mukhya khabar", "technology ki taaza khabar", "aaj ka mausam kaisa hai")
         var researchRound = 0
         var brainWarned = false
@@ -634,7 +634,7 @@ object KayaAgentOrchestrator {
         while (isActive()) {
             var activityId = freeActivityForRound(round)
             if (round > 0 && round % 4 == 0 && isActive()) {
-                val prompt = "Tum KayaAI ke Manager Bot ho aur saara main brain tum hi ho. Tumhare agents free time mein hain, office mein ghum sakte hain, internet bhi hai. Pichhli free activities: " +
+                val prompt = "Tum KayaAI ke ${KayaAgents.MANAGER.name} ho aur saara main brain tum hi ho. Tumhare agents free time mein hain, office mein ghum sakte hain, internet bhi hai. Pichhli free activities: " +
                     recent.takeLast(6).joinToString(" | ") +
                     ". Agli free activity batao: kaun agent kya kare aur kyun - 1-2 line Hinglish mein, sirf ek chhota suggestion."
                 val brainText = withContext(Dispatchers.IO) {
@@ -713,7 +713,7 @@ object KayaAgentOrchestrator {
 
             if (activityId == "vision") {
                 freeResults["vision"] = "Camera band raha (privacy) - user session ke bina koi frame nahi liya."
-                log("Vision Bot: free time mein camera band rahega - photo sirf tumhare kehne par khulegi (privacy rule).")
+                log("${KayaAgents.VISION.name}: free time mein camera band rahega - photo sirf tumhare kehne par khulegi (privacy rule).")
             } else {
                 val step = KayaAgentStep("free-$activityId", title, actor, topic)
                 onEvent(KayaAgentEvent.StepStarted(step))
@@ -748,11 +748,11 @@ object KayaAgentOrchestrator {
                     KayaAgents.FREE_ROAMERS[round % KayaAgents.FREE_ROAMERS.size],
                 ).distinctBy { it.id }
                 onEvent(KayaAgentEvent.MeetingStarted(attendees))
-                log("Manager Bot: free agents, chhoti si meeting kar lete hain - sab apni report do.")
+                log("${KayaAgents.MANAGER.name}: free agents, chhoti si meeting kar lete hain - sab apni report do.")
                 delay(9_000L)
                 val minutes = meetingMinutes(app, "Free time coordination review", freeResults)
                 onEvent(KayaAgentEvent.MeetingEnded(minutes))
-                log("Manager Bot: meeting khatam - minutes save ho gaye. Agla free plan: sab apne hisse ki taiyaari rakhenge.")
+                log("${KayaAgents.MANAGER.name}: meeting khatam - minutes save ho gaye. Agla free plan: sab apne hisse ki taiyaari rakhenge.")
             }
             if (!isActive()) break
             delay(6_500L)
