@@ -157,10 +157,11 @@ internal fun KayaTerminalDashboard(
                 Box(Modifier.size(11.dp).clip(CircleShape).background(Color(0xFFFFBD2E)))
                 Box(Modifier.size(11.dp).clip(CircleShape).background(Color(0xFF28CA42)))
                 Text(
-                    "kaya@agent-room: ~/pixel-office",
+                    "agent-room - live terminal",
                     Modifier.weight(1f),
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
+                    maxLines = 1,
                     color = Color(0xFF7FE3B0),
                 )
                 if (live) {

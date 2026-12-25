@@ -62,7 +62,7 @@ private const val OFFICE_H = 408f
 
 // Agent order matches KayaAgents.ALL: Planner, Research, Device, Vision, Memory, Banking, Apps, Voice, Manager, Trainer, Free1..Free5
 private val SEAT_X = floatArrayOf(57f, 32f, 48f, 170f, 76f, 254f, 112f, 283f, 170f, 283f, 40f, 104f, 168f, 232f, 296f)
-private val SEAT_TOP = floatArrayOf(26f, 114f, 268f, 114f, 114f, 268f, 268f, 114f, 26f, 26f, 342f, 342f, 342f, 342f, 342f)
+private val SEAT_TOP = floatArrayOf(22f, 108f, 262f, 108f, 108f, 262f, 262f, 108f, 22f, 22f, 336f, 336f, 336f, 336f, 336f)
 private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f, 30f, 30f, 20f, 20f, 20f, 20f, 20f)
 private val AGENT_ROOM = intArrayOf(0, 3, 6, 4, 3, 7, 6, 5, 1, 2, 8, 8, 8, 8, 8)
 private val AGENT_ROW = intArrayOf(0, 1, 2, 1, 1, 2, 2, 1, 0, 0, 3, 3, 3, 3, 3)
@@ -97,16 +97,16 @@ private data class KayaRoomRect(
 )
 
 private val ROOMS = listOf(
-    KayaRoomRect(4f, 6f, 106f, 80f, "COMMAND", Color(0xFF2C4A7C), Color(0xFF565064)),
-    KayaRoomRect(114f, 6f, 112f, 80f, "MANAGER CABIN", Color(0xFF7A5A1E), Color(0xFF55462A)),
-    KayaRoomRect(230f, 6f, 106f, 80f, "TRAINING LAB", Color(0xFF14524A), Color(0xFF2E4A44)),
-    KayaRoomRect(4f, 90f, 106f, 80f, "LIBRARY", Color(0xFF5A4632), Color(0xFF4E4630)),
-    KayaRoomRect(114f, 90f, 112f, 80f, "VISION STUDIO", Color(0xFF2F5A5A), Color(0xFF2F4A4A)),
-    KayaRoomRect(230f, 90f, 106f, 80f, "SOUND BOOTH", Color(0xFF463068), Color(0xFF46305E)),
-    KayaRoomRect(4f, 174f, 332f, 74f, "MEETING ROOM", Color(0xFF7A3B4D), Color(0xFF5B4630)),
-    KayaRoomRect(4f, 252f, 164f, 76f, "DEVICE LAB", Color(0xFF3A5A3A), Color(0xFF3A4A3A)),
-    KayaRoomRect(172f, 252f, 164f, 76f, "BANKING VAULT", Color(0xFF6B5320), Color(0xFF4A3F28)),
-    KayaRoomRect(4f, 336f, 332f, 68f, "FREE ZONE - koi fixed task nahi", Color(0xFF2A5A3A), Color(0xFF3E5A34)),
+    KayaRoomRect(4f, 6f, 106f, 80f, "COMMAND", Color(0xFF2C4A7C), Color(0xFF7D7468)),
+    KayaRoomRect(114f, 6f, 112f, 80f, "MANAGER CABIN", Color(0xFF7A5A1E), Color(0xFF6E5C3E)),
+    KayaRoomRect(230f, 6f, 106f, 80f, "TRAINING LAB", Color(0xFF14524A), Color(0xFF4E6E62)),
+    KayaRoomRect(4f, 90f, 106f, 80f, "LIBRARY", Color(0xFF5A4632), Color(0xFF77683F)),
+    KayaRoomRect(114f, 90f, 112f, 80f, "VISION STUDIO", Color(0xFF2F5A5A), Color(0xFF4E7268)),
+    KayaRoomRect(230f, 90f, 106f, 80f, "SOUND BOOTH", Color(0xFF463068), Color(0xFF65507E)),
+    KayaRoomRect(4f, 174f, 332f, 74f, "MEETING ROOM", Color(0xFF7A3B4D), Color(0xFFA9714B)),
+    KayaRoomRect(4f, 252f, 164f, 76f, "DEVICE LAB", Color(0xFF3A5A3A), Color(0xFF5A6E4E)),
+    KayaRoomRect(172f, 252f, 164f, 76f, "BANKING VAULT", Color(0xFF6B5320), Color(0xFF77683F)),
+    KayaRoomRect(4f, 336f, 332f, 68f, "FREE ZONE - koi fixed task nahi", Color(0xFF2A5A3A), Color(0xFF6E8A4E)),
 )
 
 private val SKIN_TONES = listOf(
@@ -308,7 +308,7 @@ internal fun KayaPixelOffice(
             val deskHalf = DESK_HALF[index]
             val state = states[agent.id] ?: AgentUiState()
             val inMeeting = agent.id in meetingAttendees
-            val deskY = charTop + 28f
+            val deskY = charTop + 34f
             val agentColor = Color(agent.colorHex)
 
             drawOval(
@@ -316,11 +316,11 @@ internal fun KayaPixelOffice(
                 Offset((cx - deskHalf) * px, (deskY + 14f) * px),
                 Size(deskHalf * 2f * px, 8f * px),
             )
-            rr(cx - 11f, charTop + 16f, 22f, 20f, 4f, Color(0xFF33415E))
+            rr(cx - 13f, charTop + 18f, 26f, 24f, 5f, Color(0xFF33415E))
 
             if (!inMeeting && !isWalkingAway(agent.id)) {
                 drawPixelCharacter(
-                    cx = cx, topY = charTop, u = 1.5f,
+                    cx = cx, topY = charTop, u = 1.9f,
                     agentId = agent.id, index = index,
                     shirt = agentColor,
                     pose = poseFor(agent.id, state.status),
@@ -337,20 +337,17 @@ internal fun KayaPixelOffice(
             r(cx + deskHalf - 6f, deskY + 15f, 4f, 7f, Color(0xFF5E4228))
 
             val monX = cx - deskHalf + 3f
-            val monY = deskY - 15f
+            val monY = deskY + 1f
             val monW = minOf(21f, deskHalf * 2f - 14f).coerceAtLeast(14f)
-            rr(monX, monY, monW, 15f, 2f, Color(0xFF141C2E))
-            r(monX + 2f, monY + 2f, monW - 4f, 11f, agentColor.copy(alpha = 0.32f))
-            if (state.status == KayaRobotStatus.WORKING) {
-                val flick = if (frameA) 0f else 3f
-                r(monX + 3f, monY + 4f, monW - 10f, 1.6f, Color.White.copy(alpha = 0.85f))
-                r(monX + 5f, monY + 7f, (monW - 9f - flick).coerceAtLeast(4f), 1.6f, Color.White.copy(alpha = 0.65f))
-                r(monX + 4f, monY + 10f, monW - 12f + flick, 1.6f, Color.White.copy(alpha = 0.5f))
-            } else {
-                r(monX + 3f, monY + 4f, monW - 10f, 1.6f, Color.White.copy(alpha = 0.35f))
-                r(monX + 5f, monY + 7f, monW - 12f, 1.6f, Color.White.copy(alpha = 0.25f))
-            }
-            r(monX + monW / 2f - 2.5f, monY + 15f, 5f, 3f, Color(0xFF141C2E))
+            // Back of a pale desktop monitor (reference-office style): we see its
+            // light shell with the agent-colour stripe; the green power dot
+            // blinks while this agent is actually working.
+            rr(monX, monY, monW, 11f, 2f, Color(0xFFE9E4D8))
+            rr(monX + 1.5f, monY + 1.5f, monW - 3f, 8f, 1.5f, Color(0xFFD8D2C2))
+            r(monX + 3f, monY + 3f, (monW - 14f).coerceAtLeast(4f), 2.2f, agentColor)
+            val powerOn = state.status == KayaRobotStatus.WORKING && frameA
+            r(monX + monW - 5.5f, monY + 7f, 2.4f, 2.4f, if (powerOn) Color(0xFF1E9E63) else Color(0xFF9A9584))
+            r(monX + monW / 2f - 2.5f, monY - 2f, 5f, 2.5f, Color(0xFFB9B2A0))
             val kbX = cx + 1f
             val kbW = (deskHalf - 5f).coerceAtLeast(10f)
             rr(kbX, deskY + 3f, kbW, 6f, 1f, Color(0xFF232D47))
@@ -459,7 +456,7 @@ internal fun KayaPixelOffice(
             attendeeIndices.filter { it < 8 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
                 val agent = KayaAgents.ALL[index]
                 drawPixelCharacter(
-                    cx = MEET_TOP_X[index], topY = MEET_TOP_Y, u = 1.3f,
+                    cx = MEET_TOP_X[index], topY = MEET_TOP_Y, u = 1.55f,
                     agentId = agent.id, index = index,
                     shirt = Color(agent.colorHex),
                     pose = when {
@@ -485,7 +482,7 @@ internal fun KayaPixelOffice(
             attendeeIndices.filter { it >= 8 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
                 val agent = KayaAgents.ALL[index]
                 drawPixelCharacter(
-                    cx = MEET_BOT_X[index - 8], topY = MEET_BOT_Y, u = 1.3f,
+                    cx = MEET_BOT_X[index - 8], topY = MEET_BOT_Y, u = 1.55f,
                     agentId = agent.id, index = index,
                     shirt = Color(agent.colorHex),
                     pose = when {
@@ -563,7 +560,7 @@ internal fun KayaPixelOffice(
             val bob = sin(phaseNow * 12.566f) * 1.2f
             val agent = KayaAgents.ALL[fromIndex]
             drawPixelCharacter(
-                cx = pos.x, topY = pos.y - 19f + bob, u = 1.5f,
+                cx = pos.x, topY = pos.y - 24f + bob, u = 1.85f,
                 agentId = agent.id, index = fromIndex,
                 shirt = Color(agent.colorHex),
                 pose = KayaCharPose.WALK,
@@ -621,15 +618,15 @@ private fun drawPixelCharacter(
         px(1f - stride * 0.6f, 22f, 3.6f, 1.4f, dark)
     }
 
-    px(-5f, 9f, 10f, 8f, shirt)
-    px(-5f, 9f, 10f, 1.4f, Color.White.copy(alpha = 0.18f))
+    px(-5.5f, 9f, 11f, 8f, shirt)
+    px(-5.5f, 9f, 11f, 1.4f, Color.White.copy(alpha = 0.18f))
 
     when (pose) {
         KayaCharPose.TYPE -> {
             px(-7f, 9f, 2.4f, 4f, shirt)
             px(4.6f, 9f, 2.4f, 4f, shirt)
-            val lh = if (frameA) 15.5f else 16.5f
-            val rh = if (frameA) 16.5f else 15.5f
+            val lh = if (frameA) 19f else 20f
+            val rh = if (frameA) 20f else 19f
             px(-6f, 13f, 2.2f, lh - 13f, skin)
             px(3.8f, 13f, 2.2f, rh - 13f, skin)
             px(-6.5f, lh, 3f, 1.2f, skin)
@@ -671,31 +668,31 @@ private fun drawPixelCharacter(
     }
 
     px(-1.4f, 8f, 2.8f, 1.6f, skin)
-    px(-4.5f, 1f, 9f, 7.4f, skin)
-    px(-5.2f, 4f, 0.9f, 2f, skin)
-    px(4.3f, 4f, 0.9f, 2f, skin)
+    px(-5f, 0.5f, 10f, 8f, skin)
+    px(-5.7f, 4.2f, 0.9f, 2.2f, skin)
+    px(4.8f, 4.2f, 0.9f, 2.2f, skin)
     when (index % 4) {
         0 -> {
-            px(-4.8f, 0f, 9.6f, 2.2f, hair)
-            px(-4.8f, 2.2f, 1.2f, 2f, hair)
-            px(3.6f, 2.2f, 1.2f, 2f, hair)
+            px(-5.3f, -0.2f, 10.6f, 2.4f, hair)
+            px(-5.3f, 2.2f, 1.4f, 2.6f, hair)
+            px(3.9f, 2.2f, 1.4f, 2.6f, hair)
         }
         1 -> {
-            px(-4.8f, 0.6f, 9.6f, 1.8f, hair)
-            px(-4.8f, 2.4f, 1.2f, 2.4f, hair)
-            px(3.6f, 2.4f, 1.2f, 2.4f, hair)
-            pcirc(3.6f, 0f, 1.8f, hair)
+            px(-5.3f, 0.4f, 10.6f, 2f, hair)
+            px(-5.3f, 2.4f, 1.4f, 2.6f, hair)
+            px(3.9f, 2.4f, 1.4f, 2.6f, hair)
+            pcirc(3.9f, -0.2f, 1.9f, hair)
         }
         2 -> {
-            px(-4.8f, 1f, 9.6f, 1.6f, hair)
+            px(-5.3f, 0.8f, 10.6f, 1.8f, hair)
             px(-4f, 0f, 1.4f, 1.2f, hair)
             px(-1f, -0.4f, 1.4f, 1.6f, hair)
             px(2f, 0f, 1.4f, 1.2f, hair)
         }
         else -> {
-            px(-4.8f, 0.4f, 9.6f, 2f, hair)
-            px(-5.1f, 2.4f, 1.6f, 6f, hair)
-            px(3.5f, 2.4f, 1.6f, 6f, hair)
+            px(-5.3f, 0.2f, 10.6f, 2.2f, hair)
+            px(-5.6f, 2.4f, 1.8f, 7f, hair)
+            px(3.8f, 2.4f, 1.8f, 7f, hair)
         }
     }
     val blink = status == KayaRobotStatus.IDLE && (phase * 3f) % 1f < 0.07f
@@ -703,10 +700,10 @@ private fun drawPixelCharacter(
         px(-3f, 4.6f, 1.8f, 0.5f, dark)
         px(1.2f, 4.6f, 1.8f, 0.5f, dark)
     } else {
-        px(-2.8f, 4.2f, 1.1f, 1.5f, dark)
-        px(1.7f, 4.2f, 1.1f, 1.5f, dark)
-        px(-2.5f, 4.4f, 0.4f, 0.4f, Color.White)
-        px(2f, 4.4f, 0.4f, 0.4f, Color.White)
+        px(-3.1f, 4f, 1.3f, 1.9f, dark)
+        px(1.8f, 4f, 1.3f, 1.9f, dark)
+        px(-2.8f, 4.3f, 0.5f, 0.5f, Color.White)
+        px(2.1f, 4.3f, 0.5f, 0.5f, Color.White)
     }
     if (agentId == KayaAgents.RESEARCH.id || agentId == KayaAgents.MEMORY.id) {
         px(-3.4f, 3.8f, 2.3f, 0.5f, dark)

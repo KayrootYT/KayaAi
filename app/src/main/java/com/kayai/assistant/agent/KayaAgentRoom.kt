@@ -407,7 +407,7 @@ internal fun KayaAgentRoomScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Pixel-office style: Manager cabin aur Training Lab ke saath har agent apne desk par chhota pixel character hai — typing ya reading karta hai, aur kaam transfer hone par dusre agent ke desk tak chal kar (envelope lekar) jata hai. Neeche timeline mein sab dikhega.",
+                "Live pixel office \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
                 color = colors.onSurfaceVariant,
                 fontSize = 13.sp,
             )
@@ -423,7 +423,7 @@ internal fun KayaAgentRoomScreen() {
 
             Text("Pixel Office", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Har agent ki apni desk aur character hai. Kaam karte hue typing/reading dikhega, kaam transfer hua to character chal kar dusre desk tak jayega. Kisi desk par tap karo — us agent ki detail neeche dikhegi. Free Mode on karo to ye table se uthkar khud ghumte, dusron se milte aur main brain se jude kaam karte dikhenge.",
+                "Free Mode on karo to agents ghumte aur coordinate karte dikhenge.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
@@ -496,7 +496,9 @@ internal fun KayaAgentRoomScreen() {
             )
             Spacer(Modifier.height(2.dp))
 
-            Text("Naya Task Chalao", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant.copy(alpha = 0.35f), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Naya Task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = taskText,
                 onValueChange = { taskText = it.take(500) },
@@ -507,11 +509,11 @@ internal fun KayaAgentRoomScreen() {
                 enabled = !running,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Jawab awaaz mein bhi sunao (Voice Bot)", fontSize = 13.sp)
+                Text("Awaaz mein jawab", fontSize = 13.sp)
                 Switch(checked = speakAnswer, onCheckedChange = { speakAnswer = it }, enabled = !running)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Free Mode - agents ko free chhodo (ye screen khuli rahe to ye ghumenge, coordinate karenge)", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("Free Mode \u2014 agents free ghumenge", fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Switch(
                     checked = freeMode,
                     onCheckedChange = { on ->
@@ -553,17 +555,17 @@ internal fun KayaAgentRoomScreen() {
                     }
                 }
             }, Modifier.fillMaxWidth(), enabled = !running) {
-                Text("Meeting Room bulao — sab milkar review aur plan banayenge")
+                Text("Meeting Room bulao \u2014 review aur plan")
             }
-            Text(
-                "Example tasks: \"aaj ki khabar batao aur battery check karo\" • \"mere banking apps dikhao\" • \"mujhe dekho main kaisa lag raha hoon\" (pehle photo chuno ya Live Video se frame bhejo)",
-                fontSize = 12.sp,
-                color = colors.onSurfaceVariant,
-            )
+            Text("Hint: aaj ki khabar batao aur battery check karo", fontSize = 11.sp, color = colors.onSurfaceVariant)
 
-            Text("Workflow — Kisne Kya Kiya, Kaam Kisko Gaya", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            Text("Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (events.isEmpty()) {
-                Text("Abhi koi task nahi chala. Upar task likhkar \"Agents Chalao\" dabao — yahan har handoff dikhega jaise: Planner Bot → Research Bot.", color = colors.onSurfaceVariant, fontSize = 13.sp)
+                Text("Abhi kuch nahi chala \u2014 task chalao, yahan live dikhega.", color = colors.onSurfaceVariant, fontSize = 13.sp)
             } else {
                 events.forEach { event ->
                     TimelineRow(event = event)
