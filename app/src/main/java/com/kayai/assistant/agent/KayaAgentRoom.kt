@@ -258,25 +258,51 @@ internal fun KayaAgentRoomScreen() {
     val events = remember { mutableStateListOf<KayaAgentEvent>() }
     val eventChannel = remember { Channel<KayaAgentEvent>(Channel.UNLIMITED) }
 
-    var walk by remember { mutableStateOf<KayaWalkAnim?>(null) }
+    var walks by remember { mutableStateOf<List<KayaWalkAnim>>(emptyList()) }
+    var meetingAttendees by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedAgentId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         for (event in eventChannel) {
             events.add(event)
-            if (event is KayaAgentEvent.Handoff) {
-                walk = KayaWalkAnim(event.from.id, event.to.id, System.currentTimeMillis())
-            }
-            if (event is KayaAgentEvent.StepStarted) {
-                selectedAgentId = event.step.agent.id
+            when (event) {
+                is KayaAgentEvent.Handoff -> {
+                    walks = listOf(KayaWalkAnim(event.from.id, event.to.id, System.currentTimeMillis()))
+                }
+                is KayaAgentEvent.MeetingStarted -> {
+                    val nowMs = System.currentTimeMillis()
+                    meetingAttendees = event.attendees.map { it.id }.toSet()
+                    walks = event.attendees.mapIndexed { i, agent ->
+                        KayaWalkAnim(
+                            fromId = agent.id, toId = agent.id, startedAtMs = nowMs,
+                            durationMs = 2_200L, toMeeting = true, delayMs = i * 160L,
+                        )
+                    }
+                    selectedAgentId = KayaAgents.PLANNER.id
+                }
+                is KayaAgentEvent.MeetingEnded -> {
+                    val nowMs = System.currentTimeMillis()
+                    val returning = meetingAttendees.toList()
+                    meetingAttendees = emptySet()
+                    walks = returning.mapIndexed { i, agentId ->
+                        KayaWalkAnim(
+                            fromId = agentId, toId = agentId, startedAtMs = nowMs,
+                            durationMs = 1_800L, fromMeeting = true, delayMs = i * 120L,
+                        )
+                    }
+                }
+                is KayaAgentEvent.StepStarted -> {
+                    selectedAgentId = event.step.agent.id
+                }
+                else -> Unit
             }
         }
     }
-    LaunchedEffect(walk) {
-        val current = walk
-        if (current != null) {
-            delay(current.durationMs)
-            if (walk == current) walk = null
+    LaunchedEffect(walks) {
+        val current = walks
+        if (current.isNotEmpty()) {
+            delay(3_000L)
+            if (walks == current) walks = emptyList()
         }
     }
 
@@ -378,6 +404,24 @@ internal fun KayaAgentRoomScreen() {
                     Text(if (running) "Agents chal rahe hain…" else "Agents Chalao")
                 }
             }
+            OutlinedButton(onClick = {
+                if (running) return@OutlinedButton
+                val topic = taskText.trim().ifBlank { "assistant ko improve karna hai" }
+                running = true
+                scope.launch {
+                    try {
+                        KayaAgentOrchestrator.runMeeting(
+                            context = context.applicationContext,
+                            topic = topic,
+                            speakAnswer = speakAnswer,
+                        ) { event -> eventChannel.trySend(event) }
+                    } finally {
+                        running = false
+                    }
+                }
+            }, Modifier.fillMaxWidth(), enabled = !running) {
+                Text("Meeting Room bulao — sab milkar review aur plan banayenge")
+            }
             Text(
                 "Example tasks: \"aaj ki khabar batao aur battery check karo\" • \"mere banking apps dikhao\" • \"mujhe dekho main kaisa lag raha hoon\" (pehle photo chuno ya Live Video se frame bhejo)",
                 fontSize = 12.sp,
@@ -398,10 +442,11 @@ internal fun KayaAgentRoomScreen() {
             ) {
                 KayaPixelOffice(
                     states = agentStates,
-                    walk = walk,
+                    walks = walks,
+                    meetingAttendees = meetingAttendees,
                     selectedId = selectedAgentId,
                     onAgentTap = { selectedAgentId = it },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 212f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 258f),
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -487,6 +532,10 @@ private fun TimelineRow(event: KayaAgentEvent) {
         is KayaAgentEvent.StepFailed -> Color(0xFFFF8FA3) to
             "✗ ${event.step.agent.name} fail: ${event.error}"
         is KayaAgentEvent.TaskDone -> colors.primary to "Sab kaam ho gaya:\n${event.summary.take(600)}"
+        is KayaAgentEvent.MeetingStarted -> Color(0xFFC59BFF) to
+            "Meeting Room: ${event.attendees.joinToString(", ") { it.name }} sab baith gaye — review shuru"
+        is KayaAgentEvent.MeetingEnded -> Color(0xFFC59BFF) to
+            "Meeting khatam — minutes:\n${event.minutes.take(700)}"
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.padding(top = 6.dp).size(11.dp).clip(CircleShape).background(dotColor))

@@ -12,11 +12,14 @@ class KayaAgentPlanTest {
         assertTrue("research" in ids)
         assertTrue("device" in ids)
         val layers = plan.layers()
-        // Layer 0: planner. Layer 1: research + device in parallel. Layer 2: voice.
-        assertEquals(3, layers.size)
+        // Layer 0: planner. Layer 1: research + device in parallel.
+        // Layer 2: Meeting Room review (hosted by Planner). Layer 3: voice.
+        assertEquals(4, layers.size)
         assertEquals(setOf("research", "device"), layers[1].map { it.id }.toSet())
-        assertEquals(listOf("voice"), layers[2].map { it.id })
+        assertEquals(listOf("meeting"), layers[2].map { it.id })
         assertEquals(setOf("research", "device"), layers[2][0].dependsOn.toSet())
+        assertEquals(listOf("voice"), layers[3].map { it.id })
+        assertEquals(setOf("research", "device", "meeting"), layers[3][0].dependsOn.toSet())
     }
 
     @Test
@@ -43,6 +46,28 @@ class KayaAgentPlanTest {
     fun memoryTaskRoutesToMemoryAgent() {
         val plan = KayaAgentOrchestrator.plan("wo interview ka kya hua tha yaad hai?")
         assertTrue(plan.steps.any { it.agent.id == "memory" })
+    }
+
+    @Test
+    fun meetingKeywordForcesMeetingEvenForSingleWorker() {
+        val plan = KayaAgentOrchestrator.plan("battery par meeting karo")
+        assertTrue(plan.steps.any { it.id == "meeting" })
+        assertTrue(plan.steps.last().dependsOn.contains("meeting"))
+    }
+
+    @Test
+    fun simpleTaskHasNoMeeting() {
+        val plan = KayaAgentOrchestrator.plan("namaste kaya")
+        assertTrue(plan.steps.none { it.id == "meeting" })
+    }
+
+    @Test
+    fun improveTaskAddsDeviceAndMemoryWorkers() {
+        val plan = KayaAgentOrchestrator.plan("assistant ko improve karo")
+        val ids = plan.steps.map { it.id }
+        assertTrue("device" in ids)
+        assertTrue("memory" in ids)
+        assertTrue("meeting" in ids)
     }
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -35,27 +36,60 @@ import kotlin.math.sin
  * project to native Compose Canvas. No upstream sprite assets are copied:
  * upstream character art derives from the JIK-A-4 Metro City pack, so every
  * Kaya pixel character here is drawn procedurally in code.
+ *
+ * Kaya's office is organised as connected themed rooms — Command (Planner),
+ * Library (Research + Memory), Vision Studio (Vision), Device Lab (Device +
+ * Apps), Banking Vault (Banking) and Sound Booth (Voice) — all opening into
+ * the central Meeting Room, where the agents gather mid-task to report what
+ * they did, agree the next plan and pick sudhaar/improvements.
  */
 
-/** A handoff walk between two agent desks, played in the office. */
+/** One walking animation in the office: desk-to-desk, desk-to-meeting, or back. */
 data class KayaWalkAnim(
     val fromId: String,
     val toId: String,
     val startedAtMs: Long,
     val durationMs: Long = 1_900L,
+    val toMeeting: Boolean = false,
+    val fromMeeting: Boolean = false,
+    val delayMs: Long = 0L,
 )
 
 private const val OFFICE_W = 340f
-private const val OFFICE_H = 212f
-private val DESK_COLS = floatArrayOf(46f, 132f, 218f, 304f)
-private val DESK_ROWS_TOP = floatArrayOf(56f, 130f)
-private const val AISLE_Y = 112f
+private const val OFFICE_H = 258f
 
-internal fun kayaDeskCenter(index: Int): Pair<Float, Float> {
-    val col = index % 4
-    val row = (index / 4).coerceAtMost(1)
-    return DESK_COLS[col] to DESK_ROWS_TOP[row]
-}
+// Agent order matches KayaAgents.ALL: Planner, Research, Device, Vision, Memory, Banking, Apps, Voice
+private val SEAT_X = floatArrayOf(57f, 141f, 36f, 279f, 191f, 166f, 80f, 279f)
+private val SEAT_TOP = floatArrayOf(28f, 28f, 196f, 28f, 28f, 196f, 196f, 196f)
+private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f)
+private val SEAT_IS_TOP = booleanArrayOf(true, true, false, true, true, false, false, false)
+private val MEET_TOP_X = floatArrayOf(122f, 156f, 190f, 224f)
+private val MEET_BOT_X = floatArrayOf(122f, 156f, 190f, 224f)
+private const val MEET_TOP_Y = 104f
+private const val MEET_BOT_Y = 154f
+
+private fun deskPos(index: Int): Offset = Offset(SEAT_X[index], SEAT_TOP[index] + 20f)
+
+private fun meetingSeatTop(index: Int): Float = if (index < 4) MEET_TOP_Y else MEET_BOT_Y
+
+private fun meetingSeatPos(index: Int): Offset =
+    if (index < 4) Offset(MEET_TOP_X[index], MEET_TOP_Y + 16f)
+    else Offset(MEET_BOT_X[index - 4], MEET_BOT_Y + 16f)
+
+private data class KayaRoomRect(
+    val x: Float, val y: Float, val w: Float, val h: Float,
+    val name: String, val wall: Color, val floor: Color,
+)
+
+private val ROOMS = listOf(
+    KayaRoomRect(4f, 6f, 106f, 84f, "COMMAND", Color(0xFF2C4A7C), Color(0xFF565064)),
+    KayaRoomRect(114f, 6f, 104f, 84f, "LIBRARY", Color(0xFF5A4632), Color(0xFF4E4630)),
+    KayaRoomRect(222f, 6f, 114f, 84f, "VISION STUDIO", Color(0xFF2F5A5A), Color(0xFF2F4A4A)),
+    KayaRoomRect(4f, 94f, 332f, 78f, "MEETING ROOM", Color(0xFF7A3B4D), Color(0xFF5B4630)),
+    KayaRoomRect(4f, 176f, 106f, 76f, "DEVICE LAB", Color(0xFF3A5A3A), Color(0xFF3A4A3A)),
+    KayaRoomRect(114f, 176f, 104f, 76f, "BANKING VAULT", Color(0xFF6B5320), Color(0xFF4A3F28)),
+    KayaRoomRect(222f, 176f, 114f, 76f, "SOUND BOOTH", Color(0xFF463068), Color(0xFF46305E)),
+)
 
 private val SKIN_TONES = listOf(
     Color(0xFFFFDFC4), Color(0xFFF1C27D), Color(0xFFE0AC69),
@@ -69,7 +103,8 @@ private val HAIR_COLORS = listOf(
 @Composable
 internal fun KayaPixelOffice(
     states: Map<String, AgentUiState>,
-    walk: KayaWalkAnim?,
+    walks: List<KayaWalkAnim>,
+    meetingAttendees: Set<String>,
     selectedId: String?,
     onAgentTap: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -88,20 +123,33 @@ internal fun KayaPixelOffice(
             color = 0xE6FFFFFF.toInt()
         }
     }
+    val signPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.LEFT
+            color = 0xCFE8EEF9.toInt()
+        }
+    }
 
     Canvas(
-        modifier.pointerInput(KayaAgents.ALL) {
+        modifier.pointerInput(KayaAgents.ALL, meetingAttendees) {
             detectTapGestures { offset ->
+                if (size.width <= 0 || size.height <= 0) return@detectTapGestures
                 val vx = offset.x / size.width * OFFICE_W
                 val vy = offset.y / size.height * OFFICE_H
                 var bestId: String? = null
                 var bestDist = Float.MAX_VALUE
                 KayaAgents.ALL.forEachIndexed { index, agent ->
-                    val (cx, top) = kayaDeskCenter(index)
-                    val dx = vx - cx
-                    val dy = vy - (top + 22f)
-                    val d = dx * dx + dy * dy
-                    if (d < bestDist) { bestDist = d; bestId = agent.id }
+                    val desk = deskPos(index)
+                    val candidates = mutableListOf(desk)
+                    if (agent.id in meetingAttendees) candidates += meetingSeatPos(index)
+                    candidates.forEach { point ->
+                        val dx = vx - point.x
+                        val dy = vy - point.y
+                        val dist = dx * dx + dy * dy
+                        if (dist < bestDist) { bestDist = dist; bestId = agent.id }
+                    }
                 }
                 if (bestDist < 42f * 42f) bestId?.let(onAgentTap)
             }
@@ -119,76 +167,123 @@ internal fun KayaPixelOffice(
         }
         val frameA = phase < 0.5f
         val now = System.currentTimeMillis()
-        val walkProgress = walk?.let {
-            ((now - it.startedAtMs).toFloat() / it.durationMs).coerceIn(0f, 1f)
-        }
+        fun walkProgress(walk: KayaWalkAnim): Float =
+            ((now - walk.startedAtMs - walk.delayMs).toFloat() / walk.durationMs).coerceIn(0f, 1f)
+        fun isWalkingAway(agentId: String): Boolean =
+            walks.any { it.fromId == agentId && walkProgress(it) < 1f }
 
-        // ---- Room shell: wall, floor, rug ----
-        r(0f, 0f, OFFICE_W, 42f, Color(0xFF26355C))
-        r(0f, 40f, OFFICE_W, 4f, Color(0xFF1B2747))
-        r(0f, 44f, OFFICE_W, OFFICE_H - 44f, Color(0xFF5B4630))
-        val tile = 17f
-        var ty = 44f
-        var rowAlt = 0
-        while (ty < OFFICE_H) {
-            var tx = 0f
-            var colAlt = rowAlt % 2
-            while (tx < OFFICE_W) {
-                if (colAlt == 0) r(tx, ty, tile, tile, Color(0xFF655036))
-                tx += tile
-                colAlt = 1 - colAlt
+        // ---- Rooms shell ----
+        ROOMS.forEach { room ->
+            rr(room.x, room.y, room.w, room.h, 6f, room.floor)
+            // top wall band
+            rr(room.x, room.y, room.w, 14f, 6f, room.wall)
+            r(room.x, room.y + 10f, room.w, 4f, room.wall)
+            drawRoundRect(
+                Color(0xFF10182E).copy(alpha = 0.65f),
+                Offset(room.x * px, room.y * px),
+                Size(room.w * px, room.h * px),
+                CornerRadius(6f * px),
+                style = Stroke(1.4f * px),
+            )
+            signPaint.textSize = 8f * px
+            if (room.name == "MEETING ROOM") {
+                val prevAlign = signPaint.textAlign
+                signPaint.textAlign = Paint.Align.CENTER
+                drawContext.canvas.nativeCanvas.drawText(
+                    room.name, (room.x + room.w / 2f) * px, (room.y + 11f) * px, signPaint,
+                )
+                signPaint.textAlign = prevAlign
+            } else {
+                drawContext.canvas.nativeCanvas.drawText(
+                    room.name, (room.x + 8f) * px, (room.y + 11f) * px, signPaint,
+                )
             }
-            ty += tile
-            rowAlt++
         }
-        rr(10f, 50f, OFFICE_W - 20f, OFFICE_H - 62f, 8f, Color(0xFF6D3448).copy(alpha = 0.45f))
-        drawRoundRect(
-            Color(0xFFC98A9A).copy(alpha = 0.5f),
-            Offset(14f * px, 54f * px),
-            Size((OFFICE_W - 28f) * px, (OFFICE_H - 70f) * px),
-            CornerRadius(6f * px),
-            style = Stroke(1.2f * px),
-        )
-
-        // Windows + poster on the back wall
-        listOf(28f, 150f, 272f).forEach { wx ->
-            rr(wx, 7f, 40f, 27f, 2f, Color(0xFF9FD8EF))
-            r(wx + 19f, 7f, 2f, 27f, Color(0xFFEDF6FA))
-            r(wx, 19f, 40f, 2f, Color(0xFFEDF6FA))
+        // doors: top rooms -> hall (bottom edge), bottom rooms -> hall (top edge)
+        listOf(57f, 166f, 279f).forEach { doorX ->
+            rr(doorX - 10f, 86f, 20f, 10f, 2f, Color(0xFF8A6A42))
+            rr(doorX - 10f, 90f, 20f, 8f, 2f, Color(0xFF141C2E))
+            circ(doorX + 6f, 93f, 1.1f, Color(0xFFFFD166))
+            rr(doorX - 10f, 168f, 20f, 10f, 2f, Color(0xFF8A6A42))
+            rr(doorX - 10f, 170f, 20f, 8f, 2f, Color(0xFF141C2E))
+            circ(doorX + 6f, 173f, 1.1f, Color(0xFFFFD166))
         }
-        rr(196f, 8f, 34f, 26f, 2f, Color(0xFFF4EBD9))
-        r(203f, 14f, 20f, 3f, Color(0xFF8A5CFF))
-        r(203f, 20f, 14f, 3f, Color(0xFFFF8FB1))
-        r(203f, 26f, 17f, 3f, Color(0xFF4BE3A4))
+        // side doors between neighbouring top/bottom rooms
+        listOf(110f, 218f).forEach { doorX ->
+            rr(doorX - 3f, 44f, 6f, 14f, 2f, Color(0xFF8A6A42))
+            rr(doorX - 3f, 204f, 6f, 14f, 2f, Color(0xFF8A6A42))
+        }
 
-        // corner plants
+        // room decorations
+        // Library bookshelf (left wall)
+        r(119f, 24f, 11f, 46f, Color(0xFF5A3D22))
+        val bookCols = listOf(Color(0xFF8A5CFF), Color(0xFFFF8FB1), Color(0xFF4BE3A4), Color(0xFF5DA9FF), Color(0xFFFFD166))
+        for (row in 0..2) {
+            for (col in 0..2) {
+                r(121f + col * 3f, 28f + row * 14f, 2.2f, 10f, bookCols[(row * 3 + col) % bookCols.size])
+            }
+            r(120f, 39f + row * 14f, 9f, 1.6f, Color(0xFF7A5A34))
+        }
+        // Vision easel (right side)
+        r(316f, 26f, 2f, 20f, Color(0xFF8A6A42))
+        rr(306f, 28f, 20f, 16f, 1f, Color(0xFFF4EBD9))
+        circ(312f, 34f, 2.6f, Color(0xFF5DA9FF))
+        circ(320f, 38f, 2.2f, Color(0xFFFF8FB1))
+        // Command board with pins
+        rr(24f, 24f, 26f, 17f, 1f, Color(0xFFD9E4F2))
+        circ(30f, 30f, 1.4f, Color(0xFFE5484D)); circ(38f, 34f, 1.4f, Color(0xFF2E8BFF)); circ(45f, 29f, 1.4f, Color(0xFF1E9E63))
+        // Device Lab server rack with blinking lights
+        rr(9f, 184f, 13f, 34f, 2f, Color(0xFF1E2436))
+        for (i in 0..4) {
+            val on = (i % 2 == 0) == frameA
+            circ(13f, 190f + i * 6f, 1.3f, if (on) Color(0xFF4BE3A4) else Color(0xFF2A6B4A))
+            circ(18f, 190f + i * 6f, 1.3f, if (on) Color(0xFFFFD166) else Color(0xFF6B5A2A))
+        }
+        // Banking vault door (right wall)
+        circ(204f, 206f, 13f, Color(0xFF8A6A20))
+        circ(204f, 206f, 9f, Color(0xFFB08D2E))
+        val spoke = Path().apply {
+            moveTo(204f * px, 206f * px)
+            lineTo(204f * px, 198f * px)
+        }
+        drawPath(spoke, Color(0xFF5E4A10), style = Stroke(2f * px))
+        circ(204f, 206f, 2f, Color(0xFF5E4A10))
+        // Sound booth equalizer bars
+        for (i in 0..4) {
+            val hgt = 6f + abs(sin(phase * 6.283f + i * 1.1f)) * 14f
+            r(306f + i * 5f, 226f - hgt, 3f, hgt, Color(0xFFC59BFF))
+        }
+        r(304f, 226f, 26f, 2f, Color(0xFF2A1E47))
+        // plants in the hall corners
         fun plant(x: Float, y: Float) {
             r(x - 4f, y + 8f, 8f, 7f, Color(0xFFA15C3B))
             circ(x - 4f, y + 4f, 5f, Color(0xFF3E9B5F))
             circ(x + 4f, y + 4f, 5f, Color(0xFF357F4E))
             circ(x, y, 6f, Color(0xFF47AC6A))
         }
-        plant(12f, 52f)
-        plant(OFFICE_W - 12f, 52f)
-        plant(OFFICE_W - 12f, 196f)
+        plant(14f, 104f)
+        plant(326f, 104f)
+        plant(14f, 160f)
+        plant(326f, 160f)
 
-        // ---- Desks (back row first so the front row overlaps naturally) ----
+        // ---- Desks in their rooms ----
         KayaAgents.ALL.forEachIndexed { index, agent ->
-            val (cx, charTop) = kayaDeskCenter(index)
+            val cx = SEAT_X[index]
+            val charTop = SEAT_TOP[index]
+            val deskHalf = DESK_HALF[index]
             val state = states[agent.id] ?: AgentUiState()
-            val isWalkingAway = walk != null && walk.fromId == agent.id && (walkProgress ?: 1f) < 1f
+            val inMeeting = agent.id in meetingAttendees
             val deskY = charTop + 28f
             val agentColor = Color(agent.colorHex)
 
-            // shadow + chair back
             drawOval(
                 Color.Black.copy(alpha = 0.22f),
-                Offset((cx - 30f) * px, (deskY + 14f) * px),
-                Size(60f * px, 8f * px),
+                Offset((cx - deskHalf) * px, (deskY + 14f) * px),
+                Size(deskHalf * 2f * px, 8f * px),
             )
             rr(cx - 11f, charTop + 16f, 22f, 20f, 4f, Color(0xFF33415E))
 
-            if (!isWalkingAway) {
+            if (!inMeeting && !isWalkingAway(agent.id)) {
                 drawPixelCharacter(
                     cx = cx, topY = charTop, u = 1.5f,
                     agentId = agent.id, index = index,
@@ -201,48 +296,47 @@ internal fun KayaPixelOffice(
                 )
             }
 
-            // desk table + front edge + legs
-            r(cx - 31f, deskY, 62f, 11f, Color(0xFFA97C50))
-            r(cx - 31f, deskY + 11f, 62f, 4f, Color(0xFF7C5836))
-            r(cx - 29f, deskY + 15f, 4f, 7f, Color(0xFF5E4228))
-            r(cx + 25f, deskY + 15f, 4f, 7f, Color(0xFF5E4228))
+            r(cx - deskHalf, deskY, deskHalf * 2f, 11f, Color(0xFFA97C50))
+            r(cx - deskHalf, deskY + 11f, deskHalf * 2f, 4f, Color(0xFF7C5836))
+            r(cx - deskHalf + 2f, deskY + 15f, 4f, 7f, Color(0xFF5E4228))
+            r(cx + deskHalf - 6f, deskY + 15f, 4f, 7f, Color(0xFF5E4228))
 
-            // monitor with a tiny live screen
-            val monX = cx - 27f
+            val monX = cx - deskHalf + 3f
             val monY = deskY - 15f
-            rr(monX, monY, 21f, 15f, 2f, Color(0xFF141C2E))
-            r(monX + 2f, monY + 2f, 17f, 11f, agentColor.copy(alpha = 0.32f))
+            val monW = minOf(21f, deskHalf * 2f - 14f).coerceAtLeast(14f)
+            rr(monX, monY, monW, 15f, 2f, Color(0xFF141C2E))
+            r(monX + 2f, monY + 2f, monW - 4f, 11f, agentColor.copy(alpha = 0.32f))
             if (state.status == KayaRobotStatus.WORKING) {
                 val flick = if (frameA) 0f else 3f
-                r(monX + 3f, monY + 4f, 11f, 1.6f, Color.White.copy(alpha = 0.85f))
-                r(monX + 5f, monY + 7f, 12f - flick, 1.6f, Color.White.copy(alpha = 0.65f))
-                r(monX + 4f, monY + 10f, 9f + flick, 1.6f, Color.White.copy(alpha = 0.5f))
+                r(monX + 3f, monY + 4f, monW - 10f, 1.6f, Color.White.copy(alpha = 0.85f))
+                r(monX + 5f, monY + 7f, (monW - 9f - flick).coerceAtLeast(4f), 1.6f, Color.White.copy(alpha = 0.65f))
+                r(monX + 4f, monY + 10f, monW - 12f + flick, 1.6f, Color.White.copy(alpha = 0.5f))
             } else {
-                r(monX + 3f, monY + 4f, 11f, 1.6f, Color.White.copy(alpha = 0.35f))
-                r(monX + 5f, monY + 7f, 9f, 1.6f, Color.White.copy(alpha = 0.25f))
+                r(monX + 3f, monY + 4f, monW - 10f, 1.6f, Color.White.copy(alpha = 0.35f))
+                r(monX + 5f, monY + 7f, monW - 12f, 1.6f, Color.White.copy(alpha = 0.25f))
             }
-            r(monX + 8f, monY + 15f, 5f, 3f, Color(0xFF141C2E))
-            // keyboard + mug + paper
-            rr(cx + 1f, deskY + 3f, 20f, 6f, 1f, Color(0xFF232D47))
-            r(cx + 3f, deskY + 5f, 16f, 1.4f, Color(0xFF91A4C7).copy(alpha = 0.8f))
-            r(cx + 23f, deskY + 2f, 5f, 6f, agentColor)
-            r(cx + 20f, deskY + 4f, 7f, 5f, Color(0xFFF1E8D8))
+            r(monX + monW / 2f - 2.5f, monY + 15f, 5f, 3f, Color(0xFF141C2E))
+            val kbX = cx + 1f
+            val kbW = (deskHalf - 5f).coerceAtLeast(10f)
+            rr(kbX, deskY + 3f, kbW, 6f, 1f, Color(0xFF232D47))
+            r(kbX + 2f, deskY + 5f, kbW - 4f, 1.4f, Color(0xFF91A4C7).copy(alpha = 0.8f))
+            r(cx + deskHalf - 8f, deskY + 2f, 5f, 6f, agentColor)
+            r(cx + deskHalf - 13f, deskY + 4f, 6f, 5f, Color(0xFFF1E8D8))
 
-            // status lamp on the desk corner
             val lampColor = when (state.status) {
                 KayaRobotStatus.WORKING -> if (frameA) Color(0xFFFFD166) else Color(0xFFB07CFF)
                 KayaRobotStatus.DONE -> Color(0xFF4BE3A4)
                 KayaRobotStatus.ERROR -> Color(0xFFFF6B7A)
                 KayaRobotStatus.IDLE -> Color(0xFF5A6B8C)
             }
-            circ(cx + 28f, deskY + 17f, 2.2f, lampColor)
+            circ(cx + deskHalf - 2f, deskY + 17f, 2.2f, lampColor)
 
-            // speech / status bubble above the character
-            if (!isWalkingAway) {
+            // speech bubble at desk
+            if (!inMeeting && !isWalkingAway(agent.id)) {
                 when (state.status) {
                     KayaRobotStatus.WORKING -> {
                         val bw = 30f; val bh = 16f
-                        val bx = cx - bw / 2; val by = charTop - 21f
+                        val bx = cx - bw / 2; val by = charTop - 13f
                         rr(bx, by, bw, bh, 5f, Color(0xFFF7F3E8))
                         val tail = Path().apply {
                             moveTo((cx - 3f) * px, by * px + bh * px)
@@ -258,7 +352,7 @@ internal fun KayaPixelOffice(
                     }
                     KayaRobotStatus.DONE, KayaRobotStatus.ERROR -> {
                         val bw = 18f; val bh = 18f
-                        val bx = cx - bw / 2; val by = charTop - 23f
+                        val bx = cx - bw / 2; val by = charTop - 15f
                         rr(bx, by, bw, bh, 6f, Color(0xFFF7F3E8))
                         val tail = Path().apply {
                             moveTo((cx - 3f) * px, by * px + bh * px)
@@ -279,7 +373,6 @@ internal fun KayaPixelOffice(
                 }
             }
 
-            // name label under the desk
             labelPaint.textSize = 8.5f * px
             drawContext.canvas.nativeCanvas.drawText(
                 agent.name.substringBefore(" "),
@@ -288,65 +381,153 @@ internal fun KayaPixelOffice(
                 labelPaint,
             )
 
-            // selected agent highlight
             if (selectedId == agent.id) {
                 val pulse = 0.55f + 0.35f * abs(sin(phase * 6.283f))
-                drawRoundRect(
-                    Color.White.copy(alpha = pulse),
-                    Offset((cx - 37f) * px, (charTop - 27f) * px),
-                    Size(74f * px, 86f * px),
-                    CornerRadius(8f * px),
-                    style = Stroke(1.6f * px),
-                )
+                if (inMeeting) {
+                    val seatTop = meetingSeatTop(index)
+                    drawRoundRect(
+                        Color.White.copy(alpha = pulse),
+                        Offset((cx - deskHalf - 6f) * px, (seatTop - 26f) * px),
+                        Size((deskHalf + 6f) * 2f * px, 62f * px),
+                        CornerRadius(8f * px),
+                        style = Stroke(1.6f * px),
+                    )
+                } else {
+                    drawRoundRect(
+                        Color.White.copy(alpha = pulse),
+                        Offset((cx - deskHalf - 6f) * px, (charTop - 19f) * px),
+                        Size((deskHalf + 6f) * 2f * px, 82f * px),
+                        CornerRadius(8f * px),
+                        style = Stroke(1.6f * px),
+                    )
+                }
             }
         }
 
-        // ---- Walking handoff character (on top of everything) ----
-        if (walk != null && walkProgress != null && walkProgress < 1f) {
+        // ---- Meeting Room table + seated attendees ----
+        if (meetingAttendees.isNotEmpty()) {
+            val attendeeIndices = KayaAgents.ALL.mapIndexedNotNull { index, agent ->
+                if (agent.id in meetingAttendees) index else null
+            }
+            val speakerIndex = if (attendeeIndices.isEmpty()) -1
+                else attendeeIndices[((now / 1500L) % attendeeIndices.size).toInt()]
+            fun stillWalking(agentId: String): Boolean =
+                walks.any { it.fromId == agentId && it.toMeeting && walkProgress(it) < 1f }
+
+            // chairs
+            attendeeIndices.forEach { index ->
+                val seatX = if (index < 4) MEET_TOP_X[index] else MEET_BOT_X[index - 4]
+                val chairY = if (index < 4) meetingSeatTop(index) - 4f else meetingSeatTop(index) + 30f
+                rr(seatX - 10f, chairY, 20f, 9f, 3f, Color(0xFF33415E))
+            }
+            // top-side attendees (behind the table)
+            attendeeIndices.filter { it < 4 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
+                val agent = KayaAgents.ALL[index]
+                drawPixelCharacter(
+                    cx = MEET_TOP_X[index], topY = MEET_TOP_Y, u = 1.3f,
+                    agentId = agent.id, index = index,
+                    shirt = Color(agent.colorHex),
+                    pose = when {
+                        index == speakerIndex -> KayaCharPose.TYPE
+                        agent.id == KayaAgents.PLANNER.id -> KayaCharPose.READ
+                        else -> KayaCharPose.IDLE
+                    },
+                    status = if (index == speakerIndex) KayaRobotStatus.WORKING else KayaRobotStatus.IDLE,
+                    frameA = frameA, phase = phase, r = ::r, circ = ::circ,
+                )
+            }
+            // table
+            drawOval(Color.Black.copy(alpha = 0.22f), Offset(98f * px, 150f * px), Size(144f * px, 10f * px))
+            rr(102f, 128f, 136f, 24f, 4f, Color(0xFF8A5A38))
+            r(102f, 148f, 136f, 5f, Color(0xFF654226))
+            r(116f, 137f, 108f, 6f, Color(0xFF7A3B4D))
+            attendeeIndices.forEach { index ->
+                val seatX = if (index < 4) MEET_TOP_X[index] else MEET_BOT_X[index - 4]
+                r(seatX - 6f, 133f, 10f, 7f, Color(0xFFF1E8D8))
+                r(seatX + 10f, 135f, 4f, 5f, Color(KayaAgents.ALL[index].colorHex))
+            }
+            // bottom-side attendees (in front of the table)
+            attendeeIndices.filter { it >= 4 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
+                val agent = KayaAgents.ALL[index]
+                drawPixelCharacter(
+                    cx = MEET_BOT_X[index - 4], topY = MEET_BOT_Y, u = 1.3f,
+                    agentId = agent.id, index = index,
+                    shirt = Color(agent.colorHex),
+                    pose = when {
+                        index == speakerIndex -> KayaCharPose.TYPE
+                        agent.id == KayaAgents.PLANNER.id -> KayaCharPose.READ
+                        else -> KayaCharPose.IDLE
+                    },
+                    status = if (index == speakerIndex) KayaRobotStatus.WORKING else KayaRobotStatus.IDLE,
+                    frameA = frameA, phase = phase, r = ::r, circ = ::circ,
+                )
+            }
+            // speaker bubble (rotates through attendees like a real discussion)
+            if (speakerIndex >= 0 && !stillWalking(KayaAgents.ALL[speakerIndex].id)) {
+                val seatX = if (speakerIndex < 4) MEET_TOP_X[speakerIndex] else MEET_BOT_X[speakerIndex - 4]
+                val seatTop = meetingSeatTop(speakerIndex)
+                val bw = 28f; val bh = 13f
+                val bx = seatX - bw / 2; val by = seatTop - 16f
+                rr(bx, by, bw, bh, 5f, Color(0xFFF7F3E8))
+                for (i in 0..2) {
+                    val dotA = if ((phase * 3f + i * 0.33f) % 1f < 0.5f) 0.95f else 0.35f
+                    circ(bx + 8f + i * 6.5f, by + bh / 2, 1.8f, Color(0xFF33415E).copy(alpha = dotA))
+                }
+            }
+        }
+
+        // ---- Walking characters through doors/corridors (on top) ----
+        walks.forEach { walk ->
+            val progress = walkProgress(walk)
+            if (progress >= 1f) return@forEach
             val fromIndex = KayaAgents.ALL.indexOfFirst { it.id == walk.fromId }
             val toIndex = KayaAgents.ALL.indexOfFirst { it.id == walk.toId }
-            if (fromIndex >= 0 && toIndex >= 0) {
-                val (fx, fTop) = kayaDeskCenter(fromIndex)
-                val (tx, tTop) = kayaDeskCenter(toIndex)
-                val fromPos = Offset(fx, fTop + 20f)
-                val toPos = Offset(tx, tTop + 20f)
-                val pts = listOf(
-                    fromPos,
-                    Offset(fx, AISLE_Y),
-                    Offset(tx, AISLE_Y),
-                    toPos,
-                )
-                val segs = pts.zipWithNext { a, b ->
-                    kotlin.math.hypot(b.x - a.x, b.y - a.y)
+            if (fromIndex < 0 || toIndex < 0) return@forEach
+            val startPos = if (walk.fromMeeting) meetingSeatPos(fromIndex) else deskPos(fromIndex)
+            val endPos = if (walk.toMeeting) meetingSeatPos(fromIndex) else deskPos(toIndex)
+            val laneY = when {
+                walk.toMeeting -> if (SEAT_IS_TOP[fromIndex]) 112f else 160f
+                walk.fromMeeting -> if (SEAT_IS_TOP[toIndex]) 112f else 160f
+                SEAT_IS_TOP[fromIndex] && SEAT_IS_TOP[toIndex] -> 84f
+                !SEAT_IS_TOP[fromIndex] && !SEAT_IS_TOP[toIndex] -> 184f
+                SEAT_IS_TOP[fromIndex] -> 112f
+                else -> 160f
+            }
+            val pts = listOf(
+                startPos,
+                Offset(startPos.x, laneY),
+                Offset(endPos.x, laneY),
+                endPos,
+            )
+            val segs = pts.zipWithNext { a, b -> hypot(b.x - a.x, b.y - a.y) }
+            val total = segs.sum().coerceAtLeast(0.01f)
+            var remaining = total * progress
+            var pos = pts.last()
+            for (i in segs.indices) {
+                if (remaining <= segs[i]) {
+                    val t = if (segs[i] < 0.01f) 0f else remaining / segs[i]
+                    pos = Offset(
+                        pts[i].x + (pts[i + 1].x - pts[i].x) * t,
+                        pts[i].y + (pts[i + 1].y - pts[i].y) * t,
+                    )
+                    break
                 }
-                val total = segs.sum().coerceAtLeast(0.01f)
-                var remaining = total * walkProgress
-                var pos = pts.last()
-                for (i in segs.indices) {
-                    if (remaining <= segs[i]) {
-                        val t = if (segs[i] < 0.01f) 0f else remaining / segs[i]
-                        pos = Offset(
-                            pts[i].x + (pts[i + 1].x - pts[i].x) * t,
-                            pts[i].y + (pts[i + 1].y - pts[i].y) * t,
-                        )
-                        break
-                    }
-                    remaining -= segs[i]
-                }
-                val bob = sin(phase * 12.566f) * 1.2f
-                val agent = KayaAgents.byId(walk.fromId)
-                val idx = fromIndex
-                drawPixelCharacter(
-                    cx = pos.x, topY = pos.y - 19f + bob, u = 1.5f,
-                    agentId = agent.id, index = idx,
-                    shirt = Color(agent.colorHex),
-                    pose = KayaCharPose.WALK,
-                    status = KayaRobotStatus.WORKING,
-                    frameA = frameA,
-                    phase = phase,
-                    r = ::r, circ = ::circ,
-                )
-                // the envelope being handed over
+                remaining -= segs[i]
+                if (i == segs.lastIndex) pos = pts.last()
+            }
+            val bob = sin(phase * 12.566f) * 1.2f
+            val agent = KayaAgents.ALL[fromIndex]
+            drawPixelCharacter(
+                cx = pos.x, topY = pos.y - 19f + bob, u = 1.5f,
+                agentId = agent.id, index = fromIndex,
+                shirt = Color(agent.colorHex),
+                pose = KayaCharPose.WALK,
+                status = KayaRobotStatus.WORKING,
+                frameA = frameA,
+                phase = phase,
+                r = ::r, circ = ::circ,
+            )
+            if (!walk.fromMeeting) {
                 r(pos.x + 7f, pos.y - 4f + bob, 9f, 6f, Color(0xFFF7F3E8))
                 r(pos.x + 7f, pos.y - 4f + bob, 9f, 1.6f, Color(0xFFD8C9A8))
             }
@@ -388,7 +569,6 @@ private fun drawPixelCharacter(
     val walking = pose == KayaCharPose.WALK
     val stride = if (frameA) 1.4f else -1.4f
 
-    // legs (walking full body; seated legs are hidden behind the desk)
     if (walking) {
         px(-4f + stride * 0.6f, 16f, 3f, 6f, pants)
         px(1f - stride * 0.6f, 16f, 3f, 6f, pants)
@@ -396,14 +576,11 @@ private fun drawPixelCharacter(
         px(1f - stride * 0.6f, 22f, 3.6f, 1.4f, dark)
     }
 
-    // torso / shirt
     px(-5f, 9f, 10f, 8f, shirt)
     px(-5f, 9f, 10f, 1.4f, Color.White.copy(alpha = 0.18f))
 
-    // arms by pose
     when (pose) {
         KayaCharPose.TYPE -> {
-            // sleeves + forearms to the keyboard, alternating as they type
             px(-7f, 9f, 2.4f, 4f, shirt)
             px(4.6f, 9f, 2.4f, 4f, shirt)
             val lh = if (frameA) 15.5f else 16.5f
@@ -418,7 +595,6 @@ private fun drawPixelCharacter(
             px(4.6f, 9f, 2.4f, 4f, shirt)
             px(-5.5f, 12f, 2f, 3f, skin)
             px(3.5f, 12f, 2f, 3f, skin)
-            // open book / document in front
             px(-5f, 11f, 10f, 6f, Color(0xFFF7F3E8))
             px(0f - 0.4f, 11f, 0.8f, 6f, Color(0xFFCFC4AC))
             px(-4f, 12.5f, 3f, 1.1f, Color(0xFF8FA3C7))
@@ -435,7 +611,6 @@ private fun drawPixelCharacter(
         }
         KayaCharPose.IDLE -> {
             if (status == KayaRobotStatus.DONE) {
-                // one arm raised in a small wave/celebration
                 px(-7f, 9f, 2.4f, 5f, shirt)
                 px(-7f, 14f, 2.2f, 2f, skin)
                 val wave = if (frameA) 0f else -1f
@@ -450,38 +625,34 @@ private fun drawPixelCharacter(
         }
     }
 
-    // neck + head
     px(-1.4f, 8f, 2.8f, 1.6f, skin)
     px(-4.5f, 1f, 9f, 7.4f, skin)
-    // ears
     px(-5.2f, 4f, 0.9f, 2f, skin)
     px(4.3f, 4f, 0.9f, 2f, skin)
-    // hair styles by agent index
     when (index % 4) {
-        0 -> { // cap of hair
+        0 -> {
             px(-4.8f, 0f, 9.6f, 2.2f, hair)
             px(-4.8f, 2.2f, 1.2f, 2f, hair)
             px(3.6f, 2.2f, 1.2f, 2f, hair)
         }
-        1 -> { // bun
+        1 -> {
             px(-4.8f, 0.6f, 9.6f, 1.8f, hair)
             px(-4.8f, 2.4f, 1.2f, 2.4f, hair)
             px(3.6f, 2.4f, 1.2f, 2.4f, hair)
             pcirc(3.6f, 0f, 1.8f, hair)
         }
-        2 -> { // spiky
+        2 -> {
             px(-4.8f, 1f, 9.6f, 1.6f, hair)
             px(-4f, 0f, 1.4f, 1.2f, hair)
             px(-1f, -0.4f, 1.4f, 1.6f, hair)
             px(2f, 0f, 1.4f, 1.2f, hair)
         }
-        else -> { // long sides
+        else -> {
             px(-4.8f, 0.4f, 9.6f, 2f, hair)
             px(-5.1f, 2.4f, 1.6f, 6f, hair)
             px(3.5f, 2.4f, 1.6f, 6f, hair)
         }
     }
-    // eyes (blink when idle)
     val blink = status == KayaRobotStatus.IDLE && (phase * 3f) % 1f < 0.07f
     if (blink) {
         px(-3f, 4.6f, 1.8f, 0.5f, dark)
@@ -492,24 +663,20 @@ private fun drawPixelCharacter(
         px(-2.5f, 4.4f, 0.4f, 0.4f, Color.White)
         px(2f, 4.4f, 0.4f, 0.4f, Color.White)
     }
-    // glasses for the reading agents
     if (agentId == KayaAgents.RESEARCH.id || agentId == KayaAgents.MEMORY.id) {
         px(-3.4f, 3.8f, 2.3f, 0.5f, dark)
         px(1.1f, 3.8f, 2.3f, 0.5f, dark)
         px(-3.4f, 5.8f, 2.3f, 0.5f, dark)
         px(1.1f, 5.8f, 2.3f, 0.5f, dark)
     }
-    // headset for the voice agent
     if (agentId == KayaAgents.VOICE.id) {
         px(-5.2f, 0.8f, 10.4f, 1f, dark)
         px(-5.4f, 3.4f, 1.6f, 2.6f, dark)
         px(3.8f, 3.4f, 1.6f, 2.6f, dark)
         px(3.2f, 6.4f, 1.4f, 1f, dark)
     }
-    // blush
     px(-4.2f, 5.6f, 1.4f, 0.9f, Color(0xFFFF9DB0).copy(alpha = 0.55f))
     px(2.8f, 5.6f, 1.4f, 0.9f, Color(0xFFFF9DB0).copy(alpha = 0.55f))
-    // mouth by status
     when (status) {
         KayaRobotStatus.WORKING -> px(-1f, 6.8f, 2f, 1.1f, Color(0xFF7A3049))
         KayaRobotStatus.DONE -> {

@@ -83,6 +83,10 @@ sealed interface KayaAgentEvent {
     data class StepDone(val step: KayaAgentStep, val result: String, val durationMs: Long) : KayaAgentEvent
     data class StepFailed(val step: KayaAgentStep, val error: String) : KayaAgentEvent
     data class TaskDone(val summary: String) : KayaAgentEvent
+    /** Agents are gathering in the Meeting Room (and walking there in the office). */
+    data class MeetingStarted(val attendees: List<KayaAgentDef>) : KayaAgentEvent
+    /** Meeting finished; [minutes] is the review + plan the host produced. */
+    data class MeetingEnded(val minutes: String) : KayaAgentEvent
 }
 
 /**
@@ -101,13 +105,13 @@ object KayaAgentOrchestrator {
         if (has("khabar", "news", "latest", "mausam", "weather", "score", "research", "search", "internet par", "taaza", "aaj ka")) {
             steps += KayaAgentStep("research", "Web par taaza jaankari dhoondna", KayaAgents.RESEARCH, task, listOf("plan"))
         }
-        if (has("battery", "storage", "ram", "device", "phone ki jaankari", "phone health", "temperature", "garam", "network", "internet connectivity")) {
+        if (has("battery", "storage", "ram", "device", "phone ki jaankari", "phone health", "temperature", "garam", "network", "internet connectivity", "improve", "sudhaar", "behtar banao")) {
             steps += KayaAgentStep("device", "Device ki asal jaankari lena", KayaAgents.DEVICE, task, listOf("plan"))
         }
         if (has("dekho", "dikhao", "kaisa lag", "photo", "camera me kya", "haath me kya", "label padho", "tasveer")) {
             steps += KayaAgentStep("vision", "Camera/photo frame dekhna", KayaAgents.VISION, task, listOf("plan"))
         }
-        if (has("yaad", "memory", "pehle bataya", "pichli baat", "interview ka kya")) {
+        if (has("yaad", "memory", "pehle bataya", "pichli baat", "interview ka kya", "improve", "sudhaar", "behtar banao")) {
             steps += KayaAgentStep("memory", "Saved yaadein dhoondna", KayaAgents.MEMORY, task, listOf("plan"))
         }
         if (has("banking", "bank app", "upi app", "phonepe", "paytm", "google pay", "gpay", "bhim", "payment app")) {
@@ -118,9 +122,26 @@ object KayaAgentOrchestrator {
         }
 
         val workerIds = steps.map { it.id }.filter { it != "plan" }
+        // Multi-agent work gets a mid-task Meeting Room review: every worker
+        // reports what it did, failures get a sudhaar plan, and only then does
+        // the Voice Bot speak the final summary. A task that explicitly says
+        // "meeting" gets one even with a single worker.
+        val wantMeeting = workerIds.size >= 2 || has("meeting")
+        val voiceDeps = mutableListOf<String>()
+        if (wantMeeting) {
+            val meetingDeps = workerIds.ifEmpty { listOf("plan") }
+            steps += KayaAgentStep(
+                "meeting", "Meeting Room mein sab milkar review aur plan", KayaAgents.PLANNER, task,
+                dependsOn = meetingDeps,
+            )
+            voiceDeps += meetingDeps
+            voiceDeps += "meeting"
+        } else {
+            voiceDeps += workerIds.ifEmpty { listOf("plan") }
+        }
         steps += KayaAgentStep(
             "voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, task,
-            dependsOn = workerIds.ifEmpty { listOf("plan") },
+            dependsOn = voiceDeps,
         )
         return KayaTaskPlan(task = task, steps = steps)
     }
@@ -139,6 +160,12 @@ object KayaAgentOrchestrator {
 
         coroutineScope {
             for (layer in plan.layers()) {
+                val meetingStep = layer.firstOrNull { it.id == "meeting" }
+                if (meetingStep != null) {
+                    val attendees = listOf(KayaAgents.PLANNER) +
+                        plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" }.map { it.agent }
+                    onEvent(KayaAgentEvent.MeetingStarted(attendees.distinctBy { it.id }))
+                }
                 val jobs = layer.map { step ->
                     async(Dispatchers.IO) {
                         // Handoffs from each dependency to this agent.
@@ -163,6 +190,9 @@ object KayaAgentOrchestrator {
                     }
                 }
                 jobs.awaitAll()
+                if (meetingStep != null) {
+                    onEvent(KayaAgentEvent.MeetingEnded(results["meeting"].orEmpty()))
+                }
             }
         }
 
@@ -183,6 +213,9 @@ object KayaAgentOrchestrator {
         speakAnswer: Boolean,
         results: Map<String, String>,
     ): String {
+        if (step.id == "meeting") {
+            return meetingMinutes(context, originalTask, results)
+        }
         return when (step.agent.id) {
         KayaAgents.PLANNER.id -> {
             val plan = plan(originalTask)
@@ -290,5 +323,99 @@ object KayaAgentOrchestrator {
         }
         else -> "Is task ke liye koi specialist agent nahi mila."
         }
+    }
+
+    /**
+     * Meeting Room review hosted by the Planner Bot: every worker reports in its
+     * own words what it actually did (real results only), failures get an explicit
+     * sudhaar/next-step plan, and the minutes are saved to memory so the next
+     * task's Memory Bot can find them. No invented progress is ever minuted.
+     */
+    private fun meetingMinutes(context: Context, task: String, results: Map<String, String>): String {
+        val lines = mutableListOf<String>()
+        lines += "Meeting Room minutes — topic: ${task.take(120)}"
+        lines += "Planner Bot (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
+        val failures = mutableListOf<String>()
+        results.entries.forEach { (id, result) ->
+            if (id == "voice" || id == "meeting") return@forEach
+            val agent = KayaAgents.byId(id)
+            if (result.startsWith("Kaam nahi ho paya")) {
+                failures += agent.name
+                lines += "${agent.name} bola: mera hissa fail hua ($result) — isey dobara sahi tareeke se karna hoga, andaza bilkul nahi lagana hai."
+            } else {
+                lines += "${agent.name} bola: ${result.take(150)}"
+            }
+        }
+        runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = false) }.getOrNull()?.let { snap ->
+            lines += "Planner Bot ne phone bhi check kiya: battery ${snap.batteryLevelPercent ?: "?"}%, storage free ${KayaDeviceAwareness.formatBytes(snap.storageAvailableBytes)}."
+        }
+        val memoryCount = runCatching { MemoryStore(context).all().size }.getOrDefault(0)
+        lines += "Memory Bot bola: filhaal $memoryCount saved yaadein hain — ye meeting minutes bhi save ho rahe hain taaki agli baar kaam aayein."
+        if (results.values.any { "frame abhi nahi mila" in it }) {
+            lines += "Sudhaar plan (Vision): pehle photo select karo ya Live Video se frame bhejo, tab Vision Bot asal mein dekh payega — bina frame ke andaza nahi lagayenge."
+        }
+        if (failures.isEmpty()) {
+            lines += "Agla plan: sab hisse ho gaye — Voice Bot final summary sunayega aur mili hui jaankari user ke sawal se jodkar jawab hoga."
+        } else {
+            lines += "Sudhaar plan: ${failures.joinToString(", ")} ke fail hisso ko dobara sahi tareeke se try karo (sahi model/backend select karke), phir dobara meeting mein review karo. Jab tak hissa asal mein na ho, user ko saaf batao ki wo hissa nahi ho paya."
+        }
+        val minutes = lines.joinToString("\n").take(1_400)
+        runCatching {
+            MemoryStore(context).add("Meeting (${task.take(60)}): " + lines.drop(2).joinToString(" | ").take(360))
+        }
+        return minutes
+    }
+
+    /**
+     * Manual Meeting Room session (no full task): Planner, Device, Memory aur
+     * Voice agents asal phone/memory data ke saath baithte hain, review aur
+     * sudhaar-plan banate hain, minutes memory mein save karte hain, aur Voice
+     * Bot plan suna sakta hai. Sab reports asal checks se aati hain.
+     */
+    suspend fun runMeeting(
+        context: Context,
+        topic: String,
+        speakAnswer: Boolean = true,
+        onEvent: (KayaAgentEvent) -> Unit,
+    ): String {
+        val app = context.applicationContext
+        val cleanTopic = topic.ifBlank { "assistant ko improve karna hai" }
+        onEvent(KayaAgentEvent.TaskStarted("Meeting: $cleanTopic"))
+        val results = mutableMapOf<String, String>()
+
+        suspend fun runWorker(step: KayaAgentStep): String {
+            onEvent(KayaAgentEvent.StepStarted(step))
+            val startedAt = System.currentTimeMillis()
+            return try {
+                val result = runStep(app, step, cleanTopic, null, speakAnswer, results)
+                results[step.id] = result
+                onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
+                result
+            } catch (e: Exception) {
+                val msg = e.message?.take(180) ?: e.javaClass.simpleName
+                results[step.id] = "Kaam nahi ho paya: $msg"
+                onEvent(KayaAgentEvent.StepFailed(step, msg))
+                msg
+            }
+        }
+
+        runWorker(KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, cleanTopic))
+        runWorker(KayaAgentStep("device", "Device ki asal jaankari lena", KayaAgents.DEVICE, cleanTopic))
+        runWorker(KayaAgentStep("memory", "Saved yaadein dhoondna", KayaAgents.MEMORY, cleanTopic))
+
+        val attendees = listOf(KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.VOICE)
+        onEvent(KayaAgentEvent.MeetingStarted(attendees))
+        val meetingStep = KayaAgentStep(
+            "meeting", "Meeting Room mein sab milkar review aur plan", KayaAgents.PLANNER, cleanTopic,
+            dependsOn = listOf("plan", "device", "memory"),
+        )
+        val minutes = runWorker(meetingStep)
+        onEvent(KayaAgentEvent.MeetingEnded(minutes))
+
+        if (speakAnswer) {
+            runWorker(KayaAgentStep("voice", "Final jawab awaaz mein sunana", KayaAgents.VOICE, cleanTopic, dependsOn = listOf("meeting")))
+        }
+        onEvent(KayaAgentEvent.TaskDone(minutes.take(600)))
+        return minutes
     }
 }
