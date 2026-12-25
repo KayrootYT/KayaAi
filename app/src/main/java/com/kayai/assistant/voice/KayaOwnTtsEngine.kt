@@ -1,6 +1,7 @@
 package com.kayai.assistant.voice
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -73,7 +74,7 @@ class KayaOwnTtsEngine(context: Context) {
         val units = KayaSpeechText.plan(text.take(3_900), relativeStyle, baseRate, basePitch)
         if (units.isEmpty()) return false
 
-        val backend = prefs.getString(KEY_BACKEND, VALUE_OWN) ?: VALUE_OWN
+        val backend = resolveBackend(prefs)
         val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
         val trackRate = when (backend) {
             VALUE_CLOUD -> KayaCloudTts.SAMPLE_RATE
@@ -321,6 +322,28 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
         const val KEY_BACKEND = "tts_backend"
+        private const val KEY_TTS_DEFAULT_GOOGLE_V2 = "tts_default_google_v2"
+
+        /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+        fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
+            if (!alreadyMigrated) VALUE_CLOUD else current ?: VALUE_CLOUD
+
+        /**
+         * Resolves the TTS backend, applying the one-time Google-Cloud default
+         * migration once. Kaya's own voice is under training/development, so it
+         * is only used when the user explicitly selects it in Voice Studio.
+         */
+        fun resolveBackend(prefs: SharedPreferences): String {
+            val alreadyMigrated = prefs.getBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, false)
+            val resolved = migratedDefault(prefs.getString(KEY_BACKEND, null), alreadyMigrated)
+            if (!alreadyMigrated) {
+                prefs.edit()
+                    .putString(KEY_BACKEND, resolved)
+                    .putBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, true)
+                    .apply()
+            }
+            return resolved
+        }
         const val VALUE_OWN = "own"
         const val VALUE_CLOUD = "cloud"
         const val VALUE_BACKEND = "backend"

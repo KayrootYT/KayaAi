@@ -8,17 +8,38 @@ import java.io.File
  * The live pipeline is intentionally single-backend: Kaya's own trained CTC model.
  * Android SpeechRecognizer is never used as a hidden fallback.
  */
-/** User-selectable speech-to-text backend: own offline model vs Gemini cloud. */
+/**
+ * User-selectable speech-to-text backend.
+ *
+ * Default is Google Gemini Cloud: Kaya's own offline model is still UNDER
+ * TRAINING (development), so it must never be the silent default on a fresh
+ * or updated install. The own/backend options stay available in Voice Studio
+ * for development/testing, clearly labelled as under training.
+ */
 object KayaSttBackend {
     const val PREFS = "kayai_voice_studio"
     const val KEY = "stt_backend"
     const val OWN = "own"
     const val CLOUD = "cloud"
     const val KAYA_API = "kaya_api"
+    private const val KEY_DEFAULT_GOOGLE_V2 = "stt_default_google_v2"
 
-    fun read(context: Context): String =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, OWN) ?: OWN
+    /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+    fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
+        if (!alreadyMigrated) CLOUD else current ?: CLOUD
+
+    fun read(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val alreadyMigrated = prefs.getBoolean(KEY_DEFAULT_GOOGLE_V2, false)
+        val resolved = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
+        if (!alreadyMigrated) {
+            prefs.edit()
+                .putString(KEY, resolved)
+                .putBoolean(KEY_DEFAULT_GOOGLE_V2, true)
+                .apply()
+        }
+        return resolved
+    }
 
     fun isCloud(context: Context): Boolean = read(context) == CLOUD
 
