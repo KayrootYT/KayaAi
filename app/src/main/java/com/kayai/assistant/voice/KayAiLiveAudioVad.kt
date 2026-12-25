@@ -108,7 +108,7 @@ class KayAiLiveAudioVad(
             // Platform AEC for this capture session when the device offers it (safe
             // no-op wrapper otherwise). It only cancels playback echo; the echo gate
             // in processFrame still decides what counts as a barge-in.
-            echoCanceler = runCatching { KayAiAcousticEchoCanceler.attach(audio.sessionId) }.getOrNull()
+            echoCanceler = runCatching { KayAiAcousticEchoCanceler.attach(audio.audioSessionId) }.getOrNull()
             running.set(true)
             onState(State.LISTENING)
             worker = Thread({ captureLoop(audio) }, "KayaAi-Live-VAD").apply {
