@@ -120,6 +120,10 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
     // Sherpa-ONNX Android AAR is downloaded by CI into app/libs (see workflow README/docs).
     implementation(files("libs/sherpa-onnx-android.aar"))
     debugImplementation("androidx.compose.ui:ui-tooling")
