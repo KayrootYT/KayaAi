@@ -18,6 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.kayai.assistant.KayaTheme
 import com.kayai.assistant.normalizeThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -237,7 +239,7 @@ internal fun KayaRobotAvatar(
     }
 }
 
-private data class AgentUiState(
+internal data class AgentUiState(
     val status: KayaRobotStatus = KayaRobotStatus.IDLE,
     val currentWork: String = "",
     val lastResult: String = "",
@@ -256,9 +258,25 @@ internal fun KayaAgentRoomScreen() {
     val events = remember { mutableStateListOf<KayaAgentEvent>() }
     val eventChannel = remember { Channel<KayaAgentEvent>(Channel.UNLIMITED) }
 
+    var walk by remember { mutableStateOf<KayaWalkAnim?>(null) }
+    var selectedAgentId by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) {
         for (event in eventChannel) {
             events.add(event)
+            if (event is KayaAgentEvent.Handoff) {
+                walk = KayaWalkAnim(event.from.id, event.to.id, System.currentTimeMillis())
+            }
+            if (event is KayaAgentEvent.StepStarted) {
+                selectedAgentId = event.step.agent.id
+            }
+        }
+    }
+    LaunchedEffect(walk) {
+        val current = walk
+        if (current != null) {
+            delay(current.durationMs)
+            if (walk == current) walk = null
         }
     }
 
@@ -307,7 +325,7 @@ internal fun KayaAgentRoomScreen() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Har task ke liye alag chhota robot agent kaam karta hai — kai agents ek saath (parallel) bhi chal sakte hain. Neeche dikhega kisne kya kiya aur kaam kisko transfer hua.",
+                "Pixel-office style: har agent apne desk par chhota pixel character hai — typing ya reading karta hai, aur kaam transfer hone par dusre agent ke desk tak chal kar (envelope lekar) jata hai. Neeche timeline mein sab dikhega.",
                 color = colors.onSurfaceVariant,
                 fontSize = 13.sp,
             )
@@ -366,47 +384,66 @@ internal fun KayaAgentRoomScreen() {
                 color = colors.onSurfaceVariant,
             )
 
-            Text("Robots", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Pixel Office", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "Har agent ki apni desk aur character hai. Kaam karte hue typing/reading dikhega, kaam transfer hua to character chal kar dusre desk tak jayega. Kisi desk par tap karo — us agent ki detail neeche dikhegi.",
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Transparent,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, colors.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
+            ) {
+                KayaPixelOffice(
+                    states = agentStates,
+                    walk = walk,
+                    selectedId = selectedAgentId,
+                    onAgentTap = { selectedAgentId = it },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 212f),
+                )
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KayaAgents.ALL.forEach { agent ->
                     val state = agentStates[agent.id] ?: AgentUiState()
-                    val agentColor = Color(agent.colorHex)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.size(width = 118.dp, height = 168.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.surfaceVariant.copy(alpha = 0.55f))
-                            .border(1.dp, agentColor.copy(alpha = if (state.status == KayaRobotStatus.WORKING) 0.9f else 0.35f), RoundedCornerShape(18.dp))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    val isSelected = selectedAgentId == agent.id
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isSelected) Color(agent.colorHex).copy(alpha = 0.35f) else colors.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { selectedAgentId = agent.id },
                     ) {
-                        KayaRobotAvatar(
-                            color = agentColor,
-                            status = state.status,
-                            modifier = Modifier.size(72.dp),
-                        )
-                        Text(agent.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(agent.role, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
-                        Surface(shape = RoundedCornerShape(999.dp), color = statusColor(state.status).copy(alpha = 0.22f)) {
-                            Text(
-                                when (state.status) {
-                                    KayaRobotStatus.WORKING -> "Kaam kar raha…"
-                                    KayaRobotStatus.DONE -> "Ho gaya ✓"
-                                    KayaRobotStatus.ERROR -> "Error"
-                                    KayaRobotStatus.IDLE -> "Taiyaar hai"
-                                },
-                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = statusColor(state.status),
-                            )
-                        }
-                        if (state.currentWork.isNotBlank()) {
-                            Text(state.currentWork, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(statusColor(state.status)))
+                            Text(agent.name.substringBefore(" "), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
+            val selectedAgent = selectedAgentId?.let { KayaAgents.byId(it) }
+            if (selectedAgent != null) {
+                val selState = agentStates[selectedAgent.id] ?: AgentUiState()
+                Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${selectedAgent.name} — ${selectedAgent.role}", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            when (selState.status) {
+                                KayaRobotStatus.WORKING -> "Abhi kaam kar raha hai: ${selState.currentWork}"
+                                KayaRobotStatus.DONE -> "Ho gaya ✓ ${selState.lastResult}"
+                                KayaRobotStatus.ERROR -> "Error: ${selState.lastResult}"
+                                KayaRobotStatus.IDLE -> "Taiyaar hai — is task mein abhi iska kaam nahi aaya."
+                            },
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
 
             Text("Workflow — Kisne Kya Kiya, Kaam Kisko Gaya", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (events.isEmpty()) {
