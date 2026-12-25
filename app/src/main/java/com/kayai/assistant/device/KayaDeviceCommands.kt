@@ -14,17 +14,18 @@ object KayaDeviceCommands {
 
     fun brightnessPercent(text: String): Int? {
         val t = text.lowercase(Locale.ROOT)
-        if (
-            !t.contains("brightness") && !t.contains("चमक") && !t.contains("chamak") &&
-            !t.contains("roshni") && !t.contains("रोशनी") && !t.contains("screen light") &&
-            !t.contains("display light") && !t.contains("phone light") && !t.contains("फोन की लाइट") &&
-            !t.contains("स्क्रीन की रोशनी")
-        ) return null
-        extractPercent(t)?.let { return it }
-        return when {
-            listOf("kam", "कम", "low", "dim", "घटा", "घटाओ", "down").any { it in t } -> 25
-            listOf("zyada", "ज्यादा", "बढ़ा", "बढ़ाओ", "high", "bright", "up").any { it in t } -> 85
-            else -> null
+        val hasBrightnessWord = t.contains("brightness") || t.contains("chamak") ||
+            t.contains("चमक") || t.contains("roshni") || t.contains("रोशनी") ||
+            t.contains("screen light") || t.contains("display light") ||
+            t.contains("phone light") || t.contains("फोन की लाइट") || t.contains("स्क्रीन की रोशनी")
+        if (!hasBrightnessWord) return null
+        val exact = extractPercent(t)
+        if (exact != null) return exact
+        if (t.contains("kam") || t.contains("कम") || t.contains("low") || t.contains("dim") ||
+            t.contains("घटा") || t.contains("down")) return 25
+        if (t.contains("zyada") || t.contains("ज्यादा") || t.contains("high") ||
+            t.contains("bright") || t.contains("बढ़ा") || t.contains("up")) return 85
+        return null
     }
 
     enum class VolumeStream { MEDIA, RING, NOTIFICATION, ALARM }
