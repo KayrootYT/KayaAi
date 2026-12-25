@@ -116,38 +116,42 @@ class KayaOwnTtsEngine(context: Context) {
                 } else null
                 val profile = neural?.profile
                 val basePitchHz = profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH
-                for (unit in units) {
+                if (useKayaApi || backend == VALUE_CLOUD) {
+                    // One network request per complete answer. The old code
+                    // called Gemini/Piper once per sentence, causing severe
+                    // latency and multiplying quota usage.
                     if (!isActive(myGen)) return@Thread
-                    val synth = FormantSynth(SAMPLE_RATE).apply {
-                        pitch = basePitchHz * unit.pitchMultiplier
-                        speed = unit.rateMultiplier.coerceIn(0.55f, 1.35f)
+                    val fullText = units.joinToString(" ") { it.text }.take(3_900)
+                    val pcm = if (useKayaApi) {
+                        val wavBytes = runBlocking {
+                            KayaVoiceApiClient(app).synthesize(fullText, "hi-IN", cloudVoice, "natural")
+                        }
+                        val parsed = parseBackendWav(wavBytes)
+                        KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                    } else {
+                        val key = cloudKey ?: error("Cloud TTS ke liye Gemini API key missing hai.")
+                        val audio = runBlocking { KayaCloudTts.synthesize(fullText, cloudVoice, key) }
+                        require(audio.pcm.size >= 160) { "Cloud TTS audio bahut chhota hai." }
+                        KayaCloudTts.resamplePcm16(audio.pcm, audio.sampleRate, trackRate)
                     }
-                    val pcm = when {
-                        useKayaApi -> {
-                            val wavBytes = runBlocking {
-                                KayaVoiceApiClient(app).synthesize(unit.text, "hi-IN", cloudVoice, "natural")
-                            }
-                            val parsed = parseBackendWav(wavBytes)
-                            KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
-                                .also { require(it.size >= 160) { "Kaya Backend ne valid audio nahi diya." } }
-                        }
-                        backend == VALUE_CLOUD -> {
-                            val key = cloudKey ?: error("Cloud TTS ke liye Gemini API key missing hai.")
-                            val audio = runBlocking { KayaCloudTts.synthesize(unit.text, cloudVoice, key) }
-                            require(audio.pcm.size >= 160) { "Cloud TTS audio bahut chhota hai." }
-                            KayaCloudTts.resamplePcm16(audio.pcm, audio.sampleRate, trackRate)
-                        }
-                        else -> {
-                            val ownPcm = runCatching {
-                                synth.synthNeural(unit.text, profile, neural?.mlp)
-                            }.getOrElse { synth.synth(unit.text) }
-                            // FormantSynth always emits 16 kHz PCM. Keep it at 16 kHz;
-                            // never feed it into a 22.05/24 kHz AudioTrack unconverted.
-                            KayaCloudTts.resamplePcm16(ownPcm, SAMPLE_RATE, trackRate)
-                        }
-                    }
+                    require(pcm.size >= 160) { "TTS audio bahut chhota hai." }
                     if (!writePcm(track, pcm, myGen)) return@Thread
-                    if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
+                } else {
+                    for (unit in units) {
+                        if (!isActive(myGen)) return@Thread
+                        val synth = FormantSynth(SAMPLE_RATE).apply {
+                            pitch = basePitchHz * unit.pitchMultiplier
+                            speed = unit.rateMultiplier.coerceIn(0.55f, 1.35f)
+                        }
+                        val ownPcm = runCatching {
+                            synth.synthNeural(unit.text, profile, neural?.mlp)
+                        }.getOrElse { synth.synth(unit.text) }
+                        // FormantSynth always emits 16 kHz PCM. Keep it at 16 kHz;
+                        // never feed it into a 22.05/24 kHz AudioTrack unconverted.
+                        val pcm = KayaCloudTts.resamplePcm16(ownPcm, SAMPLE_RATE, trackRate)
+                        if (!writePcm(track, pcm, myGen)) return@Thread
+                        if (unit.pauseAfterMs > 0 && !sleepWhileActive(unit.pauseAfterMs.toLong(), myGen)) return@Thread
+                    }
                 }
                 if (isActive(myGen)) {
                     // In MODE_STREAM, stop() lets already-written audio finish before halting.

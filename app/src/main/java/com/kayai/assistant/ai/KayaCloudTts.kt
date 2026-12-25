@@ -124,7 +124,10 @@ object KayaCloudTts {
         apiKey: String,
         model: String = DEFAULT_MODEL,
     ): Synthesized {
-        val available = KayaCloudStt.listAvailableModels(apiKey)
+        // Do not fetch the complete Gemini model catalog before every spoken
+        // response. That request can add 15-30 seconds to TTS. Static models
+        // are tried in order and 404 fallback remains available.
+        val available = emptyList<String>()
         val models = orderTtsModels(model, available)
         var lastError: Throwable? = null
         for (candidate in models) {

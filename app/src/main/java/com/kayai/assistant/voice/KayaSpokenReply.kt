@@ -6,6 +6,7 @@ import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import kotlin.coroutines.resume
 
 /**
@@ -80,6 +81,13 @@ object KayaSpokenReply {
                     if (local == null) {
                         resumeOnce(false)
                         return@TextToSpeech
+                    }
+                    // Prefer Hindi pronunciation, but do not fail if this
+                    // device has only an English/system voice installed.
+                    val hindi = runCatching { local.setLanguage(Locale("hi", "IN")) }
+                        .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                    if (hindi == TextToSpeech.LANG_NOT_SUPPORTED || hindi == TextToSpeech.LANG_MISSING_DATA) {
+                        runCatching { local.setLanguage(Locale.getDefault()) }
                     }
                     local.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) = Unit
