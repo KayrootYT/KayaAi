@@ -1,8 +1,6 @@
 package com.kayai.assistant.agent
 
 import android.content.Context
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVisionClient
@@ -14,9 +12,8 @@ import com.kayai.assistant.device.KayaDeviceAwareness
 import com.kayai.assistant.device.KayaInstalledAppsScanner
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaModelStore
-import com.kayai.assistant.voice.KayaOwnTtsEngine
+import com.kayai.assistant.voice.KayaSpokenReply
 import com.kayai.assistant.voice.LocalVoiceLearningStore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -431,104 +428,17 @@ object KayaAgentOrchestrator {
                     .ifBlank { "Ho gaya." }
                     .take(1_500)
             }
-            val engine = KayaOwnTtsEngine(context)
-            var spoken = false
-            try {
-                spoken = withTimeoutOrNull(60_000L) {
-                    suspendCancellableCoroutine { cont ->
-                        var resumed = false
-                        fun resumeOnce(value: Boolean) {
-                            if (cont.isActive && !resumed) {
-                                resumed = true
-                                cont.resume(value)
-                            }
-                        }
-                        val started = engine.speak(
-                            textToSpeak,
-                            finished = { resumeOnce(true) },
-                            failed = { resumeOnce(false) },
-                        )
-                        if (!started) resumeOnce(false)
-                        cont.invokeOnCancellation { engine.stop() }
-                    }
-                } ?: false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                spoken = false
-            } finally {
-                engine.release()
-            }
+            val spoken = KayaSpokenReply.speak(context, textToSpeak)
             if (spoken) {
                 "Jawab awaaz mein suna diya."
             } else {
-                val deviceSpoken = speakViaDeviceTts(context, textToSpeak)
-                if (deviceSpoken) {
-                    "Google awaaz nahi mili, isliye device awaaz se jawab suna diya. (Awaaz ke liye Voice Studio mein Google key/model check karo - jawab terminal mein bhi likha hai.)"
-                } else {
-                    "Awaaz bilkul nahi nikli (Google awaaz fail + device awaaz bhi fail) - jawab screen aur terminal mein likha hai. Voice Studio > Test Voice se awaaz check karo."
-                }
+                "Awaaz bilkul nahi nikli (Google awaaz fail + device awaaz bhi fail) - jawab screen aur terminal mein likha hai. Voice Studio > Test Voice se awaaz check karo."
             }
         }
         KayaAgents.TRAINER.id -> trainerReport(context, originalTask, results)
         KayaAgents.MANAGER.id -> managerPlan(context, originalTask)
         else -> "Is task ke liye koi specialist agent nahi mila."
         }
-    }
-
-    /**
-     * Audible fallback for the Agent Room voice step only: if the selected
-     * Google cloud voice fails (key/model/network), speak the same answer with
-     * the device's installed speech voice so the user always HEARs a reply when
-     * they typed a task in the room. Returns true only on a real onDone.
-     */
-    private suspend fun speakViaDeviceTts(context: Context, text: String): Boolean {
-        val app = context.applicationContext
-        return withTimeoutOrNull(50_000L) {
-            suspendCancellableCoroutine { cont ->
-                var tts: TextToSpeech? = null
-                var resumed = false
-                fun resumeOnce(value: Boolean) {
-                    if (cont.isActive && !resumed) {
-                        resumed = true
-                        runCatching { tts?.stop() }
-                        runCatching { tts?.shutdown() }
-                        cont.resume(value)
-                    }
-                }
-                val engine = TextToSpeech(app) { status ->
-                    if (status != TextToSpeech.SUCCESS) {
-                        resumeOnce(false)
-                        return@TextToSpeech
-                    }
-                    val local = tts
-                    if (local == null) {
-                        resumeOnce(false)
-                        return@TextToSpeech
-                    }
-                    local.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
-                        override fun onDone(utteranceId: String?) {
-                            resumeOnce(true)
-                        }
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            resumeOnce(false)
-                        }
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            resumeOnce(false)
-                        }
-                    })
-                    val result = local.speak(text.take(1_200), TextToSpeech.QUEUE_FLUSH, null, "kaya-agent-voice")
-                    if (result != TextToSpeech.SUCCESS) resumeOnce(false)
-                }
-                tts = engine
-                cont.invokeOnCancellation {
-                    runCatching { engine.stop() }
-                    runCatching { engine.shutdown() }
-                }
-            }
-        } ?: false
     }
 
     /**
