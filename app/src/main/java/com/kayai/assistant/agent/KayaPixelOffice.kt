@@ -207,10 +207,7 @@ internal fun KayaPixelOffice(
                 CornerRadius(6f * px),
                 style = Stroke(1.4f * px),
             )
-            signPaint.textSize = 8f * px
-            drawContext.canvas.nativeCanvas.drawText(
-                room.name, (room.x + 8f) * px, (room.y + 11f) * px, signPaint,
-            )
+
         }
         // doors between stacked room rows (gaps at y86-90, y170-174, y248-252)
         listOf(57f, 170f, 283f).forEach { doorX ->
@@ -434,6 +431,14 @@ internal fun KayaPixelOffice(
                     )
                 }
             }
+        }
+
+        // Room signs redrawn on top of desks/bubbles so labels stay readable.
+        signPaint.textSize = 8f * px
+        ROOMS.forEach { room ->
+            drawContext.canvas.nativeCanvas.drawText(
+                room.name, (room.x + 8f) * px, (room.y + 11f) * px, signPaint,
+            )
         }
 
         // ---- Meeting Room table + seated attendees ----
