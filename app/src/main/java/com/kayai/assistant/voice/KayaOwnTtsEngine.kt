@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
 import com.kayai.assistant.ai.KayaCloudTts
+import com.kayai.assistant.ai.KayaSarvamTts
 import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.ai.KayAiVoiceProfile
@@ -83,6 +84,7 @@ class KayaOwnTtsEngine(context: Context) {
         val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
         val trackRate = when (backend) {
             VALUE_CLOUD -> KayaCloudTts.SAMPLE_RATE
+            VALUE_SARVAM -> KayaSarvamTts.SAMPLE_RATE
             VALUE_BACKEND -> 22_050
             else -> SAMPLE_RATE
         }
@@ -114,20 +116,31 @@ class KayaOwnTtsEngine(context: Context) {
                 val cloudKey = if (backend == VALUE_CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
+                val sarvamKey = if (backend == VALUE_SARVAM) {
+                    runCatching { SecureSecretStore(app).get("sarvam.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else null
                 val profile = neural?.profile
                 val basePitchHz = profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH
-                if (useKayaApi || backend == VALUE_CLOUD) {
+                if (useKayaApi || backend == VALUE_CLOUD || backend == VALUE_SARVAM) {
                     // One network request per complete answer. The old code
                     // called Gemini/Piper once per sentence, causing severe
                     // latency and multiplying quota usage.
                     if (!isActive(myGen)) return@Thread
-                    val fullText = units.joinToString(" ") { it.text }.take(3_900)
+                    val fullText = units.joinToString(" ") { it.text }.take(
+                        if (backend == VALUE_SARVAM) 2_500 else 3_900
+                    )
                     val pcm = if (useKayaApi) {
                         val wavBytes = runBlocking {
                             KayaVoiceApiClient(app).synthesize(fullText, "hi-IN", cloudVoice, "natural")
                         }
                         val parsed = parseBackendWav(wavBytes)
                         KayaCloudTts.resamplePcm16(parsed.first, parsed.second, trackRate)
+                    } else if (backend == VALUE_SARVAM) {
+                        val key = sarvamKey ?: error("Sarvam API key saved nahi hai.")
+                        val speaker = prefs.getString(KEY_SARVAM_VOICE, DEFAULT_SARVAM_VOICE)
+                            ?: DEFAULT_SARVAM_VOICE
+                        val audio = runBlocking { KayaSarvamTts.synthesize(fullText, key, speaker) }
+                        KayaCloudTts.resamplePcm16(audio.pcm, audio.sampleRate, trackRate)
                     } else {
                         val key = cloudKey ?: error("Cloud TTS ke liye Gemini API key missing hai.")
                         val audio = runBlocking { KayaCloudTts.synthesize(fullText, cloudVoice, key) }
@@ -373,9 +386,12 @@ class KayaOwnTtsEngine(context: Context) {
 
         const val VALUE_OWN = "own"
         const val VALUE_CLOUD = "cloud"
+        const val VALUE_SARVAM = "sarvam"
         const val VALUE_BACKEND = "backend"
         const val KEY_CLOUD_VOICE = "tts_cloud_voice"
         const val DEFAULT_CLOUD_VOICE = "Kore"
+        const val KEY_SARVAM_VOICE = "tts_sarvam_voice"
+        const val DEFAULT_SARVAM_VOICE = "simran_enhi_companion"
         private const val KEY_CLOUD_QUOTA_UNTIL = "tts_cloud_quota_until"
         private const val CLOUD_QUOTA_COOLDOWN_MS = 10 * 60 * 1000L
         const val DEFAULT_BASE_RATE = 0.94f
