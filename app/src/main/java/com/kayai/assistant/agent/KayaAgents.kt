@@ -331,7 +331,7 @@ object KayaAgentOrchestrator {
      * sudhaar/next-step plan, and the minutes are saved to memory so the next
      * task's Memory Bot can find them. No invented progress is ever minuted.
      */
-    private fun meetingMinutes(context: Context, task: String, results: Map<String, String>): String {
+    private suspend fun meetingMinutes(context: Context, task: String, results: Map<String, String>): String {
         val lines = mutableListOf<String>()
         lines += "Meeting Room minutes — topic: ${task.take(120)}"
         lines += "Planner Bot (host): Sab apne-apne hisse ki report do — kya hua, kya baaki hai, agla plan kya hai?"
