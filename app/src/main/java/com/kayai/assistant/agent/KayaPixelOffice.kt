@@ -63,9 +63,11 @@ private val SEAT_X = floatArrayOf(57f, 141f, 36f, 279f, 191f, 166f, 80f, 279f)
 private val SEAT_TOP = floatArrayOf(28f, 28f, 196f, 28f, 28f, 196f, 196f, 196f)
 private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f)
 private val SEAT_IS_TOP = booleanArrayOf(true, true, false, true, true, false, false, false)
+private val AGENT_ROOM = intArrayOf(0, 1, 3, 2, 1, 4, 3, 5)
+private val ROOM_CENTER_X = floatArrayOf(57f, 166f, 57f, 279f, 166f, 166f, 57f, 279f)
 private val MEET_TOP_X = floatArrayOf(122f, 156f, 190f, 224f)
 private val MEET_BOT_X = floatArrayOf(122f, 156f, 190f, 224f)
-private const val MEET_TOP_Y = 104f
+private const val MEET_TOP_Y = 110f
 private const val MEET_BOT_Y = 154f
 
 private fun deskPos(index: Int): Offset = Offset(SEAT_X[index], SEAT_TOP[index] + 20f)
@@ -186,18 +188,9 @@ internal fun KayaPixelOffice(
                 style = Stroke(1.4f * px),
             )
             signPaint.textSize = 8f * px
-            if (room.name == "MEETING ROOM") {
-                val prevAlign = signPaint.textAlign
-                signPaint.textAlign = Paint.Align.CENTER
-                drawContext.canvas.nativeCanvas.drawText(
-                    room.name, (room.x + room.w / 2f) * px, (room.y + 11f) * px, signPaint,
-                )
-                signPaint.textAlign = prevAlign
-            } else {
-                drawContext.canvas.nativeCanvas.drawText(
-                    room.name, (room.x + 8f) * px, (room.y + 11f) * px, signPaint,
-                )
-            }
+            drawContext.canvas.nativeCanvas.drawText(
+                room.name, (room.x + 8f) * px, (room.y + 11f) * px, signPaint,
+            )
         }
         // doors: top rooms -> hall (bottom edge), bottom rooms -> hall (top edge)
         listOf(57f, 166f, 279f).forEach { doorX ->
@@ -493,12 +486,27 @@ internal fun KayaPixelOffice(
                 SEAT_IS_TOP[fromIndex] -> 112f
                 else -> 160f
             }
-            val pts = listOf(
-                startPos,
-                Offset(startPos.x, laneY),
-                Offset(endPos.x, laneY),
-                endPos,
+            val startDoor = Offset(
+                ROOM_CENTER_X[fromIndex],
+                if (SEAT_IS_TOP[fromIndex]) 90f else 176f,
             )
+            val endDoor = Offset(
+                ROOM_CENTER_X[toIndex],
+                if (SEAT_IS_TOP[toIndex]) 90f else 176f,
+            )
+            val sameRoom = !walk.toMeeting && !walk.fromMeeting && AGENT_ROOM[fromIndex] == AGENT_ROOM[toIndex]
+            val pts = if (sameRoom) {
+                listOf(startPos, endPos)
+            } else {
+                buildList {
+                    add(startPos)
+                    if (!walk.fromMeeting) add(startDoor)
+                    add(Offset(if (walk.fromMeeting) startPos.x else startDoor.x, laneY))
+                    add(Offset(if (walk.toMeeting) endPos.x else endDoor.x, laneY))
+                    if (!walk.toMeeting) add(endDoor)
+                    add(endPos)
+                }
+            }
             val segs = pts.zipWithNext { a, b -> hypot(b.x - a.x, b.y - a.y) }
             val total = segs.sum().coerceAtLeast(0.01f)
             var remaining = total * progress
