@@ -254,8 +254,8 @@ internal fun KayaPixelOffice(
             circ(x + 4f, y + 4f, 5f, Color(0xFF357F4E))
             circ(x, y, 6f, Color(0xFF47AC6A))
         }
-        plant(14f, 104f)
-        plant(326f, 104f)
+        plant(14f, 116f)
+        plant(326f, 116f)
         plant(14f, 160f)
         plant(326f, 160f)
 
