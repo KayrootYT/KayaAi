@@ -1630,6 +1630,8 @@ private fun OnlineAiModelsTab() {
     var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
     var selectedTts by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN) ?: KayaOwnTtsEngine.VALUE_OWN) }
+    var cloudVoiceName by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
+    var cloudVoiceMenu by remember { mutableStateOf(false) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
@@ -1642,7 +1644,7 @@ private fun OnlineAiModelsTab() {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("Speech recognition (STT)", fontWeight = FontWeight.SemiBold)
                 Text("Jo provider aapki baat sun kar text banayega.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Kaya Offline", accent = colors.primary, active = selectedStt == "offline", onClick = {
                         selectedStt = "offline"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
@@ -1664,7 +1666,7 @@ private fun OnlineAiModelsTab() {
                 }
                 Text("Speech generation (TTS)", fontWeight = FontWeight.SemiBold)
                 Text("Jo provider Kaya ki awaaz generate karega. STT aur TTS alag-alag select hote hain.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Kaya Offline", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
                         selectedTts = KayaOwnTtsEngine.VALUE_OWN
                         voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
@@ -1679,6 +1681,32 @@ private fun OnlineAiModelsTab() {
                         voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
                         status = "Kaya API TTS selected. Server TTS readiness required."
                     })
+                }
+                if (selectedTts == KayaOwnTtsEngine.VALUE_CLOUD) {
+                    Box {
+                        val voice = KayaCloudTts.voiceByName(cloudVoiceName)
+                        OutlinedButton(onClick = { cloudVoiceMenu = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Text(if (voice != null) "${voice.name} • ${voice.gender} — ${voice.description}" else cloudVoiceName, maxLines = 1)
+                        }
+                        DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
+                            Text("Female voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            KayaCloudTts.FEMALE_VOICES.forEach { item ->
+                                DropdownMenuItem(text = { Text("${item.name} — ${item.description}") }, onClick = {
+                                    cloudVoiceName = item.name
+                                    voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, item.name).apply()
+                                    cloudVoiceMenu = false
+                                })
+                            }
+                            Text("Male voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            KayaCloudTts.MALE_VOICES.forEach { item ->
+                                DropdownMenuItem(text = { Text("${item.name} — ${item.description}") }, onClick = {
+                                    cloudVoiceName = item.name
+                                    voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, item.name).apply()
+                                    cloudVoiceMenu = false
+                                })
+                            }
+                        }
+                    }
                 }
                 KayaTag(
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
