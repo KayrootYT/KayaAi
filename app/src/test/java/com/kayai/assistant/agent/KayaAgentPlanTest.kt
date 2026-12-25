@@ -113,6 +113,10 @@ class KayaAgentPlanTest {
     fun fiveFreeAgentsExistWithNoFixedSpecialty() {
         assertEquals(5, KayaAgents.FREE_ROAMERS.size)
         assertEquals(listOf("free1", "free2", "free3", "free4", "free5"), KayaAgents.FREE_ROAMERS.map { it.id })
+        assertEquals(
+            listOf("Jugadu (Free)", "Raju (Free)", "Babli (Free)", "Kanha (Free)", "Shanti (Free)"),
+            KayaAgents.FREE_ROAMERS.map { it.name },
+        )
         assertTrue(KayaAgents.FREE_ROAMERS.all { it in KayaAgents.ALL })
         assertTrue(KayaAgentOrchestrator.FREE_ROAM_LINES.isNotEmpty())
     }

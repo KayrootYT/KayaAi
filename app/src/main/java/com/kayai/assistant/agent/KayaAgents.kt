@@ -47,11 +47,11 @@ object KayaAgents {
     val TRAINER = KayaAgentDef("trainer", "Guru (Trainer)", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
     // Free agents: no fixed specialty task at all. They roam the office on their
     // own will, visit whoever is working, chat, and join meetings to listen in.
-    val FREE1 = KayaAgentDef("free1", "Flick (Free)", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
-    val FREE2 = KayaAgentDef("free2", "Roam (Free)", "Free agent - koi fixed task nahi, office mein ghumta hai", 0xFFB6FF3C)
-    val FREE3 = KayaAgentDef("free3", "Pip (Free)", "Free agent - koi fixed task nahi, sabse baat karta hai", 0xFFFF7A59)
-    val FREE4 = KayaAgentDef("free4", "Echo (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
-    val FREE5 = KayaAgentDef("free5", "Zen (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
+    val FREE1 = KayaAgentDef("free1", "Jugadu (Free)", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
+    val FREE2 = KayaAgentDef("free2", "Raju (Free)", "Free agent - koi fixed task nahi, office mein ghumta hai", 0xFFB6FF3C)
+    val FREE3 = KayaAgentDef("free3", "Babli (Free)", "Free agent - koi fixed task nahi, sabse baat karta hai", 0xFFFF7A59)
+    val FREE4 = KayaAgentDef("free4", "Kanha (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
+    val FREE5 = KayaAgentDef("free5", "Shanti (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
     val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
 
