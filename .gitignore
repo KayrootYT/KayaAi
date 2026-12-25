@@ -15,3 +15,4 @@ keystore.properties
 __pycache__/
 *.py[cod]
 app/libs/sherpa-onnx-android.aar
+backend/models/
