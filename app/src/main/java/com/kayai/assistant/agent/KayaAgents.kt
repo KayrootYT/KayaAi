@@ -54,7 +54,10 @@ object KayaAgents {
     val FREE4 = KayaAgentDef("free4", "Kanha (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
     val FREE5 = KayaAgentDef("free5", "Shanti (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
-    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, ARJUN, FREE1, FREE2, FREE3, FREE4, FREE5)
+    // Arjun is a direct voice alias requested by the user, not an extra
+    // group/free-roaming seat. Keeping him out of ALL preserves the existing
+    // 15-agent group contract.
+    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
 
     /** The five free-roaming agents with no fixed task. */
     val FREE_ROAMERS: List<KayaAgentDef> = listOf(FREE1, FREE2, FREE3, FREE4, FREE5)
@@ -116,12 +119,12 @@ sealed interface KayaAgentEvent {
 object KayaAgentOrchestrator {
 
     /** Personal first names of all 15 agents (each name uniquely identifies one agent). */
-    private val ADDRESS_TOKENS: Map<String, KayaAgentDef> = KayaAgents.ALL.associateBy {
+    private val ADDRESS_TOKENS: Map<String, KayaAgentDef> = (KayaAgents.ALL + KayaAgents.ARJUN).associateBy {
         it.name.substringBefore(" ").lowercase(Locale.ROOT)
     }
 
     /** Role words only when explicitly qualified ("device agent", "manager bot"). */
-    private val ROLE_TOKENS: Map<String, KayaAgentDef> = KayaAgents.ALL.associateBy { it.id }
+    private val ROLE_TOKENS: Map<String, KayaAgentDef> = (KayaAgents.ALL + KayaAgents.ARJUN).associateBy { it.id }
 
     /**
      * Distinct agents addressed by personal name (or "role + agent/bot") in
