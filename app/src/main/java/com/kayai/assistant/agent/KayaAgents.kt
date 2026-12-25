@@ -177,8 +177,10 @@ object KayaAgentOrchestrator {
                 val meetingStep = layer.firstOrNull { it.id == "meeting" }
                 if (meetingStep != null) {
                     val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER) +
-                        plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" }.map { it.agent }
+                        plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" && it.id != "managerplan" }.map { it.agent }
                     onEvent(KayaAgentEvent.MeetingStarted(attendees.distinctBy { it.id }))
+                    // Visible pacing: agents walk into the Meeting Room and sit down first.
+                    delay(3_000L)
                 }
                 val jobs = layer.map { step ->
                     async(Dispatchers.IO) {
@@ -205,6 +207,8 @@ object KayaAgentOrchestrator {
                 }
                 jobs.awaitAll()
                 if (meetingStep != null) {
+                    // Visible pacing: discussion stays on screen before anyone leaves.
+                    delay(5_000L)
                     onEvent(KayaAgentEvent.MeetingEnded(results["meeting"].orEmpty()))
                 }
             }
@@ -506,6 +510,8 @@ object KayaAgentOrchestrator {
         }
 
         runWorker(KayaAgentStep("managerplan", "Manager: aaj ka plan aur assignment banana", KayaAgents.MANAGER, cleanTopic))
+        onEvent(KayaAgentEvent.Handoff(KayaAgents.MANAGER, KayaAgents.PLANNER, "Manager ne aaj ka plan Planner ko de diya - assignment mil gaya"))
+        delay(2_600L)
         runWorker(KayaAgentStep("plan", "Task ko todna aur agents baantna", KayaAgents.PLANNER, cleanTopic, dependsOn = listOf("managerplan")))
         runWorker(KayaAgentStep("device", "Device ki asal jaankari lena", KayaAgents.DEVICE, cleanTopic))
         runWorker(KayaAgentStep("memory", "Saved yaadein dhoondna", KayaAgents.MEMORY, cleanTopic))
@@ -513,11 +519,13 @@ object KayaAgentOrchestrator {
 
         val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.TRAINER, KayaAgents.VOICE)
         onEvent(KayaAgentEvent.MeetingStarted(attendees))
+        delay(3_000L)
         val meetingStep = KayaAgentStep(
             "meeting", "Manager meeting: sab milkar review aur plan", KayaAgents.MANAGER, cleanTopic,
             dependsOn = listOf("plan", "device", "memory", "trainer"),
         )
         val minutes = runWorker(meetingStep)
+        delay(5_000L)
         onEvent(KayaAgentEvent.MeetingEnded(minutes))
 
         if (speakAnswer) {
@@ -639,12 +647,25 @@ object KayaAgentOrchestrator {
             val (actor, title, topic) = spec
 
             var visitTarget: KayaAgentDef? = null
-            if (round % 3 == 2) {
+            val coordinateVisit = round % 3 == 2
+            val wanderVisit = !coordinateVisit && round % 2 == 1
+            if (coordinateVisit || wanderVisit) {
                 val candidates = KayaAgents.ALL.filter { it.id != actor.id }
                 visitTarget = candidates[round % candidates.size]
-                onEvent(KayaAgentEvent.Handoff(actor, visitTarget, "Free time mein coordinate karne ja raha hai"))
-                log("${actor.name} -> ${visitTarget.name} ke paas gaya (free-time coordination)")
-                delay(2_100L)
+                onEvent(
+                    KayaAgentEvent.Handoff(
+                        actor, visitTarget,
+                        if (coordinateVisit) "Free time mein coordinate karne ja raha hai" else "Free time mein ghumne ja raha hai",
+                    )
+                )
+                log(
+                    if (coordinateVisit) "${actor.name} -> ${visitTarget.name} ke paas gaya (free-time coordination)"
+                    else "${actor.name} office mein ghumte hue ${visitTarget.name} ke room gaya"
+                )
+                delay(2_900L)
+                if (wanderVisit) {
+                    log("${visitTarget.name} bola: Namaste! Free time mein office mein ghumna achha lagta hai - sab apne rooms mein baithe hain.")
+                }
             }
             if (!isActive()) break
 
@@ -672,7 +693,7 @@ object KayaAgentOrchestrator {
                     onEvent(KayaAgentEvent.StepFailed(step, msg))
                     log("${actor.name} bola: mera free-time kaam fail hua ($msg) - Manager ko report karunga.")
                 }
-                if (visitTarget != null) {
+                if (visitTarget != null && coordinateVisit) {
                     log("${visitTarget.name} bola: ${freeTargetResponse(activityId)}")
                 }
             }

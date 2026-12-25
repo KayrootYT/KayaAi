@@ -131,6 +131,10 @@ internal fun KayaPixelOffice(
         infiniteRepeatable(tween(1_200, easing = LinearEasing), RepeatMode.Restart),
         label = "phase",
     )
+    // Read in composition (not only inside Canvas draw) so every frame
+    // recomposes this office and the Canvas redraws - typing arms, bubbles,
+    // lamps and walkers must visibly move, never freeze on one frame.
+    val phaseNow = phase
     val labelPaint = remember {
         Paint().apply {
             isAntiAlias = true
@@ -181,7 +185,7 @@ internal fun KayaPixelOffice(
         fun circ(x: Float, y: Float, rad: Float, c: Color) {
             drawCircle(c, rad * px, Offset(x * px, y * px))
         }
-        val frameA = phase < 0.5f
+        val frameA = phaseNow < 0.5f
         val now = System.currentTimeMillis()
         fun walkProgress(walk: KayaWalkAnim): Float =
             ((now - walk.startedAtMs - walk.delayMs).toFloat() / walk.durationMs).coerceIn(0f, 1f)
@@ -268,7 +272,7 @@ internal fun KayaPixelOffice(
         r(317f, 282f, 2f, 8f, Color(0xFF5E4A10))
         // Sound booth equalizer bars
         for (i in 0..4) {
-            val hgt = 6f + abs(sin(phase * 6.283f + i * 1.1f)) * 14f
+            val hgt = 6f + abs(sin(phaseNow * 6.283f + i * 1.1f)) * 14f
             r(306f + i * 5f, 156f - hgt, 3f, hgt, Color(0xFFC59BFF))
         }
         r(304f, 156f, 26f, 2f, Color(0xFF2A1E47))
@@ -309,7 +313,7 @@ internal fun KayaPixelOffice(
                     pose = poseFor(agent.id, state.status),
                     status = state.status,
                     frameA = frameA,
-                    phase = phase,
+                    phase = phaseNow,
                     r = ::r, circ = ::circ,
                 )
             }
@@ -364,7 +368,7 @@ internal fun KayaPixelOffice(
                         }
                         drawPath(tail, Color(0xFFF7F3E8))
                         for (i in 0..2) {
-                            val dotA = if ((phase * 3f + i * 0.33f) % 1f < 0.5f) 0.95f else 0.35f
+                            val dotA = if ((phaseNow * 3f + i * 0.33f) % 1f < 0.5f) 0.95f else 0.35f
                             circ(bx + 9f + i * 7f, by + bh / 2, 2f, Color(0xFF33415E).copy(alpha = dotA))
                         }
                     }
@@ -400,7 +404,7 @@ internal fun KayaPixelOffice(
             )
 
             if (selectedId == agent.id) {
-                val pulse = 0.55f + 0.35f * abs(sin(phase * 6.283f))
+                val pulse = 0.55f + 0.35f * abs(sin(phaseNow * 6.283f))
                 if (inMeeting) {
                     val seatTop = meetingSeatTop(index)
                     drawRoundRect(
@@ -451,7 +455,7 @@ internal fun KayaPixelOffice(
                         else -> KayaCharPose.IDLE
                     },
                     status = if (index == speakerIndex) KayaRobotStatus.WORKING else KayaRobotStatus.IDLE,
-                    frameA = frameA, phase = phase, r = ::r, circ = ::circ,
+                    frameA = frameA, phase = phaseNow, r = ::r, circ = ::circ,
                 )
             }
             // table
@@ -477,7 +481,7 @@ internal fun KayaPixelOffice(
                         else -> KayaCharPose.IDLE
                     },
                     status = if (index == speakerIndex) KayaRobotStatus.WORKING else KayaRobotStatus.IDLE,
-                    frameA = frameA, phase = phase, r = ::r, circ = ::circ,
+                    frameA = frameA, phase = phaseNow, r = ::r, circ = ::circ,
                 )
             }
             // speaker bubble (rotates through attendees like a real discussion)
@@ -488,7 +492,7 @@ internal fun KayaPixelOffice(
                 val bx = seatX - bw / 2; val by = seatTop - 16f
                 rr(bx, by, bw, bh, 5f, Color(0xFFF7F3E8))
                 for (i in 0..2) {
-                    val dotA = if ((phase * 3f + i * 0.33f) % 1f < 0.5f) 0.95f else 0.35f
+                    val dotA = if ((phaseNow * 3f + i * 0.33f) % 1f < 0.5f) 0.95f else 0.35f
                     circ(bx + 8f + i * 6.5f, by + bh / 2, 1.8f, Color(0xFF33415E).copy(alpha = dotA))
                 }
             }
@@ -543,7 +547,7 @@ internal fun KayaPixelOffice(
                 remaining -= segs[i]
                 if (i == segs.lastIndex) pos = pts.last()
             }
-            val bob = sin(phase * 12.566f) * 1.2f
+            val bob = sin(phaseNow * 12.566f) * 1.2f
             val agent = KayaAgents.ALL[fromIndex]
             drawPixelCharacter(
                 cx = pos.x, topY = pos.y - 19f + bob, u = 1.5f,
@@ -552,7 +556,7 @@ internal fun KayaPixelOffice(
                 pose = KayaCharPose.WALK,
                 status = KayaRobotStatus.WORKING,
                 frameA = frameA,
-                phase = phase,
+                phase = phaseNow,
                 r = ::r, circ = ::circ,
             )
             if (!walk.fromMeeting) {
