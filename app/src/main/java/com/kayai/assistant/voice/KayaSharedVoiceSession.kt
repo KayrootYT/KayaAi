@@ -55,6 +55,7 @@ class KayaSharedVoiceSession(
     private val onIdleTimeout: () -> Unit = {},
     private val onTranscriptionError: (String) -> Unit = {},
     private val onLevel: (Float) -> Unit = {},
+    private val onSpeechDetected: () -> Unit = {},
     private val responder: suspend (String) -> KayaVoiceReply?,
 ) {
     private val app = context.applicationContext
@@ -318,11 +319,26 @@ class KayaSharedVoiceSession(
     }
 
     private fun handleSpeechStart() {
+        if (!active || released) return
         val state = core.state()
         if (state == KayaVoiceState.THINKING || state == KayaVoiceState.SPEAKING) {
             interruptForNewSpeech()
         } else if (state == KayaVoiceState.LISTENING) {
             armListeningTimeout(core.currentTurn())
+            main.post { if (active && !released) onSpeechDetected() }
+        } else if ((state == KayaVoiceState.IDLE || state == KayaVoiceState.ERROR) && vad != null) {
+            // Capture is still running after the 25 s listening timeout moved the
+            // core to IDLE. Fresh speech must revive a listening turn here instead
+            // of being silently dropped until the next mic tap.
+            core.clearError()
+            val turn = core.startListening()
+            main.post {
+                if (active && !released) {
+                    onState(KayaVoiceState.LISTENING)
+                    onSpeechDetected()
+                }
+            }
+            armListeningTimeout(turn)
         }
     }
 
@@ -338,6 +354,13 @@ class KayaSharedVoiceSession(
         } else if (state == KayaVoiceState.INTERRUPTED) {
             main.removeCallbacks(relistenRunnable)
             val newTurn = core.listenAfterInterrupt()
+            onState(KayaVoiceState.LISTENING)
+            armListeningTimeout(newTurn)
+        } else if ((state == KayaVoiceState.IDLE || state == KayaVoiceState.ERROR) && vad != null) {
+            // Same revival as handleSpeechStart: the mic never stopped after a
+            // listening timeout, so a completed utterance opens a fresh turn.
+            core.clearError()
+            val newTurn = core.startListening()
             onState(KayaVoiceState.LISTENING)
             armListeningTimeout(newTurn)
         }

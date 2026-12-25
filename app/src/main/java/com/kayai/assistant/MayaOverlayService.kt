@@ -55,7 +55,7 @@ class MayaOverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (container != null) return START_NOT_STICKY
+        if (container != null) return START_STICKY
         isRunning = true
 
         val channel = "maya_overlay"
@@ -106,11 +106,15 @@ class MayaOverlayService : Service() {
             onUnclear = { setVisualState(OverlayState.LISTENING, "Awaaz clear nahi mili — phir bolo") },
             onIdleTimeout = { setVisualState(OverlayState.IDLE, "Kuch sunai nahi diya — mic band") },
             onTranscriptionError = { message -> setVisualState(OverlayState.LISTENING, message.take(90)) },
+            onLevel = { level -> orbView?.setLevel(level) },
+            onSpeechDetected = { setVisualState(OverlayState.LISTENING, "Sun liya — bolte raho…") },
             responder = { command -> respond(command) },
         )
         session = voiceSession
         voiceSession.start()
-        return START_NOT_STICKY
+        // Sticky: if the system kills the process, Android restarts the service and
+        // the background listener comes back instead of vanishing silently.
+        return START_STICKY
     }
 
     private fun handleOverlayState(state: KayaVoiceState) {
@@ -433,7 +437,7 @@ class MayaOverlayService : Service() {
 
         fun setLevel(rms: Float) {
             level = rms
-            if (state == OverlayState.LISTENING) invalidate()
+            if (state == OverlayState.LISTENING || state == OverlayState.SPEAKING) invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
