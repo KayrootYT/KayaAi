@@ -72,6 +72,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.core.graphics.scale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -257,6 +260,7 @@ internal fun KayaAgentRoomScreen() {
     var imageName by remember { mutableStateOf<String?>(null) }
     val events = remember { mutableStateListOf<KayaAgentEvent>() }
     val eventChannel = remember { Channel<KayaAgentEvent>(Channel.UNLIMITED) }
+    val terminalLines = remember { mutableStateListOf<KayaTerminalLine>() }
 
     var freeMode by remember { mutableStateOf(false) }
     var walks by remember { mutableStateOf<List<KayaWalkAnim>>(emptyList()) }
@@ -264,8 +268,18 @@ internal fun KayaAgentRoomScreen() {
     var selectedAgentId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        terminalLines += KayaTerminalLine(
+            kayaTimeNow(), "boot",
+            "# KayaAI AgentOS terminal attached - 10 agents online (Manager, Trainer, Planner + specialists)",
+        )
+        terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ agentos status --all")
+        terminalLines += KayaTerminalLine(
+            kayaTimeNow(), "info",
+            "rooms: Command | Manager Cabin | Training Lab / Library | Vision | Sound / MEETING HALL / Device Lab | Banking",
+        )
         for (event in eventChannel) {
             events.add(event)
+            terminalLines += kayaTerminalLineFor(event, kayaTimeNow())
             when (event) {
                 is KayaAgentEvent.Handoff -> {
                     walks = listOf(KayaWalkAnim(event.from.id, event.to.id, System.currentTimeMillis(), durationMs = 2_600L))
@@ -361,6 +375,33 @@ internal fun KayaAgentRoomScreen() {
     }
     val workingCount = agentStates.values.count { it.status == KayaRobotStatus.WORKING }
     val doneCount = agentStates.values.count { it.status == KayaRobotStatus.DONE }
+    val workingAgentNames = agentStates.entries
+        .filter { it.value.status == KayaRobotStatus.WORKING }
+        .map { KayaAgents.byId(it.key).name }
+    val terminalActiveSummary = when {
+        workingAgentNames.isNotEmpty() -> "kaam par: " + workingAgentNames.joinToString(", ")
+        freeMode -> "free agents ghum rahe hain"
+        else -> "koi agent kaam par nahi hai"
+    }
+    val launchTask: (String) -> Unit = { raw ->
+        val task = raw.trim()
+        if (task.isNotBlank() && !running) {
+            events.clear()
+            running = true
+            scope.launch {
+                try {
+                    KayaAgentOrchestrator.execute(
+                        context = context.applicationContext,
+                        task = task,
+                        imageJpeg = imageBytes,
+                        speakAnswer = speakAnswer,
+                    ) { event -> eventChannel.trySend(event) }
+                } finally {
+                    running = false
+                }
+            }
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -440,6 +481,18 @@ internal fun KayaAgentRoomScreen() {
                     }
                 }
             }
+            KayaTerminalDashboard(
+                lines = terminalLines.toList(),
+                live = running || freeMode,
+                freeMode = freeMode,
+                activeSummary = terminalActiveSummary,
+                onClear = {
+                    terminalLines.clear()
+                    terminalLines += KayaTerminalLine(kayaTimeNow(), "boot", "# screen saaf - terminal dobara attached, agents wahi hain")
+                },
+                onSubmit = { submitted -> launchTask(submitted) },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(2.dp))
 
             Text("Naya Task Chalao", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -464,6 +517,9 @@ internal fun KayaAgentRoomScreen() {
                         if (on) {
                             events.clear()
                             running = true
+                            terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode on -- agents free hain, office mein ghumte hue dekho")
+                        } else {
+                            terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode off")
                         }
                         freeMode = on
                     },
@@ -476,24 +532,7 @@ internal fun KayaAgentRoomScreen() {
                 OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, Modifier.weight(1f), enabled = !running) {
                     Text(imageName?.let { "Photo: $it ✓" } ?: "Photo Chuno (Vision ke liye)")
                 }
-                Button(onClick = {
-                    val task = taskText.trim()
-                    if (task.isBlank() || running) return@Button
-                    events.clear()
-                    running = true
-                    scope.launch {
-                        try {
-                            KayaAgentOrchestrator.execute(
-                                context = context.applicationContext,
-                                task = task,
-                                imageJpeg = imageBytes,
-                                speakAnswer = speakAnswer,
-                            ) { event -> eventChannel.trySend(event) }
-                        } finally {
-                            running = false
-                        }
-                    }
-                }, Modifier.weight(1f), enabled = !running && taskText.isNotBlank()) {
+                Button(onClick = { launchTask(taskText) }, Modifier.weight(1f), enabled = !running && taskText.isNotBlank()) {
                     Text(if (running) "Agents chal rahe hain…" else "Agents Chalao")
                 }
             }
@@ -548,6 +587,9 @@ private fun statusColor(status: KayaRobotStatus): Color = when (status) {
     KayaRobotStatus.ERROR -> Color(0xFFFF8FA3)
     KayaRobotStatus.IDLE -> Color(0xFF9AA8C7)
 }
+
+private fun kayaTimeNow(): String =
+    SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
 
 @Composable
 private fun TimelineRow(event: KayaAgentEvent) {
