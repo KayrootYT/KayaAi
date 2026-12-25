@@ -182,7 +182,8 @@ object KayaAgentOrchestrator {
         imageJpeg: ByteArray?,
         speakAnswer: Boolean,
         results: Map<String, String>,
-    ): String = when (step.agent.id) {
+    ): String {
+        return when (step.agent.id) {
         KayaAgents.PLANNER.id -> {
             val plan = plan(originalTask)
             "Task ${plan.steps.size} hisso mein toda gaya: " +
@@ -288,5 +289,6 @@ object KayaAgentOrchestrator {
             }
         }
         else -> "Is task ke liye koi specialist agent nahi mila."
+        }
     }
 }

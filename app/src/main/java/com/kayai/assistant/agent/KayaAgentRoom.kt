@@ -70,6 +70,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import androidx.core.graphics.scale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
