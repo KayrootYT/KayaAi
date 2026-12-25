@@ -1401,67 +1401,12 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     .apply()
                 status = "Reset to defaults."
             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
-            // ---- Voice engine: own offline vs neural cloud (Gemini, VoisLabs-style voices) ----
-            Text("Voice Engine", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GlassPill(
-                    label = "Apni Offline Awaaz",
-                    accent = MaterialTheme.colorScheme.primary,
-                    active = ttsBackend != KayaOwnTtsEngine.VALUE_CLOUD,
-                    onClick = {
-                        ttsBackend = KayaOwnTtsEngine.VALUE_OWN
-                        prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN).apply()
-                        ttsEngine.stop()
-                    }
-                )
-                GlassPill(
-                    label = "Neural Cloud (Gemini)",
-                    accent = MaterialTheme.colorScheme.primary,
-                    active = ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD,
-                    onClick = {
-                        ttsBackend = KayaOwnTtsEngine.VALUE_CLOUD
-                        prefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_CLOUD).apply()
-                        ttsEngine.stop()
-                    }
-                )
-            }
-            if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
-                Text(
-                    "VoisLabs jaisi natural neural awaaz — tumhari apni Gemini API key use hogi, internet chahiye, Google iska charge leta hai. Key/net na ho to apni offline awaaz chalegi.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Box {
-                    val selectedVoice = KayaCloudTts.voiceByName(cloudVoiceName)
-                    OutlinedButton(onClick = { cloudVoiceMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                        Text(
-                            if (selectedVoice != null) "${selectedVoice.name} • ${selectedVoice.gender} — ${selectedVoice.description}"
-                            else cloudVoiceName,
-                            maxLines = 1
-                        )
-                    }
-                    DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
-                        Text("Female voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        KayaCloudTts.FEMALE_VOICES.forEach { voice ->
-                            DropdownMenuItem(text = { Text("${voice.name} — ${voice.description}") }, onClick = {
-                                cloudVoiceName = voice.name
-                                prefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, voice.name).apply()
-                                cloudVoiceMenu = false
-                                ttsEngine.stop()
-                            })
-                        }
-                        Text("Male voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        KayaCloudTts.MALE_VOICES.forEach { voice ->
-                            DropdownMenuItem(text = { Text("${voice.name} — ${voice.description}") }, onClick = {
-                                cloudVoiceName = voice.name
-                                prefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, voice.name).apply()
-                                cloudVoiceMenu = false
-                                ttsEngine.stop()
-                            })
-                        }
-                    }
-                }
-            }
+            // Provider selection is centralized in Online AI Models.
+            Text(
+                "Provider aur routing settings Online AI Models tab mein ek jagah manage hote hain. Yahan sirf voice personality, speed, pitch aur training controls hain.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
             // ---- Neural voice training (speaker profile + prosody MLP from dataset) ----
             Text("Neural Voice (Apne Dataset Se Train Karo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
@@ -1682,7 +1627,10 @@ private fun OnlineAiModelsTab() {
     val scope = rememberCoroutineScope()
     val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
     val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
-    var selected by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
+    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
+    val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
+    var selectedTts by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_BACKEND, KayaOwnTtsEngine.VALUE_OWN) ?: KayaOwnTtsEngine.VALUE_OWN) }
+    val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
@@ -1692,22 +1640,51 @@ private fun OnlineAiModelsTab() {
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("Yahan sirf online STT provider chuno. Local Kaya model ka selection Kaya Models tab mein alag rahega.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                if (selected == "offline") Text("Abhi Kaya Offline STT active hai — koi online provider selected nahi.", color = colors.tertiary, style = MaterialTheme.typography.bodySmall)
-                GlassPill(label = "Gemini Cloud", accent = colors.primary, active = selected == "gemini", onClick = {
-                    selected = "gemini"
-                    prefs.edit().putString("online_provider", "gemini").apply()
-                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
-                    status = "Gemini Cloud live STT selected. Gemini API key required."
-                })
-                Text("Gemini cloud STT ke liye saved Gemini API key aur internet chahiye.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                GlassPill(label = "Kaya Backend API", accent = colors.secondary, active = selected == "kaya_api", onClick = {
-                    selected = "kaya_api"
-                    prefs.edit().putString("online_provider", "kaya_api").apply()
-                    com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_API)
-                    status = "Kaya Backend API live STT selected. Server URL, token aur ready ASR model required."
-                })
-                Text("Live STT ab selected Kaya API par route hoga. Server health mein asr_ready=true hona zaroori hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Speech recognition (STT)", fontWeight = FontWeight.SemiBold)
+                Text("Jo provider aapki baat sun kar text banayega.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill(label = "Kaya Offline", accent = colors.primary, active = selectedStt == "offline", onClick = {
+                        selectedStt = "offline"
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                        prefs.edit().putString("online_provider", "offline").apply()
+                        status = "Kaya Offline STT selected."
+                    })
+                    GlassPill(label = "Google Gemini", accent = colors.primary, active = selectedStt == "gemini", onClick = {
+                        selectedStt = "gemini"
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                        prefs.edit().putString("online_provider", "gemini").apply()
+                        status = if (hasGeminiKey) "Gemini STT selected. API key saved." else "Gemini selected, lekin Settings mein API key save karni hai."
+                    })
+                    GlassPill(label = "Kaya API", accent = colors.secondary, active = selectedStt == "kaya_api", onClick = {
+                        selectedStt = "kaya_api"
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_API)
+                        prefs.edit().putString("online_provider", "kaya_api").apply()
+                        status = "Kaya API STT selected. Server ASR readiness required."
+                    })
+                }
+                Text("Speech generation (TTS)", fontWeight = FontWeight.SemiBold)
+                Text("Jo provider Kaya ki awaaz generate karega. STT aur TTS alag-alag select hote hain.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill(label = "Kaya Offline", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
+                        selectedTts = KayaOwnTtsEngine.VALUE_OWN
+                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                    })
+                    GlassPill(label = "Google Gemini", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
+                        selectedTts = KayaOwnTtsEngine.VALUE_CLOUD
+                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        status = if (hasGeminiKey) "Gemini TTS selected. API key saved." else "Gemini selected, lekin Settings mein API key save karni hai."
+                    })
+                    GlassPill(label = "Kaya API", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
+                        selectedTts = KayaOwnTtsEngine.VALUE_BACKEND
+                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        status = "Kaya API TTS selected. Server TTS readiness required."
+                    })
+                }
+                KayaTag(
+                    text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
+                    color = if (hasGeminiKey) colors.tertiary else colors.error
+                )
+                Text("Gemini STT/TTS dono ko internet aur saved Google API key chahiye. Usage par Google billing lagu ho sakti hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
@@ -1730,8 +1707,9 @@ private fun OnlineAiModelsTab() {
                         result.onSuccess { health ->
                             prefs.edit().putString("kaya_api_url_draft", baseUrl.trim()).apply()
                             token = ""
-                            val ready = health.optBoolean("asr_ready", false)
-                            status = if (ready) "Kaya API connected — ASR model ready." else "API reachable, lekin ASR model abhi ready nahi hai."
+                            val asrReady = health.optBoolean("asr_ready", false)
+                            val ttsReady = health.optBoolean("tts_ready", false)
+                            status = "Kaya API connected • STT: ${if (asrReady) "Ready" else "Model missing"} • TTS: ${if (ttsReady) "Ready" else "Model missing"}"
                         }.onFailure { status = it.message ?: "Kaya API connection fail hua." }
                     }
                 }, enabled = !checking && baseUrl.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
