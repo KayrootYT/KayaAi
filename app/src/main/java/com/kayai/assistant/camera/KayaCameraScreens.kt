@@ -26,18 +26,17 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.TorchState
-import androidx.camera.core.VideoCapture
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
-import androidx.camera.core.video.FallbackStrategy
-import androidx.camera.core.video.MediaStoreOutputOptions
-import androidx.camera.core.video.Quality
-import androidx.camera.core.video.QualitySelector
-import androidx.camera.core.video.Recorder
-import androidx.camera.core.video.Recording
-import androidx.camera.core.video.VideoCapture as VideoCaptureUseCase
-import androidx.camera.core.video.VideoRecordEvent
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture as VideoCaptureUseCase
+import androidx.camera.video.VideoRecordEvent
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
