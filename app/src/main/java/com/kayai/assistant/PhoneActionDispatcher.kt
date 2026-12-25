@@ -180,6 +180,14 @@ internal object PhoneActionDispatcher {
             }.getOrElse { PhoneCommandResult(true, "Payment summary nahi khul payi: ${it.message}") }
         }
 
+        // ---- Agent Room: multi-agent task room ----
+        if ("agent room" in clean || "agents chalao" in clean || "multi agent" in clean) {
+            return runCatching {
+                context.startActivity(Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Agent Room khol rahi hoon — wahan har agent ka kaam live dikhega.", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Agent Room nahi khul paya: ${it.message}") }
+        }
+
         // ---- Camera / live video (explicit user session only, visible indicator in screen) ----
         if ("live video" in clean || "video baat karo" in clean || "video call" in clean || "mujhe dekho" in clean) {
             return runCatching {

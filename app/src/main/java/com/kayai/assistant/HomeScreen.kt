@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
@@ -321,6 +322,9 @@ internal fun HomeScreen(
             QuickGlassAction("YouTube", Icons.Outlined.PlayArrow) { askChat("Open YouTube") }
             QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
             QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) { brief = LocalSkills.run(context, "digest") ?: "" }
+            QuickGlassAction("Agent Room", Icons.Outlined.SmartToy) {
+                context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java))
+            }
             QuickGlassAction("Device Health", Icons.Outlined.Tune) {
                 context.startActivity(android.content.Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java))
             }
