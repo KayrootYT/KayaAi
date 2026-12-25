@@ -241,10 +241,10 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
             ) {
                 Text(
-                    "Mood: ${KayAiEmotionEngine.displayLabel(activeEmotion)}",
+                    KayAiEmotionEngine.displayIcon(activeEmotion),
                     Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     color = accent,
-                    fontSize = 12.sp,
+                    fontSize = 21.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }

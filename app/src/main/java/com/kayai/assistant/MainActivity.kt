@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.AiProvider
+import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiClient
 import com.kayai.assistant.ai.ProviderApiClient
@@ -110,6 +111,7 @@ import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.guardian.VoiceGuardianSettings
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LegacyVoiceModelCleanup
+import com.kayai.assistant.voice.KayaVoiceState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -372,6 +374,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var speakJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -427,6 +430,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 }
                 val reply = ChatMessage(System.currentTimeMillis(), displayText, false)
                 messages.add(reply)
+                activeEmotion = result.style.emotion
                 speakTypedReply(result.text)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 error = "Response cancelled."
@@ -513,7 +517,9 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)
                 ) {
-                    items(messages, key = { it.id }) { message -> MessageBubble(message) }
+                    items(messages, key = { it.id }) { message ->
+                        MessageBubble(message, if (message.fromUser) KayAiEmotion.NEUTRAL else activeEmotion)
+                    }
                     if (busy) item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
@@ -591,7 +597,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmotion.NEUTRAL) {
     val colors = MaterialTheme.colorScheme
     val clipboardContext = LocalContext.current
     Row(
@@ -600,7 +606,14 @@ private fun MessageBubble(message: ChatMessage) {
         verticalAlignment = Alignment.Bottom
     ) {
         if (!message.fromUser) {
-            KayaLotus(Modifier.size(26.dp))
+            KayaHologramAvatar(
+                male = false,
+                state = KayaVoiceState.IDLE,
+                level = 0f,
+                accent = Color(0xFFC59BFF),
+                modifier = Modifier.size(34.dp),
+                emotion = emotion,
+            )
             Spacer(Modifier.width(8.dp))
         }
         val shape = RoundedCornerShape(

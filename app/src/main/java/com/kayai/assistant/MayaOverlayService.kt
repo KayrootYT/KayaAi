@@ -108,11 +108,9 @@ class MayaOverlayService : Service() {
             onState = { state -> handleOverlayState(state) },
             onRecognized = { text -> if (text.isNotBlank()) showCaption(text, keepOpen = true) },
             onReply = { item ->
-                lastReplyPreview = if (item.style.emotion == KayAiEmotion.NEUTRAL) {
-                    item.displayText.take(55)
-                } else {
-                    "${KayAiEmotionEngine.displayLabel(item.style.emotion)} • ${item.displayText.take(42)}"
-                }
+                // Mood is visual-only. Never prefix the spoken/displayed reply
+                // with "Happy", "Naraz", "Jealous", etc.
+                lastReplyPreview = item.displayText.take(55)
                 lastReplyEmotion = item.style.emotion
             },
             onError = { message -> setVisualState(OverlayState.ERROR, message?.take(90) ?: "Voice error") },

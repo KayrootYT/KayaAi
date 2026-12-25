@@ -176,4 +176,22 @@ object KayAiEmotionEngine {
         KayAiEmotion.PRIDE -> "Garv"
         KayAiEmotion.BOREDOM -> "Bore"
     }
+
+    /** Visual-only mood marker; mood words are intentionally not spoken in replies. */
+    fun displayIcon(emotion: KayAiEmotion): String = when (emotion) {
+        KayAiEmotion.JOY, KayAiEmotion.EXCITEMENT -> "😊"
+        KayAiEmotion.SADNESS -> "😔"
+        KayAiEmotion.ANGER, KayAiEmotion.FAKE_ANGER -> "😠"
+        KayAiEmotion.FRUSTRATION -> "😤"
+        KayAiEmotion.JEALOUS -> "😒"
+        KayAiEmotion.NARAZ -> "🙃"
+        KayAiEmotion.AFFECTION, KayAiEmotion.CARING -> "💗"
+        KayAiEmotion.PLAYFUL, KayAiEmotion.TEASING -> "😏"
+        KayAiEmotion.SHY -> "☺️"
+        KayAiEmotion.SURPRISE -> "😮"
+        KayAiEmotion.WORRY -> "😟"
+        KayAiEmotion.PRIDE -> "🙂"
+        KayAiEmotion.BOREDOM -> "😑"
+        KayAiEmotion.NEUTRAL -> "🙂"
+    }
 }
