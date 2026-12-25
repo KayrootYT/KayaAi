@@ -1727,6 +1727,37 @@ private fun OnlineAiModelsTab() {
                         }
                     }
                 }
+                if (selectedTts == KayaOwnTtsEngine.VALUE_BACKEND) {
+                    Box {
+                        OutlinedButton(
+                            onClick = { cloudVoiceMenu = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text(
+                                when (cloudVoiceName.lowercase()) {
+                                    "pratham" -> "Piper Pratham • Hindi male voice"
+                                    else -> "Piper Priyamvada • Hindi female voice"
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                        DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
+                            DropdownMenuItem(text = { Text("Piper Priyamvada — Hindi female") }, onClick = {
+                                cloudVoiceName = "priyamvada"
+                                voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, cloudVoiceName).apply()
+                                cloudVoiceMenu = false
+                                status = "Piper Priyamvada selected. Kaya Backend par model installed hona chahiye."
+                            })
+                            DropdownMenuItem(text = { Text("Piper Pratham — Hindi male") }, onClick = {
+                                cloudVoiceName = "pratham"
+                                voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, cloudVoiceName).apply()
+                                cloudVoiceMenu = false
+                                status = "Piper Pratham selected. Kaya Backend par model installed hona chahiye."
+                            })
+                        }
+                    }
+                }
                 KayaTag(
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
                     color = if (hasGeminiKey) colors.tertiary else colors.error

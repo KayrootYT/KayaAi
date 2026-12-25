@@ -34,6 +34,7 @@ def test_health_reports_models_not_ready_without_fallback():
     assert response.json()["asr_ready"] is False
     assert response.json()["tts_ready"] is False
     assert response.json()["third_party_fallback"] is False
+    assert set(response.json()["tts_voices"]) == {"priyamvada", "pratham"}
 
 
 def test_transcription_rejects_missing_or_invalid_token():
@@ -98,3 +99,22 @@ def test_speech_uses_loaded_kaya_tts():
     assert response.content == b"fake-audio"
     assert response.headers["content-type"] == "audio/wav"
     assert response.headers["x-kaya-engine"] == "kaya-owned"
+
+
+def test_speech_passes_selected_hindi_voice_to_engine():
+    calls = []
+
+    class VoiceRecordingTts(FakeTts):
+        def synthesize(self, text, language, voice, style):
+            calls.append(voice)
+            return b"fake-pratham-audio", "audio/wav"
+
+    main.app.state.tts_engine = VoiceRecordingTts()
+    response = TestClient(main.app).post(
+        "/v1/audio/speech",
+        headers=auth(),
+        json={"text": "नमस्ते", "language": "hi-IN", "voice": "pratham"},
+    )
+    assert response.status_code == 200
+    assert response.content == b"fake-pratham-audio"
+    assert calls == ["pratham"]

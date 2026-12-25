@@ -98,12 +98,14 @@ def authorize(authorization: str | None) -> None:
 
 @app.get("/health")
 def health():
+    from .engines import piper_voice_catalog
     return {
         "service": "kaya-voice-api",
         "status": "ok",
         "asr_ready": app.state.asr_engine is not None,
         "tts_ready": app.state.tts_engine is not None,
         "third_party_fallback": False,
+        "tts_voices": piper_voice_catalog(),
     }
 
 
