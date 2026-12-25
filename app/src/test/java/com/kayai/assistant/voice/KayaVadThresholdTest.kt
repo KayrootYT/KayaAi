@@ -45,23 +45,24 @@ class KayaVadThresholdTest {
     }
 
     @Test
-    fun softSpeechSyllablePeaksTriggerCandidateRun() {
+    fun softSpeechSyllablePeaksStartSpeechAboveFloor() {
         // Real speech is not constant RMS: soft consonant frames (~180) alternate
-        // with vowel peaks (~450). Replicate the VAD guard: the floor only learns
-        // from non-candidate frames, and 4 candidate frames in a row start speech.
+        // with vowel peaks (~450). Replicate the VAD guard exactly: a frame starts
+        // speech when it reaches the start threshold OR completes a 4-frame
+        // candidate run; the floor only learns from non-candidate frames.
         var floor = 180.0
         var run = 0
         var triggered = false
         val pattern = listOf(180.0, 450.0, 420.0, 200.0, 460.0, 430.0, 190.0, 440.0, 450.0, 210.0)
-        repeat(5) {
+        outer@ for (rep in 0 until 5) {
             for (rms in pattern) {
                 run = if (KayaVadThreshold.isCandidate(rms, floor)) run + 1 else 0
-                if (run >= 4) { triggered = true; break }
+                val voiced = rms >= KayaVadThreshold.startThreshold(floor) || run >= 4
+                if (voiced) { triggered = true; break@outer }
                 if (run == 0) floor = KayaVadThreshold.updatedFloor(floor, rms)
             }
-            if (triggered) break
         }
-        assertTrue("soft speech peaks must trigger the candidate run", triggered)
+        assertTrue("soft speech peaks must start speech", triggered)
     }
 
     @Test
