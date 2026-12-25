@@ -16,3 +16,6 @@ __pycache__/
 *.py[cod]
 app/libs/sherpa-onnx-android.aar
 backend/models/
+.env
+node_modules/
+sarvam_first_tts.wav

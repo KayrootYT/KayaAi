@@ -1,0 +1,25 @@
+{
+  "name": "kayaai-sarvam",
+  "version": "1.0.0",
+  "description": "KayaAi is an original, native Android AI assistant project. It is being developed from a clean-room feature study of the supplied Maya APK decompilation archives. It does **not** reuse Maya branding, proprietary source, voice recordings, model weights, or unclear-licence assets.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KayrootYT/KayaAi.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/KayrootYT/KayaAi/issues"
+  },
+  "homepage": "https://github.com/KayrootYT/KayaAi#readme",
+  "dependencies": {
+    "sarvamai": "^1.1.25"
+  }
+}

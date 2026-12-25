@@ -84,6 +84,7 @@ import com.kayai.assistant.voice.KayaDatasetPolicy
 import com.kayai.assistant.voice.KayaLiveRecognitionRouter
 import com.kayai.assistant.voice.KayaModelStore
 import com.kayai.assistant.ai.KayaCloudTts
+import com.kayai.assistant.ai.KayaSarvamTts
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaLinkImporter
 import com.kayai.assistant.voice.KayaNeuralVoiceStore
@@ -1641,6 +1642,8 @@ private fun OnlineAiModelsTab() {
     var cloudVoiceName by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
     var cloudVoiceMenu by remember { mutableStateOf(false) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
+    var sarvamKey by remember { mutableStateOf("") }
+    var hasSarvamKey by remember { mutableStateOf(SecureSecretStore(context).contains("sarvam.api_key")) }
     val ownSttUsable = remember { runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false) }
     val hasTrainedVoice = remember { runCatching { com.kayai.assistant.voice.KayaNeuralVoiceStore.loadCached(context) }.getOrNull() != null }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
@@ -1700,6 +1703,11 @@ private fun OnlineAiModelsTab() {
                         voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
                         status = "Kaya API TTS selected. Server TTS readiness required."
                     })
+                    GlassPill(label = "Sarvam Bulbul v4 Flash (Recommended)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_SARVAM, onClick = {
+                        selectedTts = KayaOwnTtsEngine.VALUE_SARVAM
+                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        status = if (hasSarvamKey) "Sarvam selected — natural Hinglish voice active." else "Sarvam selected — neeche API key save karo."
+                    })
                 }
                 if (selectedTts == KayaOwnTtsEngine.VALUE_CLOUD) {
                     Box {
@@ -1757,6 +1765,28 @@ private fun OnlineAiModelsTab() {
                             })
                         }
                     }
+                }
+                if (selectedTts == KayaOwnTtsEngine.VALUE_SARVAM) {
+                    Text("Sarvam ${KayaSarvamTts.DEFAULT_SPEAKER} — natural Hindi-English companion voice", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = sarvamKey,
+                        onValueChange = { sarvamKey = it.take(300) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(if (hasSarvamKey) "Sarvam key saved (replace if needed)" else "Sarvam API key") },
+                        singleLine = true,
+                    )
+                    Button(onClick = {
+                        val key = sarvamKey.trim()
+                        if (key.isBlank()) status = "Sarvam API key khaali hai." else runCatching {
+                            SecureSecretStore(context).put("sarvam.api_key", key)
+                            hasSarvamKey = true
+                            sarvamKey = ""
+                            status = "Sarvam API key encrypted device mein save ho gayi."
+                        }.onFailure { status = "Sarvam key save nahi hui: ${it.message}" }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (hasSarvamKey) "Update Sarvam key" else "Save Sarvam key")
+                    }
+                    Text("Free signup credits milte hain; unlimited free nahi hai. Key APK/repo mein nahi jaati.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 KayaTag(
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
