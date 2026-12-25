@@ -45,6 +45,7 @@ object KayaAgents {
     val VOICE = KayaAgentDef("voice", "Vani (Voice)", "Final jawab awaaz mein sunata hai", 0xFFC59BFF)
     val MANAGER = KayaAgentDef("manager", "Aarav (Manager)", "Sabko manage karta hai, report leta hai, meeting bulata hai", 0xFFF2C14E)
     val TRAINER = KayaAgentDef("trainer", "Guru (Trainer)", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
+    val ARJUN = KayaAgentDef("arjun", "Arjun (General)", "Naam se diye gaye general tasks ka jawab deta hai", 0xFF8FB8FF)
     // Free agents: no fixed specialty task at all. They roam the office on their
     // own will, visit whoever is working, chat, and join meetings to listen in.
     val FREE1 = KayaAgentDef("free1", "Jugadu (Free)", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
@@ -53,7 +54,7 @@ object KayaAgents {
     val FREE4 = KayaAgentDef("free4", "Kanha (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
     val FREE5 = KayaAgentDef("free5", "Shanti (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
-    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
+    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, ARJUN, FREE1, FREE2, FREE3, FREE4, FREE5)
 
     /** The five free-roaming agents with no fixed task. */
     val FREE_ROAMERS: List<KayaAgentDef> = listOf(FREE1, FREE2, FREE3, FREE4, FREE5)
@@ -437,6 +438,7 @@ object KayaAgentOrchestrator {
         }
         KayaAgents.TRAINER.id -> trainerReport(context, originalTask, results)
         KayaAgents.MANAGER.id -> managerPlan(context, originalTask)
+        KayaAgents.ARJUN.id -> FeatureAiService.generateResponse(context, originalTask)
         else -> "Is task ke liye koi specialist agent nahi mila."
         }
     }

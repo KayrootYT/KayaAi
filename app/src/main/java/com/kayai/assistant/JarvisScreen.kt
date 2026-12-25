@@ -34,6 +34,7 @@ import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayaSharedVoiceSession
+import com.kayai.assistant.voice.KayaVoiceAgentBridge
 import com.kayai.assistant.voice.KayaVoiceReply
 import com.kayai.assistant.voice.KayaVoiceState
 
@@ -83,6 +84,10 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             },
             onLevel = { value -> level = value },
             responder = { command ->
+                val agentReply = KayaVoiceAgentBridge.executeIfAddressed(context, command)
+                if (agentReply != null) {
+                    agentReply
+                } else {
                 val action = PhoneActionDispatcher.execute(context, command)
                 if (action.handled) {
                     val now = System.currentTimeMillis()
@@ -111,6 +116,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         displayText = result.text,
                         trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary$webSummary",
                     )
+                }
                 }
             },
         )

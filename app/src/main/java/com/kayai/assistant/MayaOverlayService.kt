@@ -21,6 +21,7 @@ import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayaOverlayWakeGate
 import com.kayai.assistant.voice.KayaSharedVoiceSession
+import com.kayai.assistant.voice.KayaVoiceAgentBridge
 import com.kayai.assistant.voice.KayaVoiceReply
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.abs
@@ -140,6 +141,8 @@ class MayaOverlayService : Service() {
             return KayaVoiceReply("Haan bolo na, sun rahi hoon!")
         }
         wakeGate.disarm()
+        val agentReply = KayaVoiceAgentBridge.executeIfAddressed(this, clean)
+        if (agentReply != null) return agentReply
         val action = PhoneActionDispatcher.execute(this, clean)
         if (action.handled) {
             val nowMs = System.currentTimeMillis()

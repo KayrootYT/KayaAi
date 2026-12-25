@@ -206,11 +206,11 @@ private fun KayAiApp() {
             }
         }
     }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) {
-        if (MayaOverlayService.isRunning) {
-            runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }
-        }
-    }
+    // The floating overlay is an explicit user-owned session. Do not stop it
+    // when the activity returns to the foreground: tab changes, notification
+    // taps, and opening the app must not make the orb disappear. It is stopped
+    // only by the overlay's Stop action, the drag-to-Exit gesture, or the
+    // explicit "Stop overlay" button.
 
     KayaTheme(mode = themeMode, blurEnabled = blurEnabled, motionEnabled = motionEnabled) {
         if (!onboardingCompleted) {
