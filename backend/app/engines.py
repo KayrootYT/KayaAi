@@ -142,13 +142,15 @@ class PiperTtsEngine:
 
     def _voice_path(self, voice: str | None = None) -> Path | None:
         configured = os.environ.get("KAYA_PIPER_VOICE", "").strip()
+        if configured and not voice:
+            return Path(configured)
         requested = (voice or os.environ.get("KAYA_PIPER_DEFAULT", "priyamvada")).strip().lower()
         if requested not in PIPER_VOICES:
             requested = os.environ.get("KAYA_PIPER_DEFAULT", "priyamvada").strip().lower()
         if requested in PIPER_VOICES:
             catalog_path = models_dir() / "tts-piper" / PIPER_VOICES[requested]["filename"]
-            if catalog_path.is_file():
-                return catalog_path
+            # An explicit voice must never silently become a different speaker.
+            return catalog_path
         if configured and requested not in PIPER_VOICES:
             return Path(configured)
         candidates = sorted((models_dir() / "tts-piper").glob("*.onnx")) if (models_dir() / "tts-piper").is_dir() else []
