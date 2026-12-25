@@ -563,14 +563,6 @@ internal fun KayaAgentRoomScreen() {
             }
             Spacer(Modifier.height(6.dp))
 
-            Text("Activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (events.isEmpty()) {
-                Text("Abhi kuch nahi chala \u2014 task chalao, yahan live dikhega.", color = colors.onSurfaceVariant, fontSize = 13.sp)
-            } else {
-                events.forEach { event ->
-                    TimelineRow(event = event)
-                }
-            }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -593,29 +585,3 @@ private fun statusColor(status: KayaRobotStatus): Color = when (status) {
 
 private fun kayaTimeNow(): String =
     SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-
-@Composable
-private fun TimelineRow(event: KayaAgentEvent) {
-    val colors = MaterialTheme.colorScheme
-    val (dotColor, text) = when (event) {
-        is KayaAgentEvent.TaskStarted -> Color(0xFF6FE7FF) to "Naya task: ${event.task}"
-        is KayaAgentEvent.StepStarted -> event.step.agent.colorHex.let { Color(it) } to
-            "${event.step.agent.name} kaam shuru: ${event.step.title}"
-        is KayaAgentEvent.Handoff -> Color(0xFFFFD166) to
-            "⇢ ${event.from.name} → ${event.to.name}: ${event.what.ifBlank { "kaam transfer hua" }}"
-        is KayaAgentEvent.StepDone -> Color(0xFF4BE3A4) to
-            "✓ ${event.step.agent.name} ne kiya (${event.durationMs} ms): ${event.result.take(180)}"
-        is KayaAgentEvent.StepFailed -> Color(0xFFFF8FA3) to
-            "✗ ${event.step.agent.name} fail: ${event.error}"
-        is KayaAgentEvent.TaskDone -> colors.primary to "Sab kaam ho gaya:\n${event.summary.take(600)}"
-        is KayaAgentEvent.MeetingStarted -> Color(0xFFC59BFF) to
-            "Meeting Room: ${event.attendees.joinToString(", ") { it.name }} sab baith gaye — review shuru"
-        is KayaAgentEvent.FreeLog -> Color(0xFF4BE3A4) to "Free: ${event.text.take(220)}"
-        is KayaAgentEvent.MeetingEnded -> Color(0xFFC59BFF) to
-            "Meeting khatam — minutes:\n${event.minutes.take(700)}"
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.padding(top = 6.dp).size(11.dp).clip(CircleShape).background(dotColor))
-        Text(text, Modifier.weight(1f), fontSize = 13.sp, color = if (event is KayaAgentEvent.TaskDone) colors.primary else colors.onSurface)
-    }
-}
