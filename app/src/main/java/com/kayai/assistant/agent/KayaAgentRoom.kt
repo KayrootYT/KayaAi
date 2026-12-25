@@ -321,48 +321,6 @@ internal fun KayaAgentRoomScreen() {
                 Text("Agents kaam kar rahe hain… neeche realtime dekho.", color = colors.primary, fontSize = 13.sp)
             }
 
-            Text("Robots", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KayaAgents.ALL.forEach { agent ->
-                    val state = agentStates[agent.id] ?: AgentUiState()
-                    val agentColor = Color(agent.colorHex)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.size(width = 118.dp, height = 168.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.surfaceVariant.copy(alpha = 0.55f))
-                            .border(1.dp, agentColor.copy(alpha = if (state.status == KayaRobotStatus.WORKING) 0.9f else 0.35f), RoundedCornerShape(18.dp))
-                            .padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        KayaRobotAvatar(
-                            color = agentColor,
-                            status = state.status,
-                            modifier = Modifier.size(72.dp),
-                        )
-                        Text(agent.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text(agent.role, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
-                        Surface(shape = RoundedCornerShape(999.dp), color = statusColor(state.status).copy(alpha = 0.22f)) {
-                            Text(
-                                when (state.status) {
-                                    KayaRobotStatus.WORKING -> "Kaam kar raha…"
-                                    KayaRobotStatus.DONE -> "Ho gaya ✓"
-                                    KayaRobotStatus.ERROR -> "Error"
-                                    KayaRobotStatus.IDLE -> "Taiyaar hai"
-                                },
-                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = statusColor(state.status),
-                            )
-                        }
-                        if (state.currentWork.isNotBlank()) {
-                            Text(state.currentWork, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
-                        }
-                    }
-                }
-            }
-
             Text("Naya Task Chalao", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             OutlinedTextField(
                 value = taskText,
@@ -407,6 +365,48 @@ internal fun KayaAgentRoomScreen() {
                 fontSize = 12.sp,
                 color = colors.onSurfaceVariant,
             )
+
+            Text("Robots", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KayaAgents.ALL.forEach { agent ->
+                    val state = agentStates[agent.id] ?: AgentUiState()
+                    val agentColor = Color(agent.colorHex)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.size(width = 118.dp, height = 168.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surfaceVariant.copy(alpha = 0.55f))
+                            .border(1.dp, agentColor.copy(alpha = if (state.status == KayaRobotStatus.WORKING) 0.9f else 0.35f), RoundedCornerShape(18.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        KayaRobotAvatar(
+                            color = agentColor,
+                            status = state.status,
+                            modifier = Modifier.size(72.dp),
+                        )
+                        Text(agent.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(agent.role, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
+                        Surface(shape = RoundedCornerShape(999.dp), color = statusColor(state.status).copy(alpha = 0.22f)) {
+                            Text(
+                                when (state.status) {
+                                    KayaRobotStatus.WORKING -> "Kaam kar raha…"
+                                    KayaRobotStatus.DONE -> "Ho gaya ✓"
+                                    KayaRobotStatus.ERROR -> "Error"
+                                    KayaRobotStatus.IDLE -> "Taiyaar hai"
+                                },
+                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = statusColor(state.status),
+                            )
+                        }
+                        if (state.currentWork.isNotBlank()) {
+                            Text(state.currentWork, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 2)
+                        }
+                    }
+                }
+            }
 
             Text("Workflow — Kisne Kya Kiya, Kaam Kisko Gaya", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (events.isEmpty()) {
