@@ -15,10 +15,10 @@ package com.kayai.assistant.voice
  */
 object KayaVadThreshold {
     private const val MIN_FLOOR_RMS = 40.0
-    private const val MAX_FLOOR_RMS = 800.0
-    private const val MIN_START_RMS = 180.0
+    private const val MAX_FLOOR_RMS = 650.0
+    private const val MIN_START_RMS = 150.0
     private const val MAX_START_RMS = 1_600.0
-    private const val START_FACTOR = 2.3
+    private const val START_FACTOR = 2.0
 
     /** RMS a frame must reach to start speech from silence. */
     fun startThreshold(noiseFloorRms: Double): Double {
@@ -28,12 +28,12 @@ object KayaVadThreshold {
 
     /** Hysteresis: while already in speech, a lower level keeps the utterance alive. */
     fun activeThreshold(noiseFloorRms: Double, inSpeech: Boolean): Double =
-        if (inSpeech) startThreshold(noiseFloorRms) * 0.65 else startThreshold(noiseFloorRms)
+        if (inSpeech) startThreshold(noiseFloorRms) * 0.55 else startThreshold(noiseFloorRms)
 
     /** Clearly above the learned floor, but possibly below the start threshold. */
     fun isCandidate(rms: Double, noiseFloorRms: Double): Boolean {
         val floor = noiseFloorRms.coerceIn(MIN_FLOOR_RMS, MAX_FLOOR_RMS)
-        return rms >= maxOf(160.0, floor * 1.75)
+        return rms >= maxOf(130.0, floor * 1.45)
     }
 
     /**

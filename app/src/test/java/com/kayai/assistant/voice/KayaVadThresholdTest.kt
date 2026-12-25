@@ -8,19 +8,19 @@ class KayaVadThresholdTest {
     @Test
     fun softVoiceAboveQuietFloorStartsSpeech() {
         // Old logic needed RMS >= 420 here; a soft voice at ~300 was never heard.
-        assertEquals(276.0, KayaVadThreshold.startThreshold(120.0), 0.001)
+        assertEquals(240.0, KayaVadThreshold.startThreshold(120.0), 0.001)
         assertTrue(300.0 >= KayaVadThreshold.startThreshold(120.0))
     }
 
     @Test
     fun silentRoomKeepsLowMinimumThreshold() {
-        assertEquals(180.0, KayaVadThreshold.startThreshold(40.0), 0.001)
+        assertEquals(150.0, KayaVadThreshold.startThreshold(40.0), 0.001)
     }
 
     @Test
     fun loudRoomThresholdIsCappedNotImpossible() {
-        assertEquals(1_600.0, KayaVadThreshold.startThreshold(800.0), 0.001)
-        assertEquals(1_600.0, KayaVadThreshold.startThreshold(5_000.0), 0.001)
+        assertEquals(1_300.0, KayaVadThreshold.startThreshold(800.0), 0.001)
+        assertEquals(1_300.0, KayaVadThreshold.startThreshold(5_000.0), 0.001)
     }
 
     @Test
@@ -28,7 +28,7 @@ class KayaVadThresholdTest {
         val start = KayaVadThreshold.startThreshold(200.0)
         val active = KayaVadThreshold.activeThreshold(200.0, inSpeech = true)
         assertTrue(active < start)
-        assertEquals(start * 0.65, active, 0.001)
+        assertEquals(start * 0.55, active, 0.001)
     }
 
     @Test
