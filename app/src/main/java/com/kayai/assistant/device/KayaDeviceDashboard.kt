@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.kayai.assistant.KayaTheme
 import com.kayai.assistant.normalizeThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -136,7 +137,8 @@ internal fun KayaDeviceDashboardScreen() {
                         fontSize = 12.sp,
                     )
                 }
-                Button(onClick = { status = null; reload() }, enabled = !loading) {
+                val dashboardScope = androidx.compose.runtime.rememberCoroutineScope()
+                Button(onClick = { status = null; dashboardScope.launch { reload() } }, enabled = !loading) {
                     Text(if (loading) "Refreshing…" else "Refresh")
                 }
             }
@@ -157,7 +159,7 @@ internal fun KayaDeviceDashboardScreen() {
                 DashboardCard("RAM / Memory") {
                     MetricRow("Total RAM", KayaDeviceAwareness.formatBytes(snap.ramTotalBytes))
                     MetricRow("Available RAM", KayaDeviceAwareness.formatBytes(snap.ramAvailableBytes))
-                    MetricRow("Low-memory pressure", snap.ramLowMemory?.let { if (it) "Haan — system ne low-memory flag diya" } ?: "—")
+                    MetricRow("Low-memory pressure", snap.ramLowMemory?.let { if (it) "Haan — system ne low-memory flag diya" else "Nahi" } ?: "—")
                 }
                 DashboardCard("Battery") {
                     MetricRow("Charge", snap.batteryLevelPercent?.let { "$it%" } ?: "—")

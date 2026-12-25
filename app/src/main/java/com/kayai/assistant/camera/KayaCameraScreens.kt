@@ -30,7 +30,7 @@ import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.video.FallbackStrategy
-import androidx.camera.video.MediaStoreOutputOptions
+import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Quality
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
@@ -83,7 +83,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.kayai.assistant.KayaAvatarCharacter
+import com.kayai.assistant.KayaAvatarCharacterPref
 import com.kayai.assistant.KayaHologramAvatar
+import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.KayaTheme
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayaVisionClient
@@ -263,31 +266,41 @@ internal fun KayaCameraScreen(
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val name = "kaya_video_$stamp.mp4"
-        val recordingRef: Recording = if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KayaAI")
-            }
-            val mediaOptions = MediaStoreOutputOptions.Builder(context.contentResolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-                .setContentDisplayName(name)
-                .setContentTitle(name)
-                .setMimeType("video/mp4")
-                .setVideoPlayerAudioEnabled(true)
-                .build()
-            videoCapture.output.prepareRecording(context, mediaOptions)
-                .start(ContextCompat.getMainExecutor(context)) { event ->
-                    if (event is VideoRecordEvent.Finalize) {
-                        lastMediaUri = event.outputResults.outputUri
-                        recording = false
-                        activeRecording = null
-                        status = if (event.hasError()) "Recording error (${event.error})." else "Video save ho gaya: $name"
+        val outFile = File(context.cacheDir, name)
+        val fileOptions = FileOutputOptions.Builder(outFile).build()
+        val recordingRef: Recording = videoCapture.output.prepareRecording(context, fileOptions)
+            .start(ContextCompat.getMainExecutor(context)) { event ->
+                if (event is VideoRecordEvent.Finalize) {
+                    recording = false
+                    activeRecording = null
+                    if (event.hasError()) {
+                        status = "Recording error (${event.error})."
+                        outFile.delete()
+                    } else if (Build.VERSION.SDK_INT >= 29) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/KayaAI")
+                        }
+                        val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                        if (uri != null) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                outFile.inputStream().use { it.copyTo(out) }
+                            }
+                            lastMediaUri = uri
+                            status = "Video save ho gaya: $name"
+                        } else {
+                            status = "Video record hua lekin gallery save fail hua."
+                        }
+                        outFile.delete()
+                    } else {
+                        MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("video/mp4")) { _, scannedUri ->
+                            lastMediaUri = scannedUri
+                        }
+                        status = "Video save ho gaya: $name"
                     }
                 }
-        } else {
-            status = "Video recording is device par Android 10+ chahiye (MediaStore). Photo chalegi."
-            return
-        }
+            }
         activeRecording = recordingRef
         recording = true
         status = "Recording shuru…"

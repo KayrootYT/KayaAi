@@ -104,8 +104,8 @@ object KayaDeviceController {
         @Suppress("DEPRECATION")
         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).mapNotNull { device ->
             when (device.type) {
-                AudioManager.DEVICE_OUT_BLUETOOTH_A2DP -> device.productName?.toString() ?: "Bluetooth audio"
-                AudioManager.DEVICE_OUT_BLUETOOTH_SCO -> device.productName?.toString() ?: "Bluetooth headset"
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> device.productName?.toString() ?: "Bluetooth audio"
+                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> device.productName?.toString() ?: "Bluetooth headset"
                 else -> null
             }
         }
