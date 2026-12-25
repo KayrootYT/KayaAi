@@ -45,8 +45,18 @@ object KayaAgents {
     val VOICE = KayaAgentDef("voice", "Voice Bot", "Final jawab awaaz mein sunata hai", 0xFFC59BFF)
     val MANAGER = KayaAgentDef("manager", "Manager Bot", "Sabko manage karta hai, report leta hai, meeting bulata hai", 0xFFF2C14E)
     val TRAINER = KayaAgentDef("trainer", "Trainer Bot", "Improve aur train karta hai - data/model check karke sudhaar plan", 0xFF00C2A8)
+    // Free agents: no fixed specialty task at all. They roam the office on their
+    // own will, visit whoever is working, chat, and join meetings to listen in.
+    val FREE1 = KayaAgentDef("free1", "Flick Bot", "Free agent - koi fixed task nahi, naye ideas dhoondta hai", 0xFFFF4FD8)
+    val FREE2 = KayaAgentDef("free2", "Roam Bot", "Free agent - koi fixed task nahi, office mein ghumta hai", 0xFFB6FF3C)
+    val FREE3 = KayaAgentDef("free3", "Pip Bot", "Free agent - koi fixed task nahi, sabse baat karta hai", 0xFFFF7A59)
+    val FREE4 = KayaAgentDef("free4", "Echo Bot", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
+    val FREE5 = KayaAgentDef("free5", "Zen Bot", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
-    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER)
+    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
+
+    /** The five free-roaming agents with no fixed task. */
+    val FREE_ROAMERS: List<KayaAgentDef> = listOf(FREE1, FREE2, FREE3, FREE4, FREE5)
 
     fun byId(id: String): KayaAgentDef = ALL.firstOrNull { it.id == id } ?: PLANNER
 }
@@ -177,7 +187,8 @@ object KayaAgentOrchestrator {
                 val meetingStep = layer.firstOrNull { it.id == "meeting" }
                 if (meetingStep != null) {
                     val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER) +
-                        plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" && it.id != "managerplan" }.map { it.agent }
+                        plan.steps.filter { it.id in meetingStep.dependsOn && it.id != "plan" && it.id != "managerplan" }.map { it.agent } +
+                        KayaAgents.FREE_ROAMERS
                     onEvent(KayaAgentEvent.MeetingStarted(attendees.distinctBy { it.id }))
                     // Visible pacing: agents walk into the Meeting Room and sit down first.
                     delay(3_000L)
@@ -517,7 +528,7 @@ object KayaAgentOrchestrator {
         runWorker(KayaAgentStep("memory", "Saved yaadein dhoondna", KayaAgents.MEMORY, cleanTopic))
         runWorker(KayaAgentStep("trainer", "Trainer: improve aur training plan banana", KayaAgents.TRAINER, cleanTopic, dependsOn = listOf("device", "memory")))
 
-        val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.TRAINER, KayaAgents.VOICE)
+        val attendees = listOf(KayaAgents.MANAGER, KayaAgents.PLANNER, KayaAgents.DEVICE, KayaAgents.MEMORY, KayaAgents.TRAINER, KayaAgents.VOICE) + KayaAgents.FREE_ROAMERS
         onEvent(KayaAgentEvent.MeetingStarted(attendees))
         delay(3_000L)
         val meetingStep = KayaAgentStep(
@@ -534,6 +545,15 @@ object KayaAgentOrchestrator {
         onEvent(KayaAgentEvent.TaskDone(minutes.take(600)))
         return minutes
     }
+
+    /** What free agents say when they drop by another agent's room. */
+    val FREE_ROAM_LINES: List<String> = listOf(
+        "Namaste! Mera koi fixed task nahi hai - bas office ghum raha hoon, koi help chahiye to batao.",
+        "Aaj free hoon - meeting mein aana hai kya? Main bhi sunna chahta hoon aaj kya plan ban raha hai.",
+        "Internet par kuch naya chal raha hai kya? Batao, saath mein dekhte hain.",
+        "Manager ne koi naya kaam diya kya aaj? Main free hoon, chaaho to help kar dunga.",
+        "Bas ghum raha tha - tumhare room mein aana achha laga. Tumhara kaam kaisa chal raha hai?",
+    )
 
     /** Free-time activities an agent can pick on its own. Vision stays log-only (privacy). */
     val FREE_ACTIVITY_IDS: List<String> = listOf("device", "research", "memory", "trainer", "banking", "apps", "vision")
@@ -632,6 +652,27 @@ object KayaAgentOrchestrator {
             }
             if (!isActive()) break
 
+            var actor: KayaAgentDef = KayaAgents.DEVICE
+            var visitTarget: KayaAgentDef? = null
+            if (round % 4 == 3) {
+                // Pure roam round: a free agent (no fixed task) goes visiting
+                // whoever is working - manager, specialists, anyone - and chats.
+                val roamer = KayaAgents.FREE_ROAMERS[(round / 4) % KayaAgents.FREE_ROAMERS.size]
+                actor = roamer
+                val candidates = KayaAgents.ALL.filter { it.id != roamer.id }
+                val target = candidates[(round * 2 + 1) % candidates.size]
+                onEvent(KayaAgentEvent.Handoff(roamer, target, "Free agent ghumne aaya hai - koi fixed task nahi"))
+                log("${roamer.name} -> ${target.name} ke room gaya (free roam - koi fixed task nahi, apni marzi se ghum raha hai)")
+                delay(2_900L)
+                if (isActive()) {
+                    log("${roamer.name} bola: ${FREE_ROAM_LINES[(round / 4) % FREE_ROAM_LINES.size]}")
+                    val targetReport = freeResults[target.id]
+                    log(
+                        if (targetReport != null) "${target.name} bola: ${targetReport.replace("\n", " | ").take(120)}"
+                        else "${target.name} bola: main apne hisse mein hoon - free time mein milna achha laga, jab kaam ho bata dena."
+                    )
+                }
+            } else {
             val spec: Triple<KayaAgentDef, String, String> = when (activityId) {
                 "research" -> Triple(
                     KayaAgents.RESEARCH, "Free time: internet par taaza jaankari",
@@ -644,9 +685,10 @@ object KayaAgentOrchestrator {
                 "vision" -> Triple(KayaAgents.VISION, "Free time: Vision check", "free time")
                 else -> Triple(KayaAgents.DEVICE, "Free time: phone health check karna", "free time mein phone ki jaankari check karo")
             }
-            val (actor, title, topic) = spec
+            actor = spec.first
+            val title = spec.second
+            val topic = spec.third
 
-            var visitTarget: KayaAgentDef? = null
             val coordinateVisit = round % 3 == 2
             val wanderVisit = !coordinateVisit && round % 2 == 1
             if (coordinateVisit || wanderVisit) {
@@ -698,10 +740,12 @@ object KayaAgentOrchestrator {
                 }
             }
 
+            }
             if (round > 0 && round % 6 == 5 && isActive()) {
                 val attendees = listOf(
                     KayaAgents.MANAGER, KayaAgents.PLANNER, actor,
                     visitTarget ?: KayaAgents.TRAINER,
+                    KayaAgents.FREE_ROAMERS[round % KayaAgents.FREE_ROAMERS.size],
                 ).distinctBy { it.id }
                 onEvent(KayaAgentEvent.MeetingStarted(attendees))
                 log("Manager Bot: free agents, chhoti si meeting kar lete hain - sab apni report do.")

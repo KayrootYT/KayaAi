@@ -58,33 +58,34 @@ data class KayaWalkAnim(
 )
 
 private const val OFFICE_W = 340f
-private const val OFFICE_H = 332f
+private const val OFFICE_H = 408f
 
-// Agent order matches KayaAgents.ALL: Planner, Research, Device, Vision, Memory, Banking, Apps, Voice, Manager, Trainer
-private val SEAT_X = floatArrayOf(57f, 32f, 48f, 170f, 76f, 254f, 112f, 283f, 170f, 283f)
-private val SEAT_TOP = floatArrayOf(26f, 114f, 268f, 114f, 114f, 268f, 268f, 114f, 26f, 26f)
-private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f, 30f, 30f)
-private val AGENT_ROOM = intArrayOf(0, 3, 6, 4, 3, 7, 6, 5, 1, 2)
-private val AGENT_ROW = intArrayOf(0, 1, 2, 1, 1, 2, 2, 1, 0, 0)
-private val ROOM_CENTER_X = floatArrayOf(57f, 57f, 86f, 170f, 57f, 254f, 86f, 283f, 170f, 283f)
-private val MEET_TOP_X = floatArrayOf(116f, 146f, 176f, 206f, 236f)
-private val MEET_BOT_X = floatArrayOf(116f, 146f, 176f, 206f, 236f)
+// Agent order matches KayaAgents.ALL: Planner, Research, Device, Vision, Memory, Banking, Apps, Voice, Manager, Trainer, Free1..Free5
+private val SEAT_X = floatArrayOf(57f, 32f, 48f, 170f, 76f, 254f, 112f, 283f, 170f, 283f, 40f, 104f, 168f, 232f, 296f)
+private val SEAT_TOP = floatArrayOf(26f, 114f, 268f, 114f, 114f, 268f, 268f, 114f, 26f, 26f, 342f, 342f, 342f, 342f, 342f)
+private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f, 30f, 30f, 20f, 20f, 20f, 20f, 20f)
+private val AGENT_ROOM = intArrayOf(0, 3, 6, 4, 3, 7, 6, 5, 1, 2, 8, 8, 8, 8, 8)
+private val AGENT_ROW = intArrayOf(0, 1, 2, 1, 1, 2, 2, 1, 0, 0, 3, 3, 3, 3, 3)
+private val ROOM_CENTER_X = floatArrayOf(57f, 57f, 86f, 170f, 57f, 254f, 86f, 283f, 170f, 283f, 170f, 170f, 170f, 170f, 170f)
+private val MEET_TOP_X = floatArrayOf(84f, 116f, 148f, 180f, 212f, 244f, 276f, 308f)
+private val MEET_BOT_X = floatArrayOf(84f, 116f, 148f, 180f, 212f, 244f, 276f)
 private const val MEET_TOP_Y = 182f
 private const val MEET_BOT_Y = 232f
 
 private fun deskPos(index: Int): Offset = Offset(SEAT_X[index], SEAT_TOP[index] + 20f)
 
-private fun meetingSeatTop(index: Int): Float = if (index < 5) MEET_TOP_Y else MEET_BOT_Y
+private fun meetingSeatTop(index: Int): Float = if (index < 8) MEET_TOP_Y else MEET_BOT_Y
 
 private fun meetingSeatPos(index: Int): Offset =
-    if (index < 5) Offset(MEET_TOP_X[index], MEET_TOP_Y + 16f)
-    else Offset(MEET_BOT_X[index - 5], MEET_BOT_Y + 16f)
+    if (index < 8) Offset(MEET_TOP_X[index], MEET_TOP_Y + 16f)
+    else Offset(MEET_BOT_X[index - 8], MEET_BOT_Y + 16f)
 
 /** Doorway of the agent's room on the side the walker is heading to. */
 private fun doorPoint(index: Int, towardAbove: Boolean): Offset {
     val y = when (AGENT_ROW[index]) {
         0 -> 86f
-        2 -> 252f
+        2 -> if (towardAbove) 252f else 328f
+        3 -> 336f
         else -> if (towardAbove) 90f else 170f
     }
     return Offset(ROOM_CENTER_X[index], y)
@@ -105,6 +106,7 @@ private val ROOMS = listOf(
     KayaRoomRect(4f, 174f, 332f, 74f, "MEETING ROOM", Color(0xFF7A3B4D), Color(0xFF5B4630)),
     KayaRoomRect(4f, 252f, 164f, 76f, "DEVICE LAB", Color(0xFF3A5A3A), Color(0xFF3A4A3A)),
     KayaRoomRect(172f, 252f, 164f, 76f, "BANKING VAULT", Color(0xFF6B5320), Color(0xFF4A3F28)),
+    KayaRoomRect(4f, 336f, 332f, 68f, "FREE ZONE - koi fixed task nahi", Color(0xFF2A5A3A), Color(0xFF3E5A34)),
 )
 
 private val SKIN_TONES = listOf(
@@ -230,6 +232,9 @@ internal fun KayaPixelOffice(
             rr(doorX - 3f, 122f, 6f, 14f, 2f, Color(0xFF8A6A42))
         }
         rr(167f, 284f, 6f, 14f, 2f, Color(0xFF8A6A42))
+        rr(160f, 330f, 20f, 10f, 2f, Color(0xFF8A6A42))
+        rr(160f, 333f, 20f, 7f, 2f, Color(0xFF141C2E))
+        circ(166f, 336f, 1.1f, Color(0xFFFFD166))
 
         // room decorations
         // Library bookshelf (left wall)
@@ -276,6 +281,14 @@ internal fun KayaPixelOffice(
             r(306f + i * 5f, 156f - hgt, 3f, hgt, Color(0xFFC59BFF))
         }
         r(304f, 156f, 26f, 2f, Color(0xFF2A1E47))
+        // Free Zone: bench + play balls in the gaps between free desks
+        rr(140f, 388f, 44f, 8f, 3f, Color(0xFF8A6A42))
+        r(146f, 396f, 4f, 6f, Color(0xFF5E4228))
+        r(174f, 396f, 4f, 6f, Color(0xFF5E4228))
+        circ(72f, 392f, 5f, Color(0xFFFF4FD8))
+        circ(136f, 392f, 5f, Color(0xFFB6FF3C))
+        circ(200f, 392f, 5f, Color(0xFFFF3C5F))
+        circ(264f, 392f, 5f, Color(0xFFEAF6FF))
         // plants in the hall corners
         fun plant(x: Float, y: Float) {
             r(x - 4f, y + 8f, 8f, 7f, Color(0xFFA15C3B))
@@ -438,12 +451,12 @@ internal fun KayaPixelOffice(
 
             // chairs
             attendeeIndices.forEach { index ->
-                val seatX = if (index < 5) MEET_TOP_X[index] else MEET_BOT_X[index - 5]
-                val chairY = if (index < 5) meetingSeatTop(index) - 4f else meetingSeatTop(index) + 30f
+                val seatX = if (index < 8) MEET_TOP_X[index] else MEET_BOT_X[index - 8]
+                val chairY = if (index < 8) meetingSeatTop(index) - 4f else meetingSeatTop(index) + 30f
                 rr(seatX - 10f, chairY, 20f, 9f, 3f, Color(0xFF33415E))
             }
             // top-side attendees (behind the table)
-            attendeeIndices.filter { it < 5 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
+            attendeeIndices.filter { it < 8 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
                 val agent = KayaAgents.ALL[index]
                 drawPixelCharacter(
                     cx = MEET_TOP_X[index], topY = MEET_TOP_Y, u = 1.3f,
@@ -459,20 +472,20 @@ internal fun KayaPixelOffice(
                 )
             }
             // table
-            drawOval(Color.Black.copy(alpha = 0.22f), Offset(82f * px, 228f * px), Size(176f * px, 10f * px))
-            rr(86f, 206f, 168f, 24f, 4f, Color(0xFF8A5A38))
-            r(86f, 226f, 168f, 5f, Color(0xFF654226))
-            r(100f, 215f, 140f, 6f, Color(0xFF7A3B4D))
+            drawOval(Color.Black.copy(alpha = 0.22f), Offset(52f * px, 228f * px), Size(232f * px, 10f * px))
+            rr(56f, 206f, 228f, 24f, 4f, Color(0xFF8A5A38))
+            r(56f, 226f, 228f, 5f, Color(0xFF654226))
+            r(70f, 215f, 200f, 6f, Color(0xFF7A3B4D))
             attendeeIndices.forEach { index ->
-                val seatX = if (index < 5) MEET_TOP_X[index] else MEET_BOT_X[index - 5]
+                val seatX = if (index < 8) MEET_TOP_X[index] else MEET_BOT_X[index - 8]
                 r(seatX - 6f, 211f, 10f, 7f, Color(0xFFF1E8D8))
                 r(seatX + 10f, 213f, 4f, 5f, Color(KayaAgents.ALL[index].colorHex))
             }
             // bottom-side attendees (in front of the table)
-            attendeeIndices.filter { it >= 5 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
+            attendeeIndices.filter { it >= 8 && !stillWalking(KayaAgents.ALL[it].id) }.forEach { index ->
                 val agent = KayaAgents.ALL[index]
                 drawPixelCharacter(
-                    cx = MEET_BOT_X[index - 5], topY = MEET_BOT_Y, u = 1.3f,
+                    cx = MEET_BOT_X[index - 8], topY = MEET_BOT_Y, u = 1.3f,
                     agentId = agent.id, index = index,
                     shirt = Color(agent.colorHex),
                     pose = when {
@@ -486,7 +499,7 @@ internal fun KayaPixelOffice(
             }
             // speaker bubble (rotates through attendees like a real discussion)
             if (speakerIndex >= 0 && !stillWalking(KayaAgents.ALL[speakerIndex].id)) {
-                val seatX = if (speakerIndex < 5) MEET_TOP_X[speakerIndex] else MEET_BOT_X[speakerIndex - 5]
+                val seatX = if (speakerIndex < 8) MEET_TOP_X[speakerIndex] else MEET_BOT_X[speakerIndex - 8]
                 val seatTop = meetingSeatTop(speakerIndex)
                 val bw = 28f; val bh = 13f
                 val bx = seatX - bw / 2; val by = seatTop - 16f
@@ -510,11 +523,11 @@ internal fun KayaPixelOffice(
             val fromRow = AGENT_ROW[fromIndex]
             val toRow = AGENT_ROW[toIndex]
             val laneY = when {
-                walk.toMeeting -> if (fromRow == 2) 244f else 180f
-                walk.fromMeeting -> if (toRow == 2) 244f else 180f
-                fromRow == toRow -> floatArrayOf(88f, 172f, 250f)[fromRow]
-                toRow > fromRow -> floatArrayOf(88f, 172f, 250f)[fromRow]
-                else -> floatArrayOf(88f, 88f, 172f)[fromRow]
+                walk.toMeeting -> if (fromRow >= 2) 244f else 180f
+                walk.fromMeeting -> if (toRow >= 2) 244f else 180f
+                fromRow == toRow -> floatArrayOf(88f, 172f, 250f, 332f)[fromRow]
+                toRow > fromRow -> floatArrayOf(88f, 172f, 332f, 332f)[fromRow]
+                else -> floatArrayOf(88f, 88f, 250f, 332f)[fromRow]
             }
             val startDoor = doorPoint(fromIndex, towardAbove = laneY < SEAT_TOP[fromIndex])
             val endDoor = doorPoint(toIndex, towardAbove = laneY < SEAT_TOP[toIndex])

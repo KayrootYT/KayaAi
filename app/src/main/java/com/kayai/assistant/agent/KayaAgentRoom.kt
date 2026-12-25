@@ -439,7 +439,7 @@ internal fun KayaAgentRoomScreen() {
                     meetingAttendees = meetingAttendees,
                     selectedId = selectedAgentId,
                     onAgentTap = { selectedAgentId = it },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 332f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(340f / 408f),
                 )
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -473,7 +473,8 @@ internal fun KayaAgentRoomScreen() {
                                 KayaRobotStatus.WORKING -> "Abhi kaam kar raha hai: ${selState.currentWork}"
                                 KayaRobotStatus.DONE -> "Ho gaya ✓ ${selState.lastResult}"
                                 KayaRobotStatus.ERROR -> "Error: ${selState.lastResult}"
-                                KayaRobotStatus.IDLE -> "Taiyaar hai — is task mein abhi iska kaam nahi aaya."
+                                KayaRobotStatus.IDLE -> if (selectedAgent.id.startsWith("free")) "Free agent hai - koi fixed task nahi. Free Mode mein ye office mein ghumta hai, dusron ke room jaata hai, baat karta hai aur meeting mein bhi aata hai."
+                                else "Taiyaar hai — is task mein abhi iska kaam nahi aaya."
                             },
                             fontSize = 12.sp,
                             color = colors.onSurfaceVariant,

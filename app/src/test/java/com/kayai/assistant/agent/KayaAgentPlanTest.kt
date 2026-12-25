@@ -85,7 +85,7 @@ class KayaAgentPlanTest {
         val ids = plan.steps.map { it.id }
         assertTrue(ids.indexOf("meeting") < ids.indexOf("trainer"))
         assertTrue(ids.indexOf("trainer") < ids.indexOf("voice"))
-        assertEquals(10, KayaAgents.ALL.size)
+        assertEquals(15, KayaAgents.ALL.size)
         assertTrue(KayaAgents.ALL.any { it.id == "manager" })
         assertTrue(KayaAgents.ALL.any { it.id == "trainer" })
     }
@@ -107,6 +107,14 @@ class KayaAgentPlanTest {
         assertEquals("banking", KayaAgentOrchestrator.brainSuggestionActivity("Banking apps ki list dekho"))
         assertEquals("vision", KayaAgentOrchestrator.brainSuggestionActivity("Camera se photo dekho"))
         assertEquals(null, KayaAgentOrchestrator.brainSuggestionActivity("Bas aaram karo"))
+    }
+
+    @Test
+    fun fiveFreeAgentsExistWithNoFixedSpecialty() {
+        assertEquals(5, KayaAgents.FREE_ROAMERS.size)
+        assertEquals(listOf("free1", "free2", "free3", "free4", "free5"), KayaAgents.FREE_ROAMERS.map { it.id })
+        assertTrue(KayaAgents.FREE_ROAMERS.all { it in KayaAgents.ALL })
+        assertTrue(KayaAgentOrchestrator.FREE_ROAM_LINES.isNotEmpty())
     }
 
     @Test
