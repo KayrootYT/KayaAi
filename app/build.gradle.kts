@@ -124,6 +124,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
     implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.camera:camera-video:1.4.2")
     // Sherpa-ONNX Android AAR is downloaded by CI into app/libs (see workflow README/docs).
     implementation(files("libs/sherpa-onnx-android.aar"))
     debugImplementation("androidx.compose.ui:ui-tooling")
