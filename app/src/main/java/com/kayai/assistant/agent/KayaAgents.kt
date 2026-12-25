@@ -16,6 +16,7 @@ import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaModelStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
 import com.kayai.assistant.voice.LocalVoiceLearningStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
