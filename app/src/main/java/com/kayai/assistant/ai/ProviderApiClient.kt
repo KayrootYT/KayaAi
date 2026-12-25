@@ -58,7 +58,7 @@ class ProviderApiClient(
         require(model.matches(Regex("[a-zA-Z0-9._:/-]{1,160}"))) { "Invalid model ID." }
     }
 
-    suspend fun generate(history: List<GeminiTurn>): String = withContext(Dispatchers.IO) {
+    suspend fun generate(history: List<GeminiTurn>, maxOutputTokens: Int = 2048): String = withContext(Dispatchers.IO) {
         require(history.isNotEmpty() && history.any { it.role == "user" && it.text.isNotBlank() }) {
             "Conversation cannot be empty."
         }
@@ -77,7 +77,7 @@ class ProviderApiClient(
             .put("model", model)
             .put("messages", messages)
             .put("temperature", 0.7)
-            .put("max_tokens", 2048)
+            .put("max_tokens", maxOutputTokens.coerceIn(128, 2048))
 
         val connection = (URL("${provider.baseUrl}/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

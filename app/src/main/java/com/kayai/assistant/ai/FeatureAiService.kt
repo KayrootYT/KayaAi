@@ -59,20 +59,21 @@ object FeatureAiService {
     internal suspend fun converse(
         context: Context,
         userText: String,
-        persistToChatStore: Boolean = true
+        persistToChatStore: Boolean = true,
+        fastVoice: Boolean = false,
     ): KayaConversationReply {
         val cleanInput = userText.trim()
         require(cleanInput.isNotEmpty()) { "Message cannot be empty." }
         val appContext = context.applicationContext
         val chatStore = ChatStore(appContext)
-        val priorHistory = chatStore.load().takeLast(20).map { msg ->
+        val priorHistory = chatStore.load().takeLast(if (fastVoice) 8 else 20).map { msg ->
             GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))
         }
         val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(22)
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
 
-        val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory)
+        val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory, fastVoice)
         // Cancellation is cooperative: the HTTP layer disconnects the socket on cancel, and we
         // must never run actions or persist chat turns for an interrupted/stale voice turn.
         coroutineContext.ensureActive()
@@ -120,7 +121,8 @@ object FeatureAiService {
 
     suspend fun generateConversationResponseWithSources(
         context: Context,
-        history: List<GeminiTurn>
+        history: List<GeminiTurn>,
+        fastVoice: Boolean = false,
     ): Pair<String, List<KayaWebResult>> {
         require(history.isNotEmpty() && history.any { it.role == "user" && it.text.isNotBlank() }) {
             "Voice conversation is empty."
@@ -147,7 +149,7 @@ object FeatureAiService {
         val brainContext = runtime.buildSystemContext(latestUserText)
         // Auto web search: latest/current questions (or explicit research) search the internet
         // key-lessly and ground the answer; failures simply leave the answer ungrounded.
-        val webResults = if (KayaWebSearch.shouldSearch(latestUserText) || research) {
+        val webResults = if ((!fastVoice && KayaWebSearch.shouldSearch(latestUserText)) || research) {
             runCatching { KayaWebSearch.search(latestUserText) }.getOrDefault(emptyList())
         } else emptyList()
         val webContext = KayaWebSearch.formatForBrain(webResults)
@@ -159,7 +161,14 @@ object FeatureAiService {
         }
         val startedAt = System.currentTimeMillis()
         return try {
-            val result = callProvider(provider, key, preferences, boundedHistory, webSearch = research)
+            val result = callProvider(
+                provider,
+                key,
+                preferences,
+                boundedHistory,
+                webSearch = research,
+                maxOutputTokens = if (fastVoice) 512 else 2048,
+            )
             val answer = result.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
@@ -192,14 +201,15 @@ object FeatureAiService {
         key: String,
         preferences: android.content.SharedPreferences,
         turns: List<GeminiTurn>,
-        webSearch: Boolean
+        webSearch: Boolean,
+        maxOutputTokens: Int = 2048,
     ): String {
         val model = preferences.getString("model_id.${provider.id}", provider.defaultModel)
             ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
         return if (provider == AiProvider.GEMINI) {
-            GeminiClient(key, model, webSearch).generate(turns)
+            GeminiClient(key, model, webSearch, maxOutputTokens).generate(turns)
         } else {
-            ProviderApiClient(provider, key, model).generate(turns)
+            ProviderApiClient(provider, key, model).generate(turns, maxOutputTokens)
         }
     }
 }

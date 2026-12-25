@@ -22,7 +22,8 @@ data class GeminiTurn(val role: String, val text: String)
 class GeminiClient(
     private val apiKey: String,
     private val model: String = DEFAULT_MODEL,
-    private val webSearch: Boolean = false
+    private val webSearch: Boolean = false,
+    private val maxOutputTokens: Int = 2048,
 ) {
     init {
         require(apiKey.isNotBlank()) { "Gemini API key is required" }
@@ -69,7 +70,7 @@ class GeminiClient(
                 .put("store", false)
                 .put("generation_config", JSONObject()
                     .put("temperature", 0.7)
-                    .put("max_output_tokens", 2048))
+                    .put("max_output_tokens", maxOutputTokens.coerceIn(128, 2048)))
 
             if (webSearch) payload.put("tools", JSONArray().put(JSONObject().put("type", "google_search")))
 

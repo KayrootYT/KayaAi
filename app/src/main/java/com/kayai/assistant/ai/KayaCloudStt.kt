@@ -140,7 +140,13 @@ object KayaCloudStt {
     suspend fun transcribeBytes(bytes: ByteArray, mimeType: String, apiKey: String, model: String = DEFAULT_MODEL): String {
         require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
         val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-        val available = listAvailableModels(apiKey)
+        // Never block the first live utterance on a models-catalog request.
+        // If the cached catalog exists, use it; otherwise try the static
+        // preference order immediately and only fall back on a real 404.
+        val available = cachedModels?.takeIf {
+            cachedModelsKeyHash == apiKey.hashCode() &&
+                System.currentTimeMillis() - cachedModelsAtMs < 600_000L
+        }.orEmpty()
         val models = orderSttModels(model, available)
         var lastError: Throwable? = null
         for (candidate in models) {

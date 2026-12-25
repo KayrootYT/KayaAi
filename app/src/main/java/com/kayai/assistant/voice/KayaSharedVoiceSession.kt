@@ -471,7 +471,11 @@ class KayaSharedVoiceSession(
         activeJob?.cancel()
         activeJob = scope.launch {
             try {
-                val reply = responder(command)
+                val reply = withTimeoutOrNull(AI_RESPONSE_TIMEOUT_MS) {
+                    responder(command)
+                } ?: throw IllegalStateException(
+                    "AI jawab dene mein ${AI_RESPONSE_TIMEOUT_MS / 1_000}s se zyada lag rahe hain. Internet/API model check karo."
+                )
                 if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.THINKING) {
                     return@launch
                 }
@@ -623,5 +627,6 @@ class KayaSharedVoiceSession(
         private const val RELISTEN_DELAY_MS = 140L
         private const val LISTENING_TIMEOUT_MS = 25_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
+        private const val AI_RESPONSE_TIMEOUT_MS = 25_000L
     }
 }
