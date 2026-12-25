@@ -31,12 +31,21 @@ object KayaSttBackend {
     fun read(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val alreadyMigrated = prefs.getBoolean(KEY_DEFAULT_GOOGLE_V2, false)
-        val resolved = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
+        val requested = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
+        // Old installs may still contain OWN after the one-time migration. Never
+        // let an untrained local model block microphone listening: route it to
+        // the explicit Google Cloud backend until a usable model is active.
+        val resolved = if (
+            requested == OWN &&
+            !runCatching { KayaModelStore(context.applicationContext).hasUsableActiveModel() }.getOrDefault(false)
+        ) CLOUD else requested
         if (!alreadyMigrated) {
             prefs.edit()
                 .putString(KEY, resolved)
                 .putBoolean(KEY_DEFAULT_GOOGLE_V2, true)
                 .apply()
+        } else if (resolved != requested) {
+            prefs.edit().putString(KEY, resolved).apply()
         }
         return resolved
     }
@@ -44,8 +53,14 @@ object KayaSttBackend {
     fun isCloud(context: Context): Boolean = read(context) == CLOUD
 
     fun write(context: Context, backend: String) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }).apply()
+        val app = context.applicationContext
+        val requested = when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }
+        val effective = if (
+            requested == OWN &&
+            !runCatching { KayaModelStore(app).hasUsableActiveModel() }.getOrDefault(false)
+        ) CLOUD else requested
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY, effective).apply()
     }
 }
 

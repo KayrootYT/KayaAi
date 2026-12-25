@@ -375,7 +375,18 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var speakJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun speakTypedReply(text: String) {
+        speakJob?.cancel()
+        speakJob = scope.launch {
+            val spoken = com.kayai.assistant.voice.KayaSpokenReply.speak(context, text)
+            if (!spoken) {
+                error = "Awaaz nahi nikli (Google + device voice dono fail) - jawab screen par likha hai. Voice Studio > Test Voice se check karo."
+            }
+        }
+    }
 
     fun sendPrompt(prompt: String) {
         val cleanPrompt = prompt.trim()
@@ -384,12 +395,19 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         error = null
         val phoneAction = PhoneActionDispatcher.execute(context, cleanPrompt)
         if (phoneAction.handled) {
+            if (!phoneAction.speakReply) {
+                val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
+                messages.add(userMessage)
+                store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
+                return
+            }
             val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
             messages.add(userMessage)
             store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
             val actionReply = ChatMessage(System.currentTimeMillis() + 1, phoneAction.message, false)
             messages.add(actionReply)
             store.append(StoredMessage(actionReply.id, actionReply.text, false, actionReply.id))
+            speakTypedReply(phoneAction.message)
             return
         }
         val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
@@ -411,6 +429,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 }
                 val reply = ChatMessage(System.currentTimeMillis(), displayText, false)
                 messages.add(reply)
+                speakTypedReply(result.text)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 error = "Response cancelled."
                 throw cancelled

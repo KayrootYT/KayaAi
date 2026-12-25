@@ -122,6 +122,45 @@ class KayaAgentPlanTest {
     }
 
     @Test
+    fun everyNamedAgentCanBeAddressedByPersonalName() {
+        KayaAgents.ALL.forEach { agent ->
+            val name = agent.name.substringBefore(" ")
+            assertEquals(listOf(agent.id), KayaAgentOrchestrator.matchedAgents("$name, tumse baat karni hai").map { it.id })
+            val plan = KayaAgentOrchestrator.plan("$name aaj kya kar rahe ho?")
+            val addressed = plan.steps.singleOrNull { it.id == "addressed" }
+            assertEquals("addressed step missing for $name", agent.id, addressed?.agent?.id)
+            assertEquals(listOf("addressed"), plan.steps.last().dependsOn)
+        }
+    }
+
+    @Test
+    fun plainRoleWordsDoNotHijackNormalCommands() {
+        assertTrue(KayaAgentOrchestrator.matchedAgents("mera banking app kholo").isEmpty())
+        assertTrue(KayaAgentOrchestrator.matchedAgents("device health dikhao").isEmpty())
+        assertTrue(KayaAgentOrchestrator.matchedAgents("aaj ki khabar batao aur battery check karo").isEmpty())
+        assertEquals(listOf("device"), KayaAgentOrchestrator.matchedAgents("device agent, battery check karo").map { it.id })
+    }
+
+    @Test
+    fun groupAddressMakesAllAgentsAnswerTogether() {
+        listOf("sab bolo", "sabko baat karne do", "sab ek saath bolo", "sab agents jawab do").forEach { text ->
+            assertTrue("group address missed: $text", KayaAgentOrchestrator.isGroupAddress(text))
+            val plan = KayaAgentOrchestrator.plan(text)
+            assertEquals(15, plan.steps.count { it.id.startsWith("greet-") })
+            assertEquals(15, plan.steps.last().dependsOn.size)
+            assertEquals("voice", plan.steps.last().id)
+        }
+        assertTrue(!KayaAgentOrchestrator.isGroupAddress("aaj ki khabar batao"))
+        assertTrue(!KayaAgentOrchestrator.isGroupAddress("agent room kholo"))
+    }
+
+    @Test
+    fun multipleNamedAgentsAreNotMistakenForSingleAddress() {
+        assertEquals(2, KayaAgentOrchestrator.matchedAgents("Aarav aur Rohan dono batao").size)
+        assertTrue(KayaAgentOrchestrator.plan("Aarav aur Rohan dono batao").steps.none { it.id == "addressed" })
+    }
+
+    @Test
     fun allAgentsHaveDistinctIdsAndColors() {
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.id }.distinct().size)
         assertEquals(KayaAgents.ALL.size, KayaAgents.ALL.map { it.colorHex }.distinct().size)

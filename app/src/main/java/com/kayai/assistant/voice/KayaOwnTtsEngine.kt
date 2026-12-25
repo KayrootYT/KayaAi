@@ -75,6 +75,11 @@ class KayaOwnTtsEngine(context: Context) {
         if (units.isEmpty()) return false
 
         val backend = resolveBackend(prefs)
+        if (backend == VALUE_CLOUD && isCloudQuotaCooling(app)) {
+            // The previous request already received HTTP 429. Avoid another
+            // slow network attempt; the caller will use device TTS fallback.
+            return false
+        }
         val cloudVoice = prefs.getString(KEY_CLOUD_VOICE, DEFAULT_CLOUD_VOICE) ?: DEFAULT_CLOUD_VOICE
         val trackRate = when (backend) {
             VALUE_CLOUD -> KayaCloudTts.SAMPLE_RATE
@@ -152,6 +157,17 @@ class KayaOwnTtsEngine(context: Context) {
             } catch (failure: Throwable) {
                 completed = false
                 val message = failure.message?.takeIf { it.isNotBlank() } ?: "Kaya voice playback fail hua."
+                if (
+                    backend == VALUE_CLOUD &&
+                    (message.contains("429") || message.contains("quota", ignoreCase = true) ||
+                        message.contains("rate limit", ignoreCase = true))
+                ) {
+                    // Do not hit an exhausted Gemini TTS quota on every sentence.
+                    // Callers can immediately use the local Android TTS fallback.
+                    prefs.edit()
+                        .putLong(KEY_CLOUD_QUOTA_UNTIL, System.currentTimeMillis() + CLOUD_QUOTA_COOLDOWN_MS)
+                        .apply()
+                }
                 main.post { if (isActive(myGen)) failed(message) }
             } finally {
                 releaseTrack(track)
@@ -347,11 +363,17 @@ class KayaOwnTtsEngine(context: Context) {
             }
             return resolved
         }
+        fun isCloudQuotaCooling(context: Context): Boolean =
+            context.applicationContext.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
+                .getLong(KEY_CLOUD_QUOTA_UNTIL, 0L) > System.currentTimeMillis()
+
         const val VALUE_OWN = "own"
         const val VALUE_CLOUD = "cloud"
         const val VALUE_BACKEND = "backend"
         const val KEY_CLOUD_VOICE = "tts_cloud_voice"
         const val DEFAULT_CLOUD_VOICE = "Kore"
+        private const val KEY_CLOUD_QUOTA_UNTIL = "tts_cloud_quota_until"
+        private const val CLOUD_QUOTA_COOLDOWN_MS = 10 * 60 * 1000L
         const val DEFAULT_BASE_RATE = 0.94f
         const val DEFAULT_BASE_PITCH = 1.03f
         private const val SAMPLE_RATE = 16_000
