@@ -1376,16 +1376,18 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                             } else {
                                 val ok = ttsEngine.speak(
                                     "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
-                                    applyProfileOffset = false
-                                ) { status = "Kaya experimental preview done." }
+                                    applyProfileOffset = false,
+                                    finished = { status = "Kaya experimental preview done." }
+                                )
                                 status = if (ok) "Neural cloud voice speaking…" else "AudioTrack start nahi hua."
                             }
                         }
                     } else {
                         val ok = ttsEngine.speak(
                             "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
-                            applyProfileOffset = false
-                        ) { status = "Kaya experimental preview done." }
+                            applyProfileOffset = false,
+                            finished = { status = "Kaya experimental preview done." }
+                        )
                         status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
                     }
                 }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Kaya TTS") }
