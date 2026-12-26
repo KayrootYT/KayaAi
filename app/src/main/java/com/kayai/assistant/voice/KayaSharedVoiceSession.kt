@@ -456,6 +456,7 @@ class KayaSharedVoiceSession(
                 !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: conformer?.lexiconWords ?: onnxModel?.lexiconWords ?: sherpaModel?.lexiconWords ?: emptySet())
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
+                runCatching { vad?.setProcessing(false) }
                 onUnclear()
                 onState(KayaVoiceState.LISTENING)
                 armListeningTimeout(turn)
@@ -478,6 +479,7 @@ class KayaSharedVoiceSession(
                 }
                 if (reply == null) {
                     // Responder ignored the utterance (e.g. wake phrase not armed): resume listening.
+                    runCatching { vad?.setProcessing(false) }
                     core.interrupt()
                     if (active && !released && core.state() == KayaVoiceState.INTERRUPTED) {
                         val newTurn = core.listenAfterInterrupt()
@@ -495,6 +497,7 @@ class KayaSharedVoiceSession(
                 onReply(resolved)
                 if (!core.acceptAiResult(turn, speech)) return@launch
                 if (!resolved.speak) {
+                    runCatching { vad?.setProcessing(false) }
                     core.finishSpeaking(turn)
                     onState(KayaVoiceState.IDLE)
                     return@launch
@@ -555,6 +558,7 @@ class KayaSharedVoiceSession(
         if (released) return
         if (!core.finishSpeaking(turn)) return
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         if (!active) {
             onState(KayaVoiceState.IDLE)
             return
