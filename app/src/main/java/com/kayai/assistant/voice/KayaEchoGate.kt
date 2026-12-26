@@ -65,7 +65,7 @@ class KayaEchoGate(
      * [Decision.BARGE_IN] means the user has spoken over Kaya and playback must stop now.
      */
     @Synchronized
-    fun observe(rms: Double, nowMs: Long): Decision {
+    fun observe(rms: Double, nowMs: Long, speechConfidence: Float = 1f): Decision {
         if (!ttsActive) {
             if (ttsEndedAtMs != Long.MIN_VALUE && nowMs >= ttsEndedAtMs && nowMs - ttsEndedAtMs < releaseMs) {
                 return Decision.IGNORE
@@ -89,13 +89,14 @@ class KayaEchoGate(
             calibratedFrames = 1
         }
         val threshold = max(minRms, echoFloor * echoFloorFactor)
-        val loudEscape = rms >= loudBargeRms && rms >= max(minRms, echoFloor * 1.15)
+        val confidentSpeech = speechConfidence.isFinite() && speechConfidence >= 0.58f
+        val loudEscape = confidentSpeech && speechConfidence >= 0.70f && rms >= loudBargeRms && rms >= max(minRms, echoFloor * 1.15)
         if (loudEscape) {
             // A clearly loud user voice over TTS must interrupt immediately, not wait for a run.
             speechRun = 0
             return Decision.BARGE_IN
         }
-        if (rms >= threshold) {
+        if (confidentSpeech && rms >= threshold) {
             speechRun++
         } else {
             speechRun = 0
