@@ -69,7 +69,7 @@ class KayAiLiveAudioVad(
     fun setTtsActive(active: Boolean) {
         echoGate.setTtsActive(active, android.os.SystemClock.elapsedRealtime())
         if (active) {
-            processing = false;
+            processing = false
             candidateRun = 0
             // Discard any half-captured listening frame; TTS starts only after a completed turn.
             utterance.clear()
@@ -168,9 +168,12 @@ class KayAiLiveAudioVad(
 
     @Synchronized
     private fun processFrame(frame: ShortArray) {
+        if (processing) {
+            onLevel(0f)
+            return
+        }
         val rms = sqrt(frame.sumOf { it.toDouble() * it.toDouble() } / frame.size.coerceAtLeast(1))
         onLevel((rms / 5_000.0).coerceIn(0.0, 1.0).toFloat())
-        if (processing) return
         val confidence = KayaSpeechConfidence.analyze(frame).confidence
         val speechLike = confidence >= KayaSpeechConfidence.MIN_CONFIDENCE
         val now = android.os.SystemClock.elapsedRealtime()
@@ -289,7 +292,13 @@ class KayAiLiveAudioVad(
                 onLevel(0f)
                 onState(State.PROCESSING)
             } else if (running.get() && !echoGate.isSpeaking()) {
-                resetDetector()
+                // Keep the learned room noise floor across turns; only clear utterance state.
+                preRoll.clear()
+                utterance.clear()
+                candidateRun = 0
+                silenceFrames = 0
+                speechFrames = 0
+                inSpeech = false
                 onState(State.LISTENING)
             }
         }
