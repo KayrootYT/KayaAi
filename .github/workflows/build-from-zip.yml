@@ -2,7 +2,7 @@ name: KayAI Android Build
 
 on:
   push:
-    branches: [main, 'voice-engine/**']
+    branches: [main, 'voice-engine/**', 'fix/**']
     paths:
       - "KayAI-fixed.zip"
       - "app/**"
@@ -146,10 +146,25 @@ jobs:
           fi
           printf 'Generated APK(s):\n%s\n' "${APKS[@]}"
 
-      - name: Upload debug APK
+      - name: Prepare consistently named KayaAi APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' ! -name 'KayaAi.apk' | sort)
+          if [[ "${#APKS[@]}" -ne 1 ]]; then
+            echo "::error::Expected exactly one ABI-specific debug APK; found ${#APKS[@]}."
+            printf '%s\n' "${APKS[@]}"
+            exit 1
+          fi
+          cp "${APKS[0]}" app/build/outputs/apk/debug/KayaAi.apk
+          test -s app/build/outputs/apk/debug/KayaAi.apk
+          echo "Prepared download: app/build/outputs/apk/debug/KayaAi.apk"
+
+      - name: Upload KayaAi APK
         uses: actions/upload-artifact@v4
         with:
-          name: KayAI-debug-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          name: KayaAi-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/KayaAi.apk
           if-no-files-found: error
           retention-days: 14
