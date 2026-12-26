@@ -33,7 +33,7 @@ object KayAiEmotionEngine {
     private val directiveLike = Regex("""\[\[KAYA_EMOTION:[^\]\r\n]{0,80}\]\]""", RegexOption.IGNORE_CASE)
 
     /** Leading persona tag every Kaya reply starts with, e.g. [happy:2] (level 0-3). */
-    val LEADING_TAG = Regex("""^\s*\[([a-z_]+):([0-3])\]\s*""", RegexOption.IGNORE_CASE)
+    val LEADING_TAG = Regex("""^\s*\[([a-z_]+):([0-3](?:\.[0-9]+)?)\]\s*""", RegexOption.IGNORE_CASE)
 
     fun stripLeadingTag(text: String): String = text.replace(LEADING_TAG, "").trim()
 
