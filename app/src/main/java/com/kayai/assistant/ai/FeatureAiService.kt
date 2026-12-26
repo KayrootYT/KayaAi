@@ -149,10 +149,15 @@ object FeatureAiService {
         val brainContext = runtime.buildSystemContext(latestUserText)
         // Auto web search: latest/current questions (or explicit research) search the internet
         // key-lessly and ground the answer; failures simply leave the answer ungrounded.
-        val webResults = if (KayaWebSearch.shouldSearch(latestUserText) || research) {
+        val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(latestUserText) || research
+        val webResults = if (shouldFetchLiveInfo) {
             runCatching { KayaWebSearch.search(latestUserText) }.getOrDefault(emptyList())
         } else emptyList()
-        val webContext = KayaWebSearch.formatForBrain(webResults)
+        val webContext = when {
+            webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
+            shouldFetchLiveInfo -> """[LIVE WEB LOOKUP FAILED: no verifiable search results were retrieved for this request. Do not guess or invent current weather, prices, scores, news, opening hours, or other live facts. Tell the user clearly that live information could not be verified and ask for a location if the query needs one.]"""
+            else -> ""
+        }
         if (latestUserIndex >= 0) {
             val suffix = if (webContext.isBlank()) "" else "\n\n$webContext"
             boundedHistory[latestUserIndex] = boundedHistory[latestUserIndex].copy(
