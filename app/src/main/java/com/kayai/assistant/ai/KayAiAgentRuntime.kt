@@ -34,7 +34,8 @@ internal object KayAiAgentPlanner {
                 listOf("खोलो", "खोल दो", "याद दिला", "कॉल करो").any(value::contains) -> "device_action"
             Regex("\\b(code|debug|compile|function|class|kotlin|python|error|stacktrace)\\b").containsMatchIn(value) -> "coding"
             Regex("\\b(calculate|solve|equation|math|sum|multiply|divide)\\b").containsMatchIn(value) -> "math"
-            Regex("\\b(search|research|latest|news|compare|sources|website)\\b").containsMatchIn(value) -> "research"
+            Regex("\\b(search|research|latest|news|compare|sources|website|weather|forecast|temperature|mausam)\\b").containsMatchIn(value) ||
+                listOf("मौसम", "बारिश", "तापमान").any(value::contains) -> "research"
             else -> "conversation"
         }
         val complexity = when {
