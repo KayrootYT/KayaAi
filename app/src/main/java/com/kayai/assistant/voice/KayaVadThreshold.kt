@@ -5,9 +5,8 @@ package com.kayai.assistant.voice
  *
  * RMS alone is not enough: a fan, road rumble or handling noise can sit above an
  * energy threshold and repeatedly open false utterances. We combine a higher
- * candidate threshold, a longer confirmation run and a broad zero-crossing guard.
- * This is still a lightweight heuristic (not a neural VAD); it deliberately avoids
- * claiming that arbitrary background noise can be classified perfectly.
+ * candidate threshold, a longer confirmation run and a spectral speech-confidence
+ * filter. This is still a lightweight software guard (not a trained neural VAD).
  */
 object KayaVadThreshold {
     private const val MIN_FLOOR_RMS = 40.0
