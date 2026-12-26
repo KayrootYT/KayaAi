@@ -51,7 +51,7 @@ class KayaVadThresholdTest {
 
     @Test
     fun lowFrequencyRumbleIsNotSpeechLike() {
-        val hum = ShortArray(320) { if (it % 160 < 80) 500 else -500 }
+        val hum = ShortArray(320) { if (it % 320 < 160) 500 else -500 }
         assertFalse(KayaVadThreshold.isSpeechLike(hum))
     }
 
