@@ -167,7 +167,7 @@ object KayaPersonaTracker {
             "check karke batata", "dekh kar batati", "dekh kar batata", "main dekh rahi",
             "i am checking", "i'm checking", "let me check", "one moment",
         )
-        return text.split(Regex("(?<=[.!?।])\\s+|\\n+"))
+        return text.split(Regex("(?<=[.!?।,])\\s+|\\n+"))
             .mapNotNull { sentence ->
                 var value = sentence.trim()
                 val comparable = value.lowercase(Locale.ROOT).trimEnd('.', '!', '?', '।', ',').trim()
