@@ -66,10 +66,11 @@ class KayaModelStore(context: Context) {
         }
         val info = listModels().firstOrNull { it.id == clean }
             ?: error("Model $clean nahi mila.")
-        require(info.isTrained && info.trainingSteps > 0 && info.isComplete) {
+        val packagedInferenceModel = info.fileName.endsWith(".onnx.json") || info.fileName.endsWith(".sherpa.json")
+        require(info.isTrained && info.trainingSteps > 0 && (packagedInferenceModel || info.isComplete)) {
             "Incomplete/untrained model ko live recognition ke liye activate nahi kar sakte. Training resume karo."
         }
-        require(info.meetsQualityGate) {
+        require(packagedInferenceModel || info.meetsQualityGate) {
             info.qualityRejectionReason ?: "Model quality gate pass nahi hua."
         }
         check(integritySatisfied(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }

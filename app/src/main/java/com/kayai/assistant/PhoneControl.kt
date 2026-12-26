@@ -234,6 +234,9 @@ internal object PhoneControl {
         lateinit var attempt: Runnable
         attempt = Runnable {
             val service = KayAiAccessibilityService.instance
+            // Never send through a generic "Send" button after the user leaves
+            // WhatsApp; another app must not receive this delayed action.
+            if (service?.currentPackageName != "com.whatsapp") return@Runnable
             if (service?.clickByText("Send") == true || service?.clickByText("भेजें") == true) return@Runnable
             if (++tries < 8) handler.postDelayed(attempt, 800)
         }
