@@ -42,7 +42,10 @@ object KayAiEmotionEngine {
      */
     fun stripLeadingTag(text: String): String =
         text
-            .replace(Regex("""\[\[KAYA_EMOTION:[^\]]*\]\]""", RegexOption.IGNORE_CASE), "")
+            .replace(
+                Regex("""\[{1,2}\s*KAYA_EMOTION\s*:[^\r\n\]]*\]{1,2}""", RegexOption.IGNORE_CASE),
+                ""
+            )
             .replace(directiveLike, "")
             .replace(LEADING_TAG, "")
             .trim()

@@ -407,8 +407,10 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
             store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
             val actionReply = ChatMessage(System.currentTimeMillis() + 1, phoneAction.message, false)
             messages.add(actionReply)
-            store.append(StoredMessage(actionReply.id, actionReply.text, false, actionReply.id))
-            speakTypedReply(phoneAction.message)
+            val visibleActionText = com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(actionReply.text)
+            messages[messages.lastIndex] = actionReply.copy(text = visibleActionText)
+            store.append(StoredMessage(actionReply.id, visibleActionText, false, actionReply.id))
+            speakTypedReply(visibleActionText)
             return
         }
         val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
@@ -428,7 +430,11 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                         append(result.webSources.joinToString("\n") { "• ${it.title} — ${it.url}" })
                     }
                 }
-                val reply = ChatMessage(System.currentTimeMillis(), displayText, false)
+                val reply = ChatMessage(
+                    System.currentTimeMillis(),
+                    com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(displayText),
+                    false
+                )
                 messages.add(reply)
                 activeEmotion = result.style.emotion
                 speakTypedReply(result.text)

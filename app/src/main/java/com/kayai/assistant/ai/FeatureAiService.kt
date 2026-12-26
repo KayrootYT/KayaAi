@@ -89,9 +89,11 @@ object FeatureAiService {
             actionNotes.firstOrNull() ?: "Theek hai."
         }
         val personaStyle = KayaPersonaTracker.adjust(appContext, cleanInput, emotionParsed.style)
-        val finalText = KayaPersonaTracker.applyTag(
-            KayaPersonaTracker.ensureSafetyLine(baseText, cleanInput),
-            personaStyle,
+        val finalText = KayAiEmotionEngine.stripLeadingTag(
+            KayaPersonaTracker.applyTag(
+                KayaPersonaTracker.ensureSafetyLine(baseText, cleanInput),
+                personaStyle,
+            )
         )
 
         // Self-learning: save user phrasing when auto-learning is turned on.

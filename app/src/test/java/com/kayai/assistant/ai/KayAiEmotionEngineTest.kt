@@ -36,6 +36,13 @@ class KayAiEmotionEngineTest {
         )
     }
 
+    @Test fun visibleTextRemovesSingleBracketEmotionLeak() {
+        assertEquals(
+            "Jawab",
+            KayAiEmotionEngine.stripLeadingTag("[[KAYA_EMOTION:NEUTRAL:0.3] Jawab")
+        )
+    }
+
     @Test fun malformedDirectiveIsRemovedAndFallsBackToNeutral() {
         val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:very-high]]Hello")
         assertEquals("Hello", result.text)
