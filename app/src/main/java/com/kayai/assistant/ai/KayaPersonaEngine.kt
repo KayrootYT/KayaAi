@@ -148,7 +148,7 @@ object KayaPersonaTracker {
         )
         val lower = text.lowercase(Locale.ROOT)
         if (forbidden.none { lower.contains(it) }) return text
-        val sentences = text.split(Regex("(?<=[.!?।])\\s+|\\n+")).filter { it.isNotBlank() }
+        val sentences = text.split(Regex("(?<=[.!?।,])\\s+|\\n+")).filter { it.isNotBlank() }
         val kept = sentences.filter { sentence ->
             val s = sentence.lowercase(Locale.ROOT)
             forbidden.none { s.contains(it) }
