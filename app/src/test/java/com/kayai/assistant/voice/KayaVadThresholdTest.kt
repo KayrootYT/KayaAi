@@ -69,6 +69,21 @@ class KayaVadThresholdTest {
     }
 
     @Test
+    fun broadbandNoiseDoesNotPassSpeechConfidenceGate() {
+        var seed = 12345
+        val noise = ShortArray(320) {
+            seed = seed * 1_103_515_245 + 12_345
+            ((seed ushr 16) and 0x7fff).minus(16_384).toShort()
+        }
+        assertFalse(KayaSpeechConfidence.isSpeech(noise))
+    }
+
+    @Test
+    fun silenceDoesNotPassSpeechConfidenceGate() {
+        assertFalse(KayaSpeechConfidence.isSpeech(ShortArray(320)))
+    }
+
+    @Test
     fun emptyAndSingleSampleFramesAreRejected() {
         assertFalse(KayaVadThreshold.isSpeechLike(shortArrayOf()))
         assertFalse(KayaVadThreshold.isSpeechLike(shortArrayOf(100)))
