@@ -12,6 +12,10 @@ class KayaPersonaEngineTest {
         assertEquals(KayAiEmotion.JOY, result.style.emotion)
         assertEquals(0.65f, result.style.intensity, 0.001f)
         assertTrue(result.text.startsWith("[happy:2]"))
+        val decimal = KayAiEmotionEngine.interpret("[playful:0.4] Arre yaar!")
+        assertEquals(KayAiEmotion.PLAYFUL, decimal.style.emotion)
+        assertEquals(0.4f, decimal.style.intensity, 0.001f)
+        assertEquals("Arre yaar!", KayaPersonaTracker.applyTag(decimal.text, decimal.style))
     }
 
     @Test
@@ -137,6 +141,8 @@ class KayaPersonaEngineTest {
             "Bata rahi hoon. Aaj temperature 28 degree Celsius hai."
         )
         assertEquals("Aaj temperature 28 degree Celsius hai.", cleaned)
+        assertEquals("", KayaPersonaTracker.sanitizeProgress("Abhi check karke batati hoon."))
+        assertEquals("", KayaPersonaTracker.sanitizeProgress("Abhi check karke batati hoon, phir batati hoon."))
     }
 
     @Test

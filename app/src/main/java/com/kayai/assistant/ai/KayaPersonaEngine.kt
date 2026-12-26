@@ -148,7 +148,7 @@ object KayaPersonaTracker {
         )
         val lower = text.lowercase(Locale.ROOT)
         if (forbidden.none { lower.contains(it) }) return text
-        val sentences = text.split(Regex("(?<=[.!?।])\\s+|\\n+")).filter { it.isNotBlank() }
+        val sentences = text.split(Regex("(?<=[.!?।,])\\s+|\\n+")).filter { it.isNotBlank() }
         val kept = sentences.filter { sentence ->
             val s = sentence.lowercase(Locale.ROOT)
             forbidden.none { s.contains(it) }
@@ -162,10 +162,12 @@ object KayaPersonaTracker {
             "bata rahi hoon", "bata raha hoon", "bata rahi hun", "bata raha hun",
             "dekh rahi hoon", "dekh raha hoon", "dekh rahi hun", "dekh raha hun",
             "search kar rahi", "search kar raha", "check kar rahi", "check kar raha",
-            "abhi dekh rahi", "abhi check kar rahi", "main dekh rahi",
+            "abhi dekh rahi", "abhi check kar rahi", "abhi check karke batati hoon",
+            "abhi check karke batata hoon", "abhi check karke", "phir batati hoon", "phir batata hoon", "phir batati hun", "phir batata hun", "check karke batati",
+            "check karke batata", "dekh kar batati", "dekh kar batata", "main dekh rahi",
             "i am checking", "i'm checking", "let me check", "one moment",
         )
-        return text.split(Regex("(?<=[.!?।])\\s+|\\n+"))
+        return text.split(Regex("(?<=[.!?।,])\\s+|\\n+"))
             .mapNotNull { sentence ->
                 var value = sentence.trim()
                 val comparable = value.lowercase(Locale.ROOT).trimEnd('.', '!', '?', '।', ',').trim()

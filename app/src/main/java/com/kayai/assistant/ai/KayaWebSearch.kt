@@ -34,12 +34,36 @@ object KayaWebSearch {
         "mausam kaisa", "weather today", "aaj ka mausam", "stock price", "bhav", "rate kya",
         "khel ka score", "match score", "result kab", "chunav", "election result",
         "temperature", "temp kitna", "taapman", "तापमान", "garmi kitni",
+        "weather", "forecast", "mausam", "मौसम", "बारिश", "बारिस", "rain today", "rain tomorrow",
+        "will it rain", "humidity", "wind speed", "sunrise", "sunset",
     )
+
+    private val WEATHER_KEYWORDS = listOf(
+        "weather", "mausam", "मौसम", "forecast", "baarish", "barish", "barsaat", "बारिश", "बारिस", "rain", "humidity",
+        "temperature", "taapman", "तापमान", "garmi kitni", "thand kitni",
+    )
+
+    /**
+     * Carry an unfinished live-information request across a short follow-up such as
+     * "Uttarakhand" after Kaya asked where to check the weather.
+     */
+    fun contextualSearchQuery(previousUserTexts: List<String>, latestUserText: String): String {
+        val latest = latestUserText.trim()
+        if (latest.isBlank() || shouldSearch(latest)) return latest
+        val priorLiveRequest = previousUserTexts.asReversed().firstOrNull { shouldSearch(it) }
+            ?: return latest
+        val weatherFollowUp = WEATHER_KEYWORDS.any { priorLiveRequest.lowercase().contains(it) } &&
+            latest.split(Regex("\\s+")).size <= 7
+        return if (weatherFollowUp) "$priorLiveRequest; location/context: $latest" else latest
+    }
 
     fun shouldSearch(query: String): Boolean {
         val text = query.trim().lowercase()
         if (text.isEmpty()) return false
         if (SEARCH_PREFIXES.any { text.startsWith(it) }) return true
+        // Weather is inherently time- and location-sensitive. Match common Hindi/Hinglish
+        // phrasing instead of requiring one exact phrase such as "weather today".
+        if (WEATHER_KEYWORDS.any { text.contains(it) }) return true
         return LATEST_KEYWORDS.any { text.contains(it) }
     }
 

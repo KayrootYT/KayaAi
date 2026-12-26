@@ -33,7 +33,7 @@ object KayAiEmotionEngine {
     private val directiveLike = Regex("""\[\[KAYA_EMOTION:[^\]\r\n]{0,80}\]\]""", RegexOption.IGNORE_CASE)
 
     /** Leading persona tag every Kaya reply starts with, e.g. [happy:2] (level 0-3). */
-    val LEADING_TAG = Regex("""^\s*\[([a-z_]+):([0-3])\]\s*""", RegexOption.IGNORE_CASE)
+    val LEADING_TAG = Regex("""^\s*\[([a-z_]+):([0-3](?:\.[0-9]+)?)\]\s*""", RegexOption.IGNORE_CASE)
 
     fun stripLeadingTag(text: String): String = text.replace(LEADING_TAG, "").trim()
 
@@ -114,8 +114,12 @@ object KayAiEmotionEngine {
                 ?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         } else if (tagMatch != null) {
             emotion = emotionFromTag(tagMatch.groupValues[1]) ?: KayAiEmotion.NEUTRAL
-            val level = tagMatch.groupValues[2].toIntOrNull() ?: 0
-            intensity = intensityForLevel(level)
+            val rawLevel = tagMatch.groupValues[2].toFloatOrNull() ?: 0f
+            intensity = if (rawLevel <= 1f && tagMatch.groupValues[2].contains('.')) {
+                rawLevel.coerceIn(0f, 1f)
+            } else {
+                intensityForLevel(rawLevel.toInt())
+            }
         } else {
             emotion = KayAiEmotion.NEUTRAL
             intensity = 0f
