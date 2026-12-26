@@ -163,7 +163,7 @@ object KayaPersonaTracker {
             "dekh rahi hoon", "dekh raha hoon", "dekh rahi hun", "dekh raha hun",
             "search kar rahi", "search kar raha", "check kar rahi", "check kar raha",
             "abhi dekh rahi", "abhi check kar rahi", "abhi check karke batati hoon",
-            "abhi check karke batata hoon", "abhi check karke", "check karke batati",
+            "abhi check karke batata hoon", "abhi check karke", "phir batati hoon", "phir batata hoon", "phir batati hun", "phir batata hun", "check karke batati",
             "check karke batata", "dekh kar batati", "dekh kar batata", "main dekh rahi",
             "i am checking", "i'm checking", "let me check", "one moment",
         )
