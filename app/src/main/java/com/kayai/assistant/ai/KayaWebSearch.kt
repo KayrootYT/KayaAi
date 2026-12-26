@@ -43,6 +43,20 @@ object KayaWebSearch {
         "temperature", "taapman", "तापमान", "garmi kitni", "thand kitni",
     )
 
+    /**
+     * Carry an unfinished live-information request across a short follow-up such as
+     * "Uttarakhand" after Kaya asked where to check the weather.
+     */
+    fun contextualSearchQuery(previousUserTexts: List<String>, latestUserText: String): String {
+        val latest = latestUserText.trim()
+        if (latest.isBlank() || shouldSearch(latest)) return latest
+        val priorLiveRequest = previousUserTexts.asReversed().firstOrNull { shouldSearch(it) }
+            ?: return latest
+        val weatherFollowUp = WEATHER_KEYWORDS.any { priorLiveRequest.lowercase().contains(it) } &&
+            latest.split(Regex("\\s+")).size <= 7
+        return if (weatherFollowUp) "$priorLiveRequest; location/context: $latest" else latest
+    }
+
     fun shouldSearch(query: String): Boolean {
         val text = query.trim().lowercase()
         if (text.isEmpty()) return false
