@@ -141,17 +141,19 @@ object FeatureAiService {
         val runtime = KayAiAgentRuntime(appContext)
         val spokenText = if (latestUserIndex >= 0) boundedHistory[latestUserIndex].text else ""
         val latestUserText = LocalSkills.expand(appContext, spokenText)
+        val previousUserTexts = boundedHistory.dropLast(1).filter { it.role == "user" }.map { it.text }
+        val liveSearchQuery = KayaWebSearch.contextualSearchQuery(previousUserTexts, latestUserText)
         val research = spokenText.trim().startsWith("research ", true)
         if (research && provider != AiProvider.GEMINI) {
             // Fall through to key-less web search below instead of blocking the user.
         }
         val plan = KayAiAgentPlanner.plan(latestUserText)
         val brainContext = runtime.buildSystemContext(latestUserText)
-        // Auto web search: latest/current questions (or explicit research) search the internet
-        // key-lessly and ground the answer; failures simply leave the answer ungrounded.
-        val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(latestUserText) || research
+        // Auto web search: latest/current questions (or location follow-ups to a live request)
+        // search the internet key-lessly and ground the answer. Never answer current facts from guesses.
+        val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research
         val webResults = if (shouldFetchLiveInfo) {
-            runCatching { KayaWebSearch.search(latestUserText) }.getOrDefault(emptyList())
+            runCatching { KayaWebSearch.search(liveSearchQuery) }.getOrDefault(emptyList())
         } else emptyList()
         val webContext = when {
             webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
