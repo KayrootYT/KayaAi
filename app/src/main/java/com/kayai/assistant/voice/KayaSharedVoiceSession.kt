@@ -442,6 +442,7 @@ class KayaSharedVoiceSession(
             }
             val detail = detailResult.getOrNull()
             if (detail == null) {
+                runCatching { vad?.setProcessing(false) }
                 onTranscriptionError(
                     detailResult.exceptionOrNull()?.message?.take(160) ?: "Awaaz sunne mein dikkat hui."
                 )
@@ -462,7 +463,10 @@ class KayaSharedVoiceSession(
                 armListeningTimeout(turn)
                 return@launch
             }
-            if (!core.acceptFinalTranscript(turn, text)) return@launch
+            if (!core.acceptFinalTranscript(turn, text)) {
+                runCatching { vad?.setProcessing(false) }
+                return
+            }@launch
             onRecognized(text)
             onState(KayaVoiceState.THINKING)
             executeCommand(turn, text)
