@@ -39,18 +39,7 @@ object KayaVadThreshold {
      * open the microphone gate. Speech spans a broad, non-extreme zero-crossing range.
      * The bounds are intentionally permissive for Hindi consonants and soft voices.
      */
-    fun isSpeechLike(frame: ShortArray): Boolean {
-        if (frame.size < 2) return false
-        var crossings = 0
-        var previous = frame[0].toInt()
-        for (i in 1 until frame.size) {
-            val current = frame[i].toInt()
-            if ((previous < 0 && current >= 0) || (previous >= 0 && current < 0)) crossings++
-            previous = current
-        }
-        val rate = crossings.toDouble() / (frame.size - 1)
-        return rate in 0.008..0.38
-    }
+    fun isSpeechLike(frame: ShortArray): Boolean = KayaSpeechConfidence.isSpeech(frame)
 
     /**
      * Minimum-statistics style floor update: fall fast toward quieter frames, crawl
