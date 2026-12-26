@@ -26,7 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Always-on "Hey Kaya" listener powered only by Kaya's own VAD + active trained CTC model.
@@ -45,7 +47,7 @@ class WakeWordService : Service() {
     @Volatile private var onnxModel: KayaOnnxAsr? = null
     @Volatile private var sherpaModel: KayaSherpaAsr? = null
     private var running = false
-    private var busy = false
+    private val busy = AtomicBoolean(false)
 
     override fun onCreate() {
         super.onCreate()
@@ -161,7 +163,7 @@ class WakeWordService : Service() {
     private fun beginCapture(activeModel: KayaAcousticModel?) {
         if (!running) return
         model = activeModel
-        busy = false
+        busy.set(false)
         val capture = KayAiLiveAudioVad(
             context = this,
             onState = {},
@@ -175,30 +177,35 @@ class WakeWordService : Service() {
     }
 
     private fun handleUtterance(pcm: ShortArray) {
-        if (!running || busy) return
+        if (!running || !busy.compareAndSet(false, true)) return
         val activeModel = model
         val activeConformer = conformer
         val activeOnnx = onnxModel
         val activeSherpa = sherpaModel
         val key = cloudKey
         val useKayaApi = kayaApiEnabled
-        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null) return
-        busy = true
+        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null) {
+            busy.set(false)
+            return
+        }
         scope.launch {
-            val detail = withContext(Dispatchers.Default) {
-                runCatching {
+            try {
+                val detail = withContext(Dispatchers.Default) {
+                    runCatching {
                     if (useKayaApi) {
                         val wav = KayaCloudStt.buildWav(pcm)
-                        val apiText = kotlinx.coroutines.runBlocking {
+                        val apiText = withTimeoutOrNull(30_000L) {
                             KayaVoiceApiClient(this@WakeWordService).transcribe(wav, "audio/wav", "hi-IN", "wake.wav")
-                        }.trim()
+                        }?.trim().orEmpty()
                         KayaAcousticModel.Detail(
                             apiText,
                             if (KayaTextSanity.isPlausible(apiText)) 0.9f else 0.1f,
                             pcm.size / 160,
                         )
                     } else if (key != null) {
-                        val cloudText = kotlinx.coroutines.runBlocking { KayaCloudStt.transcribePcm(pcm, key) }.trim()
+                        val cloudText = withTimeoutOrNull(30_000L) {
+                            KayaCloudStt.transcribePcm(pcm, key)
+                        }?.trim().orEmpty()
                         KayaAcousticModel.Detail(
                             cloudText,
                             if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
@@ -219,20 +226,22 @@ class WakeWordService : Service() {
                     } else {
                         KayaAcousticModel.Detail("", 0f, 0)
                     }
-                }.getOrNull()
+                    }.getOrNull()
+                }
+                if (!running) return@launch
+                val text = detail?.text?.trim().orEmpty()
+                if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
+                    !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: activeSherpa?.lexiconWords ?: emptySet())
+                ) return@launch
+                if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
+            } finally {
+                busy.set(false)
             }
-            busy = false
-            if (!running) return@launch
-            val text = detail?.text?.trim().orEmpty()
-            if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
-                !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: activeSherpa?.lexiconWords ?: emptySet())
-            ) return@launch
-            if (wakeWordGate.shouldActivate(text, SystemClock.elapsedRealtime())) wakeUp()
         }
     }
 
     private fun wakeUp() {
-        busy = true
+        busy.set(true)
         val capture = vad
         vad = null
         runCatching { capture?.stop() }
@@ -263,7 +272,7 @@ class WakeWordService : Service() {
 
     private fun shutDown() {
         running = false
-        busy = false
+        busy.set(false)
         handler.removeCallbacksAndMessages(null)
         val capture = vad
         vad = null

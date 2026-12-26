@@ -430,9 +430,11 @@ private fun LiveVoiceTab(
             onUtterance = { wav ->
                 scope.launch {
                     val res = withContext(Dispatchers.IO) {
-                        val out = KayaLiveRecognitionRouter.transcribeWithKayaModel(context, wav)
-                        wav.delete()
-                        out
+                        try {
+                            KayaLiveRecognitionRouter.transcribeWithKayaModel(context, wav)
+                        } finally {
+                            runCatching { wav.delete() }
+                        }
                     }
                     res.onSuccess { text ->
                         transcript = text.ifBlank { "(Koi clear speech detect nahi hui)" }

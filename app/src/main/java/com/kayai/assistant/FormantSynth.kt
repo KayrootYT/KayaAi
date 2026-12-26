@@ -17,8 +17,11 @@ import kotlin.random.Random
  * [synthNeural] adds a trained speaker profile + prosody MLP on top (see voice/KayaNeuralVoice*).
  */
 internal class FormantSynth(private val rate: Int = 16_000) {
+    init { require(rate in 8_000..48_000) { "Unsupported synthesis sample rate." } }
     var pitch = 118f
+        set(value) { field = if (value.isFinite()) value.coerceIn(50f, 500f) else 118f }
     var speed = 1.0f
+        set(value) { field = if (value.isFinite()) value.coerceIn(0.35f, 2.0f) else 1.0f }
 
     private class Ph(val f1: Float, val f2: Float, val f3: Float, val ms: Float,
                      val voice: Float, val noise: Float, val nf: Float, val nbw: Float)

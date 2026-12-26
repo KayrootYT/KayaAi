@@ -66,15 +66,12 @@ class KayaModelStore(context: Context) {
         }
         val info = listModels().firstOrNull { it.id == clean }
             ?: error("Model $clean nahi mila.")
-        require(info.isTrained && info.trainingSteps > 0) {
-            "Untrained model ko live recognition ke liye activate nahi kar sakte."
+        require(info.isTrained && info.trainingSteps > 0 && info.isComplete) {
+            "Incomplete/untrained model ko live recognition ke liye activate nahi kar sakte. Training resume karo."
         }
-        // Incomplete checkpoints and legacy models can also be activated for testing;
-        // the UI warns about quality/completeness instead of blocking (blocking here is
-        // what made previously trained models look like "model nahi hai").
-        // Quality gate is a WARNING, not a hard block: a complete trained model can be
-        // activated and tested live even if its CER/WER is poor. The UI shows the reason.
-        // (Hard-blocking here made trained models unusable and live voice always fail.)
+        require(info.meetsQualityGate) {
+            info.qualityRejectionReason ?: "Model quality gate pass nahi hua."
+        }
         check(integritySatisfied(clean)) { "Model file integrity verify nahi hui (SHA-256 mismatch)." }
         prefs.edit().putString(KEY_ACTIVE_MODEL, clean).apply()
     }
@@ -134,9 +131,7 @@ class KayaModelStore(context: Context) {
     fun loadActiveTrainedModel(): KayaAcousticModel? {
         val id = activeModelId().takeIf { it.isNotBlank() } ?: return null
         val info = listModels().firstOrNull { it.id == id } ?: return null
-        if (!info.isTrained || info.trainingSteps <= 0) return null
-        // Any trained active model loads (complete, legacy, or checkpoint activated by the
-        // user); quality/completeness warnings live in the UI, not as a hard gate here.
+        if (!info.isTrained || info.trainingSteps <= 0 || !info.meetsQualityGate) return null
         val model = loadModel(id) ?: return null
         return model.takeIf { it.isTrained && it.trainingSteps > 0 }
     }
@@ -149,7 +144,8 @@ class KayaModelStore(context: Context) {
         return runCatching {
             val json = JSONObject(file.readText(Charsets.UTF_8))
             if (json.optString("format") != "kaya-conformer-ctc") return null
-            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0 ||
+                !json.optBoolean("isComplete", false)) return null
             KayaConformerAsr.fromJson(json)
         }.getOrNull()
     }
@@ -163,6 +159,8 @@ class KayaModelStore(context: Context) {
         return runCatching {
             val json = JSONObject(metaFile.readText(Charsets.UTF_8))
             if (!json.optBoolean("isTrained", false) || json.optInt("trainingSteps", 0) <= 0) return null
+            val expectedHash = json.optString("onnxSha256").trim()
+            if (expectedHash.isBlank() || !expectedHash.equals(sha256(onnxFile), ignoreCase = true)) return null
             val tokensArray = json.getJSONArray("tokenizerTokens")
             val tokens = List(tokensArray.length()) { tokensArray.getString(it) }
             KayaOnnxAsr.load(onnxFile, KayaTokenizer(tokens)).apply {
@@ -214,6 +212,7 @@ class KayaModelStore(context: Context) {
         }
         if (destOnnx.exists()) destOnnx.delete()
         check(tmpOnnx.renameTo(destOnnx)) { "ONNX model import save nahi hua." }
+        metaJson.put("onnxSha256", sha256(destOnnx))
         val destMeta = File(root, "$id.onnx.json")
         val tmpMeta = File(root, "$id.onnx.json.tmp")
         tmpMeta.writeText(metaJson.toString(2), Charsets.UTF_8)
@@ -243,16 +242,33 @@ class KayaModelStore(context: Context) {
         if (destDir.exists()) destDir.deleteRecursively()
         destDir.mkdirs()
         val destCanonical = destDir.canonicalPath
+        var entryCount = 0
+        var extractedBytes = 0L
+        val maxEntries = 2_000
+        val maxExtractedBytes = 1_000L * 1024 * 1024
         java.util.zip.ZipInputStream(source.inputStream().buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
+                require(++entryCount <= maxEntries) { "ZIP me bahut zyada files hain." }
                 val outFile = File(destDir, entry.name)
-                require(outFile.canonicalPath.startsWith(destCanonical)) { "ZIP me unsafe path hai: ${entry.name}" }
+                val outputPath = outFile.canonicalPath
+                require(outputPath == destCanonical || outputPath.startsWith("$destCanonical${File.separator}")) {
+                    "ZIP me unsafe path hai: ${entry.name}"
+                }
                 if (entry.isDirectory) {
                     outFile.mkdirs()
                 } else {
                     outFile.parentFile?.mkdirs()
-                    outFile.outputStream().buffered().use { out -> zip.copyTo(out) }
+                    outFile.outputStream().buffered().use { out ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            extractedBytes += count
+                            require(extractedBytes <= maxExtractedBytes) { "ZIP ka extracted size bahut bada hai." }
+                            out.write(buffer, 0, count)
+                        }
+                    }
                 }
                 zip.closeEntry()
                 entry = zip.nextEntry

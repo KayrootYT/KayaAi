@@ -60,11 +60,19 @@ object KayAiActionEngine {
     }
 
     /** Executes parsed actions on-device and returns human-friendly status lines. */
-    fun executeAll(context: Context, actions: List<KayAiActionCommand>): List<String> {
+    fun executeAll(
+        context: Context,
+        actions: List<KayAiActionCommand>,
+        userRequest: String = "",
+    ): List<String> {
         if (actions.isEmpty()) return emptyList()
         val notes = mutableListOf<String>()
         for (action in actions) {
-            runCatching {
+            if (!isAuthorizedByUser(action, userRequest)) {
+                notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
+                continue
+            }
+            try {
                 when (action.type) {
                     "OPEN_APP" -> {
                         val res = PhoneActionDispatcher.execute(context, "open ${action.payload}")
@@ -170,8 +178,39 @@ object KayAiActionEngine {
                         }
                     }
                 }
+            } catch (failure: Throwable) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                notes += "Action fail hua: ${failure.message?.take(160) ?: "unknown error"}"
             }
         }
         return notes
+    }
+
+    /**
+     * Model output is untrusted. A web snippet, memory, or prompt injection must
+     * never be able to create a new device side effect that the user did not ask for.
+     */
+    private fun isAuthorizedByUser(action: KayAiActionCommand, request: String): Boolean {
+        val q = request.lowercase().trim()
+        if (q.isBlank()) return false
+        fun has(vararg words: String) = words.any { it in q }
+        return when (action.type) {
+            "OPEN_APP" -> has("open", "khol", "launch", "start", "app")
+            "SET_ALARM" -> has("alarm", "अलार्म", "wake", "uth")
+            "REMINDER" -> has("remind", "reminder", "याद दिला")
+            "CALL" -> has("call", "phone", "dial", "कॉल", "फोन")
+            "SEND_WHATSAPP" -> has("whatsapp")
+            "SEND_SMS" -> has("sms", "message", "संदेश")
+            "YOUTUBE_PLAY" -> has("youtube", "song", "video", "gaana", "गाना")
+            "CLICK_TEXT" -> has("click", "tap", "press", "button", "दबाओ", "क्लिक")
+            "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
+            "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
+            "TORCH" -> has("torch", "flashlight", "टॉर्च")
+            "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "mute")
+            "SETTINGS" -> has("settings", "setting", "wifi", "bluetooth", "accessibility", "सेटिंग")
+            "REMEMBER" -> has("remember", "yaad rakh", "याद रख")
+            "LEARN_SKILL" -> has("learn", "skill", "sikhao", "सीख")
+            else -> false
+        }
     }
 }

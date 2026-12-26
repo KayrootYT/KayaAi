@@ -44,6 +44,7 @@ class KayaOwnTtsEngine(context: Context) {
     private var activeTrack: AudioTrack? = null
     private var worker: Thread? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var focusGeneration: Long? = null
 
     private val audioAttributes: AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -97,11 +98,11 @@ class KayaOwnTtsEngine(context: Context) {
             activeTrack = track
             playing = true
         }
-        requestFocus()
+        requestFocus(myGen)
         runCatching { track.play() }.onFailure {
             releaseTrack(track)
             synchronized(lock) { if (generation == myGen) { playing = false; activeTrack = null } }
-            abandonFocus()
+            abandonFocus(myGen)
             return false
         }
         val thread = Thread({
@@ -183,7 +184,7 @@ class KayaOwnTtsEngine(context: Context) {
                 main.post { if (isActive(myGen)) failed(message) }
             } finally {
                 releaseTrack(track)
-                abandonFocus()
+                abandonFocus(myGen)
                 val shouldNotify = synchronized(lock) {
                     if (generation == myGen && playing) {
                         playing = false
@@ -243,7 +244,9 @@ class KayaOwnTtsEngine(context: Context) {
         val id: Long
         val track: AudioTrack?
         val thread: Thread?
+        val oldGeneration: Long
         synchronized(lock) {
+            oldGeneration = generation
             generation += 1
             id = generation
             playing = false
@@ -259,7 +262,7 @@ class KayaOwnTtsEngine(context: Context) {
             releaseTrack(track)
         }
         thread?.interrupt()
-        abandonFocus()
+        abandonFocus(oldGeneration)
     }
 
     private fun stopInternal() = stop()
@@ -301,9 +304,12 @@ class KayaOwnTtsEngine(context: Context) {
         runCatching { track.release() }
     }
 
-    private fun requestFocus() {
+    private fun requestFocus(ownerGeneration: Long) {
         val manager = audioManager ?: return
-        if (focusRequest != null) return
+        if (focusRequest != null) {
+            synchronized(lock) { focusGeneration = ownerGeneration }
+            return
+        }
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(audioAttributes)
             .setAcceptsDelayedFocusGain(false)
@@ -311,13 +317,18 @@ class KayaOwnTtsEngine(context: Context) {
             .setOnAudioFocusChangeListener { }
             .build()
         runCatching { manager.requestAudioFocus(request) }
-        focusRequest = request
+        synchronized(lock) {
+            focusRequest = request
+            focusGeneration = ownerGeneration
+        }
     }
 
-    private fun abandonFocus() {
+    private fun abandonFocus(ownerGeneration: Long) {
         val request = synchronized(lock) {
+            if (focusGeneration != ownerGeneration) return
             val current = focusRequest
             focusRequest = null
+            focusGeneration = null
             current
         }
         if (request != null) runCatching { audioManager?.abandonAudioFocusRequest(request) }

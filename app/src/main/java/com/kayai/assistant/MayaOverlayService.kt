@@ -60,9 +60,17 @@ class MayaOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit()
+                .putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
+        val prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE)
+        if (intent == null && !prefs.getBoolean(KEY_EXPLICIT_ENABLED, false)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent != null) prefs.edit().putBoolean(KEY_EXPLICIT_ENABLED, true).apply()
         if (container != null) return START_STICKY
         isRunning = true
         runCatching {
@@ -575,6 +583,7 @@ class MayaOverlayService : Service() {
         const val STOP = "com.kayai.assistant.OVERLAY_STOP"
         const val OVERLAY_PREFS = "kayai_overlay_prefs"
         const val KEY_AUTO_ON_BACKGROUND = "auto_on_background"
+        private const val KEY_EXPLICIT_ENABLED = "overlay_explicit_enabled"
         @Volatile var isRunning: Boolean = false
     }
 }

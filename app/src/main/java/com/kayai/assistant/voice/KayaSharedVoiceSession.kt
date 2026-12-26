@@ -70,6 +70,7 @@ class KayaSharedVoiceSession(
     @Volatile private var active = false
     @Volatile private var released = false
     @Volatile private var activeJob: Job? = null
+    @Volatile private var transcriptionJob: Job? = null
     private var startingJob: Job? = null
     private var activeModel: KayaAcousticModel? = null
     @Volatile private var activeConformer: KayaConformerAsr? = null
@@ -297,6 +298,8 @@ class KayaSharedVoiceSession(
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
         core.interrupt()
@@ -315,6 +318,8 @@ class KayaSharedVoiceSession(
         if (state != KayaVoiceState.THINKING && state != KayaVoiceState.SPEAKING) return
         activeJob?.cancel()
         activeJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
         core.interrupt()
@@ -389,17 +394,15 @@ class KayaSharedVoiceSession(
         // until a transcript is accepted, so turn guards still work.
         cancelListeningTimeout()
         onState(KayaVoiceState.THINKING)
-        scope.launch {
+        transcriptionJob = scope.launch {
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
                     when {
                         useKayaApi -> {
                             val wav = KayaCloudStt.buildWav(pcm)
-                            val apiText = kotlinx.coroutines.runBlocking {
-                                withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
-                                    KayaVoiceApiClient(app).transcribe(wav, "audio/wav", "hi-IN", "live-utterance.wav")
-                                } ?: error("Kaya API STT timeout hua.")
-                            }.trim()
+                            val apiText = withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                KayaVoiceApiClient(app).transcribe(wav, "audio/wav", "hi-IN", "live-utterance.wav")
+                            }?.trim() ?: error("Kaya API STT timeout hua.")
                             KayaAcousticModel.Detail(
                                 text = apiText,
                                 confidence = if (KayaTextSanity.isPlausible(apiText)) 0.9f else 0.1f,
@@ -407,11 +410,9 @@ class KayaSharedVoiceSession(
                             )
                         }
                         cloudKey != null -> {
-                            val cloudText = kotlinx.coroutines.runBlocking {
-                                withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
-                                    KayaCloudStt.transcribePcm(pcm, cloudKey)
-                                } ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
-                            }.trim()
+                            val cloudText = withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
+                                KayaCloudStt.transcribePcm(pcm, cloudKey)
+                            }?.trim() ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
                             KayaAcousticModel.Detail(
                                 text = cloudText,
                                 confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
@@ -464,7 +465,7 @@ class KayaSharedVoiceSession(
             onRecognized(text)
             onState(KayaVoiceState.THINKING)
             executeCommand(turn, text)
-        }
+        }.also { job -> job.invokeOnCompletion { if (transcriptionJob === job) transcriptionJob = null } }
     }
 
     private fun executeCommand(turn: KayaVoiceTurn, command: String) {
@@ -573,6 +574,8 @@ class KayaSharedVoiceSession(
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         tts.stop()
         val capture = vad
         vad = null
@@ -596,6 +599,8 @@ class KayaSharedVoiceSession(
         main.removeCallbacks(relistenRunnable)
         activeJob?.cancel()
         activeJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
         tts.stop()
         val capture = vad
         vad = null

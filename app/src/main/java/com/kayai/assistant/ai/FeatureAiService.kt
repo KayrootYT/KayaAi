@@ -79,7 +79,7 @@ object FeatureAiService {
         val actionParsed = KayAiActionEngine.parse(rawResponse)
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
         coroutineContext.ensureActive()
-        val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions)
+        val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput)
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.

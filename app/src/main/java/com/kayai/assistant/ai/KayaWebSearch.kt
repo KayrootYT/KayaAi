@@ -10,6 +10,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.net.URI
 import kotlin.coroutines.coroutineContext
 
 data class KayaWebResult(
@@ -90,8 +91,12 @@ object KayaWebSearch {
                 else -> direct
             }
             val title = cleanHtml(match.groupValues[3])
-            if (title.isNotBlank() && url.startsWith("http")) {
-                results += KayaWebResult(title, url, snippets.getOrElse(index) { "" })
+            val safeUrl = runCatching {
+                URI(url).takeIf { it.scheme.equals("http", true) || it.scheme.equals("https", true) }
+                    ?.takeIf { it.host?.isNotBlank() == true && it.userInfo == null }?.toString()
+            }.getOrNull()
+            if (title.isNotBlank() && safeUrl != null) {
+                results += KayaWebResult(title, safeUrl, snippets.getOrElse(index) { "" })
             }
         }
         return results.distinctBy { it.url }.take(6)
@@ -139,6 +144,8 @@ object KayaWebSearch {
             val html = BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
             coroutineContext.ensureActive()
             parseLiteHtml(html).take(maxResults.coerceIn(1, 8))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {

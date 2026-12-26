@@ -282,18 +282,18 @@ object KayaAgentOrchestrator {
                         val startedAt = System.currentTimeMillis()
                         try {
                             val result = runStep(app, step, task, imageJpeg, speakAnswer, results)
-                            results[step.id] = result
                             onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
-                            result
+                            step.id to result
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                            results[step.id] = "Kaam nahi ho paya: $msg"
                             onEvent(KayaAgentEvent.StepFailed(step, msg))
-                            msg
+                            step.id to "Kaam nahi ho paya: $msg"
                         }
                     }
                 }
-                jobs.awaitAll()
+                jobs.awaitAll().forEach { (id, result) -> results[id] = result }
                 if (meetingStep != null) {
                     // Visible pacing: discussion stays on screen before anyone leaves.
                     delay(5_000L)

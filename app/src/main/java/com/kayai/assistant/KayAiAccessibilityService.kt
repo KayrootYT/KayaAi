@@ -44,8 +44,10 @@ class KayAiAccessibilityService : AccessibilityService() {
      * Skips password inputs and caps output to avoid latency or bloated prompts.
      */
     fun captureScreenContext(maxChars: Int = 1_100): String {
+        if (!screenAwarenessAllowed()) return ""
         val root = rootInActiveWindow ?: return ""
         val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        if (isSensitivePackage(pkg)) return "Open app is hidden for privacy."
         val appLabel = runCatching {
             if (pkg.isNotBlank()) {
                 val info = packageManager.getApplicationInfo(pkg, 0)
@@ -67,7 +69,7 @@ class KayAiAccessibilityService : AccessibilityService() {
                 desc.length in 2..140 -> desc
                 else -> ""
             }
-            val clean = value.replace(Regex("\\s+"), " ").trim()
+            val clean = redactSensitive(value.replace(Regex("\\s+"), " ").trim())
             if (clean.isNotBlank()) {
                 snippets += clean
                 val isAction = node.isClickable || node.isEditable || node.className?.contains("Button", true) == true
@@ -100,7 +102,9 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     /** Taps the first visible control whose text or content description matches. */
     fun clickByText(text: String): Boolean {
+        if (!screenAwarenessAllowed()) return false
         val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val matches = root.findAccessibilityNodeInfosByText(text).orEmpty()
         val node = matches.firstOrNull { it.isVisibleToUser } ?: return false
         return clickNodeOrParent(node)
@@ -178,12 +182,33 @@ class KayAiAccessibilityService : AccessibilityService() {
     }
 
     fun typeText(text: String): Boolean {
+        if (!screenAwarenessAllowed()) return false
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        if (field.isPassword || looksSensitive(text) || isSensitivePackage(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
+
+    private fun screenAwarenessAllowed(): Boolean =
+        getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+            .getBoolean(KEY_SCREEN_AWARE, false)
+
+    private fun isSensitivePackage(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        return listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator").any { it in lower }
+    }
+
+    private fun looksSensitive(value: String): Boolean =
+        Regex("""\b(?:\d[ -]?){4,}\b""").containsMatchIn(value) ||
+            listOf("otp", "pin", "password", "cvv", "passcode", "पासवर्ड", "ओटीपी", "पिन").any {
+                value.contains(it, ignoreCase = true)
+            }
+
+    private fun redactSensitive(value: String): String =
+        value.replace(Regex("""\b(?:\d[ -]?){4,}\b"""), "[number hidden]")
+            .replace(Regex("""\b(?:otp|one[- ]time password|cvv|pin|password)\b""", RegexOption.IGNORE_CASE), "[secret hidden]")
 
     companion object {
         @Volatile var instance: KayAiAccessibilityService? = null

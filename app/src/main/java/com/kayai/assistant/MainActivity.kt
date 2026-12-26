@@ -454,19 +454,16 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         }
     }
 
-    LaunchedEffect(initialPrompt) {
-        if (!initialPrompt.isNullOrBlank()) {
-            sendPrompt(initialPrompt)
-            onInitialPromptConsumed()
-        }
-    }
-
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
             store.load().map { ChatMessage(it.id, it.text, it.fromUser) }
         }
         messages.clear()
         messages.addAll(loaded)
+        if (!initialPrompt.isNullOrBlank()) {
+            sendPrompt(initialPrompt)
+            onInitialPromptConsumed()
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {

@@ -104,7 +104,7 @@ object KayaCloudStt {
         val now = System.currentTimeMillis()
         val keyHash = apiKey.hashCode()
         cachedModels?.let { if (keyHash == cachedModelsKeyHash && now - cachedModelsAtMs < 600_000L) return it }
-        val fetched = runCatching {
+        val fetched = try {
             withContext(Dispatchers.IO) {
                 val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"))
                     .openConnection() as HttpURLConnection
@@ -125,7 +125,11 @@ object KayaCloudStt {
                     connection.disconnect()
                 }
             }
-        }.getOrDefault(emptyList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            emptyList()
+        }
         if (fetched.isNotEmpty()) {
             cachedModels = fetched
             cachedModelsAtMs = System.currentTimeMillis()
@@ -139,6 +143,9 @@ object KayaCloudStt {
 
     suspend fun transcribeBytes(bytes: ByteArray, mimeType: String, apiKey: String, model: String = DEFAULT_MODEL): String {
         require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
+        require(model.matches(Regex("[A-Za-z0-9._:/-]{1,120}")) && !model.contains('?') && !model.contains('#')) {
+            "Invalid cloud STT model ID"
+        }
         val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
         val available = listAvailableModels(apiKey)
         val models = orderSttModels(model, available)
@@ -193,7 +200,8 @@ object KayaCloudStt {
                         builder.append(parts.optJSONObject(i)?.optString("text").orEmpty())
                     }
                 }
-                builder.toString().trim()
+                builder.toString().trim().takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Cloud STT ne koi speech text return nahi kiya.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } finally {

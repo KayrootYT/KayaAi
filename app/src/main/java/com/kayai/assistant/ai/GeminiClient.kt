@@ -114,6 +114,28 @@ class GeminiClient(
         response.optString("output_text").takeIf { it.isNotBlank() }?.let { return it.trim() }
 
         val collected = StringBuilder()
+        val outputs = response.optJSONArray("outputs") ?: JSONArray()
+        for (index in 0 until outputs.length()) {
+            val output = outputs.optJSONObject(index) ?: continue
+            if (output.optString("type").equals("text", ignoreCase = true)) {
+                output.optString("text").takeIf { it.isNotBlank() }?.let {
+                    if (collected.isNotEmpty()) collected.append('\n')
+                    collected.append(it)
+                }
+            }
+            val content = output.optJSONArray("content") ?: continue
+            for (partIndex in 0 until content.length()) {
+                val part = content.optJSONObject(partIndex) ?: continue
+                if (part.optString("type").equals("text", ignoreCase = true)) {
+                    part.optString("text").takeIf { it.isNotBlank() }?.let {
+                        if (collected.isNotEmpty()) collected.append('\n')
+                        collected.append(it)
+                    }
+                }
+            }
+        }
+        if (collected.isNotEmpty()) return collected.toString().trim()
+
         val steps = response.optJSONArray("steps") ?: JSONArray()
         for (index in 0 until steps.length()) {
             val step = steps.optJSONObject(index) ?: continue

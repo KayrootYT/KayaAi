@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
@@ -85,6 +86,7 @@ internal fun HomeScreen(
     onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var question by remember { mutableStateOf("") }
     var brief by remember { mutableStateOf("") }
@@ -352,7 +354,13 @@ internal fun HomeScreen(
             QuickGlassAction("WhatsApp", Icons.AutoMirrored.Outlined.Chat) { askChat("Open WhatsApp") }
             QuickGlassAction("YouTube", Icons.Outlined.PlayArrow) { askChat("Open YouTube") }
             QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
-            QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) { brief = LocalSkills.run(context, "digest") ?: "" }
+             QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) {
+                 scope.launch {
+                     brief = withContext(Dispatchers.IO) {
+                         LocalSkills.run(context, "digest") ?: "Digest abhi nahi mil paya."
+                     }
+                 }
+             }
             QuickGlassAction("Agent Room", Icons.Outlined.SmartToy) {
                 context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java))
             }

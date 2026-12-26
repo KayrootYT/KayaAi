@@ -21,10 +21,15 @@ object ReminderScheduler {
 
     fun all(context:Context):List<LocalReminder> = read(context).filter { it.triggerAt > System.currentTimeMillis() }
 
+    @Synchronized
     fun schedule(context:Context,title:String,triggerAt:Long):LocalReminder {
         require(title.isNotBlank()) { "Reminder title is required." }
         require(triggerAt > System.currentTimeMillis()) { "Reminder time must be in the future." }
-        val id = (System.currentTimeMillis() xor title.hashCode().toLong()).toInt().let { if(it==0) 1 else it }
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        var id = prefs.getInt("next_id", 1).coerceAtLeast(1)
+        val used = read(context).map { it.id }.toSet()
+        while (id in used || id == 0) id = if (id == Int.MAX_VALUE) 1 else id + 1
+        prefs.edit().putInt("next_id", if (id == Int.MAX_VALUE) 1 else id + 1).commit()
         val reminder=LocalReminder(id,title.take(120),triggerAt)
         val items=read(context).filterNot { it.id==id }.toMutableList().apply { add(reminder) }
         write(context,items)
@@ -32,6 +37,7 @@ object ReminderScheduler {
         return reminder
     }
 
+    @Synchronized
     fun cancel(context:Context,id:Int) {
         val intent=Intent(context,ReminderReceiver::class.java).putExtra("id",id)
         val pending=PendingIntent.getBroadcast(context,id,intent,PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
@@ -39,6 +45,7 @@ object ReminderScheduler {
         write(context,read(context).filterNot { it.id==id })
     }
 
+    @Synchronized
     fun rescheduleAll(context:Context) {
         read(context).filter { it.triggerAt > System.currentTimeMillis() }.forEach { setAlarm(context,it) }
         write(context,read(context).filter { it.triggerAt > System.currentTimeMillis() })
@@ -59,6 +66,7 @@ object ReminderScheduler {
         }
     }
 
+    @Synchronized
     internal fun removeFired(context:Context,id:Int) = write(context,read(context).filterNot { it.id==id })
 
     private fun read(context:Context):List<LocalReminder> = runCatching {
@@ -69,7 +77,7 @@ object ReminderScheduler {
     private fun write(context:Context,items:List<LocalReminder>) {
         val array=JSONArray()
         items.forEach { array.put(JSONObject().put("id",it.id).put("title",it.title).put("at",it.triggerAt)) }
-        context.getSharedPreferences(PREFS,0).edit().putString(KEY,array.toString()).apply()
+        context.getSharedPreferences(PREFS,0).edit().putString(KEY,array.toString()).commit()
     }
 
     internal fun showNotification(context:Context,id:Int,title:String) {
