@@ -133,6 +133,9 @@ class MainActivity : ComponentActivity() {
         // Remove any API key left by the retired third-party voice integration.
         runCatching { SecureSecretStore(this).remove("elevenlabs.api_key") }
         getSharedPreferences("kayai_voice_studio", MODE_PRIVATE).edit().remove("elevenlabs_voice_id").apply()
+        // While Kaya is open, keep the conversation display awake. Background
+        // behavior is handled separately by the foreground overlay service.
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         setContent { KayAiApp() }
     }

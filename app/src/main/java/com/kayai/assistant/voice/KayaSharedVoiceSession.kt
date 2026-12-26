@@ -636,7 +636,7 @@ class KayaSharedVoiceSession(
 
     companion object {
         private const val RELISTEN_DELAY_MS = 140L
-        private const val LISTENING_TIMEOUT_MS = 25_000L
+        private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
     }
 }

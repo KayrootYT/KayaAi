@@ -43,8 +43,8 @@ class KayAiLiveAudioVad(
         const val SAMPLE_RATE = 16_000
         private const val FRAME_SAMPLES = 320 // 20 ms
         private const val PRE_ROLL_FRAMES = 10 // 200 ms
-        private const val END_SILENCE_FRAMES = 35 // 700 ms: natural mid-sentence pauses must not cut the utterance
-        private const val MAX_UTTERANCE_FRAMES = 1_500 // 30 seconds
+        private const val END_SILENCE_FRAMES = 75 // 1.5 s: breathing/thinking pauses must not cut the utterance
+        private const val MAX_UTTERANCE_FRAMES = 3_000 // 60 seconds
         private const val MIN_SPEECH_FRAMES = 10 // 200 ms of confirmed speech
         private const val CANDIDATE_FRAMES = 6 // 120 ms of speech-like above-floor frames
     }
