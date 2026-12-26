@@ -115,7 +115,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         onDispose { session.release() }
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        if (session.isActive()) session.stop()
+        // The active session is handed to MayaOverlayService by MainActivity
+        // when navigation/backgrounding occurs; do not kill it on focus loss.
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

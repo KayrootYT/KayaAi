@@ -225,6 +225,21 @@ private fun KayAiApp() {
                     containerColor = Color.Transparent,
                     bottomBar = {
                         KayaBottomDock(selected = destination) { selected ->
+                            // Transfer the active voice session to the foreground
+                            // overlay before the Jarvis composable is disposed.
+                            if (liveVoiceOpen && selected != Destination.VOICE &&
+                                !MayaOverlayService.isRunning &&
+                                ContextCompat.checkSelfPermission(
+                                    context, android.Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED &&
+                                android.provider.Settings.canDrawOverlays(context)
+                            ) {
+                                runCatching {
+                                    ContextCompat.startForegroundService(
+                                        context, Intent(context, MayaOverlayService::class.java)
+                                    )
+                                }
+                            }
                             liveVoiceOpen = false
                             destination = selected
                         }
@@ -1213,9 +1228,9 @@ private fun SettingsScreen(
                     KayaIconBadge(Icons.Outlined.Visibility, listOf(Color(0xFF5FD7FF), Color(0xFF4C8DFF)), size = 38.dp, iconSize = 18.dp)
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Screen awareness", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Screen + Device awareness", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "ON hone par Kaya ko pata chalega kaunsa app/screen khula hai — YouTube play aur actions better honge.",
+                            "Ek toggle se screen context aur device state milegi — passwords/OTP kabhi nahi.",
                             color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
                         )
                     }
