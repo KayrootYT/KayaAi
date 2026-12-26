@@ -67,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
