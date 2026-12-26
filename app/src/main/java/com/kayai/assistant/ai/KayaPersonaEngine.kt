@@ -176,7 +176,7 @@ object KayaPersonaTracker {
                 else {
                     val start = value.lowercase(Locale.ROOT).indexOf(phrase)
                     value.substring((start + phrase.length).coerceAtMost(value.length))
-                        .trimStart(' ', ',', ':', '—', '-')
+                        .trimStart(' ', ',', ':', '—', '-', '.', '!', '?', '।')
                         .takeIf { it.isNotBlank() }
                 }
             }
