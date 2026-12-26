@@ -142,6 +142,7 @@ class KayaPersonaEngineTest {
         )
         assertEquals("Aaj temperature 28 degree Celsius hai.", cleaned)
         assertEquals("", KayaPersonaTracker.sanitizeProgress("Abhi check karke batati hoon."))
+        assertEquals("", KayaPersonaTracker.sanitizeProgress("Abhi check karke batati hoon, phir batati hoon."))
     }
 
     @Test
