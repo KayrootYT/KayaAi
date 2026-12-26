@@ -391,18 +391,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     var error by remember { mutableStateOf<String?>(null) }
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
-    var speakJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
-
-    fun speakTypedReply(text: String) {
-        speakJob?.cancel()
-        speakJob = scope.launch {
-            val spoken = com.kayai.assistant.voice.KayaSpokenReply.speak(context, text)
-            if (!spoken) {
-                error = "Awaaz nahi nikli (Google + device voice dono fail) - jawab screen par likha hai. Voice Studio > Test Voice se check karo."
-            }
-        }
-    }
 
     fun sendPrompt(prompt: String) {
         val cleanPrompt = prompt.trim()
@@ -425,7 +414,6 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
             val visibleActionText = com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(actionReply.text)
             messages[messages.lastIndex] = actionReply.copy(text = visibleActionText)
             store.append(StoredMessage(actionReply.id, visibleActionText, false, actionReply.id))
-            speakTypedReply(visibleActionText)
             return
         }
         val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
@@ -452,7 +440,6 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 )
                 messages.add(reply)
                 activeEmotion = result.style.emotion
-                speakTypedReply(result.text)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 error = "Response cancelled."
                 throw cancelled
