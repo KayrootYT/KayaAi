@@ -9,10 +9,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 /**
- * Speaks a typed or agent reply aloud. Tries the selected Kaya voice backend
- * (Google Cloud by default) and, if that fails (missing key, network, model),
- * falls back to the device's installed speech voice. Returns true only when a
- * real playback completed — never claims success on failure.
+ * Speaks a typed or agent reply aloud. The selected voice engine is independent
+ * from the selected text/brain provider. If a network voice is unavailable,
+ * the installed device voice is the safe fallback.
  */
 object KayaSpokenReply {
     suspend fun speak(context: Context, text: String): Boolean {

@@ -1028,14 +1028,14 @@ private fun SettingsScreen(
         }
 
         // ---- AI Brain ----
-        KayaSectionHeader("AI Brain", "Provider, model aur encrypted API key")
+                KayaSectionHeader("AI Brain", "Text jawab ka provider; voice engine neeche alag select hota hai")
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     KayaIconBadge(Icons.Outlined.AutoAwesome, listOf(Color(0xFF5FD7FF), Color(0xFF8C7BFF), Color(0xFFD46BFF)), size = 36.dp, iconSize = 17.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Choose AI provider", color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Choose text/brain provider", color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         Text("Free tier ya apni API key — aapki marzi", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
@@ -1078,7 +1078,7 @@ private fun SettingsScreen(
                     label = "Model ID",
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    supportingText = "Default: ${provider.defaultModel}. Aap koi doosra supported model bhi likh sakte ho."
+                        supportingText = "Ye model sirf text/AI reasoning ke liye hai. Voice ke liye Voice Studio > Online AI Models mein alag STT/TTS engine chunein. Default: ${provider.defaultModel}."
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
@@ -1099,7 +1099,7 @@ private fun SettingsScreen(
                                 .apply()
                             providerId = provider.id
                             onProviderChanged(secrets.contains(secretName))
-                            status = "Provider and model saved. API key remains encrypted on this device."
+                            status = "Text brain saved. Voice is setting alag hai; Voice Studio > Online AI Models mein STT/TTS test karein."
                         }
                     )
                 }

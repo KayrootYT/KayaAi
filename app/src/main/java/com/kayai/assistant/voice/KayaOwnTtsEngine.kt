@@ -77,6 +77,9 @@ class KayaOwnTtsEngine(context: Context) {
         if (units.isEmpty()) return false
 
         val backend = resolveBackend(prefs)
+        // Android's installed voice is selected explicitly as the simplest
+        // reliable engine. KayaSpokenReply will route to it after this signal.
+        if (backend == VALUE_DEVICE) return false
         if (backend == VALUE_CLOUD && isCloudQuotaCooling(app)) {
             // The previous request already received HTTP 429. Avoid another
             // slow network attempt; the caller will use device TTS fallback.
@@ -394,6 +397,7 @@ class KayaOwnTtsEngine(context: Context) {
         const val VALUE_CLOUD = "cloud"
         const val VALUE_SARVAM = "sarvam"
         const val VALUE_BACKEND = "backend"
+        const val VALUE_DEVICE = "device"
         const val KEY_CLOUD_VOICE = "tts_cloud_voice"
         const val DEFAULT_CLOUD_VOICE = "Kore"
         const val KEY_SARVAM_VOICE = "tts_sarvam_voice"
