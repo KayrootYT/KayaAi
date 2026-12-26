@@ -2,7 +2,7 @@ name: KayAI Android Build
 
 on:
   push:
-    branches: [main, 'voice-engine/**']
+    branches: [main, 'voice-engine/**', 'fix/**']
     paths:
       - "KayAI-fixed.zip"
       - "app/**"
