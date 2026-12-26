@@ -146,8 +146,6 @@ object KayaWebSearch {
             parseLiteHtml(html).take(maxResults.coerceIn(1, 8))
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (cancelled: CancellationException) {
-            throw cancelled
         } catch (_: Throwable) {
             emptyList()
         } finally {
