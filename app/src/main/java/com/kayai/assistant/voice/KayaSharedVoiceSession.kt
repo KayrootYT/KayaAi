@@ -302,6 +302,7 @@ class KayaSharedVoiceSession(
         transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         core.interrupt()
         val turn = core.listenAfterInterrupt()
         if (!core.acceptFinalTranscript(turn, command)) return
@@ -322,6 +323,7 @@ class KayaSharedVoiceSession(
         transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         core.interrupt()
         main.post {
             if (!active || released) return@post
@@ -442,6 +444,7 @@ class KayaSharedVoiceSession(
             }
             val detail = detailResult.getOrNull()
             if (detail == null) {
+                runCatching { vad?.setProcessing(false) }
                 onTranscriptionError(
                     detailResult.exceptionOrNull()?.message?.take(160) ?: "Awaaz sunne mein dikkat hui."
                 )
@@ -456,12 +459,16 @@ class KayaSharedVoiceSession(
                 !KayaTextSanity.isPlausible(text, model?.lexiconWords ?: conformer?.lexiconWords ?: onnxModel?.lexiconWords ?: sherpaModel?.lexiconWords ?: emptySet())
             ) {
                 // Low confidence OR character-soup output from a weak model: never act on it.
+                runCatching { vad?.setProcessing(false) }
                 onUnclear()
                 onState(KayaVoiceState.LISTENING)
                 armListeningTimeout(turn)
                 return@launch
             }
-            if (!core.acceptFinalTranscript(turn, text)) return@launch
+            if (!core.acceptFinalTranscript(turn, text)) {
+                runCatching { vad?.setProcessing(false) }
+                return@launch
+            }
             onRecognized(text)
             onState(KayaVoiceState.THINKING)
             executeCommand(turn, text)
@@ -478,6 +485,7 @@ class KayaSharedVoiceSession(
                 }
                 if (reply == null) {
                     // Responder ignored the utterance (e.g. wake phrase not armed): resume listening.
+                    runCatching { vad?.setProcessing(false) }
                     core.interrupt()
                     if (active && !released && core.state() == KayaVoiceState.INTERRUPTED) {
                         val newTurn = core.listenAfterInterrupt()
@@ -495,6 +503,7 @@ class KayaSharedVoiceSession(
                 onReply(resolved)
                 if (!core.acceptAiResult(turn, speech)) return@launch
                 if (!resolved.speak) {
+                    runCatching { vad?.setProcessing(false) }
                     core.finishSpeaking(turn)
                     onState(KayaVoiceState.IDLE)
                     return@launch
@@ -555,6 +564,7 @@ class KayaSharedVoiceSession(
         if (released) return
         if (!core.finishSpeaking(turn)) return
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         if (!active) {
             onState(KayaVoiceState.IDLE)
             return
