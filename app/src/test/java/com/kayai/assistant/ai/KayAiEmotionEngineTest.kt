@@ -29,6 +29,13 @@ class KayAiEmotionEngineTest {
         val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:0.5]]Hi [[KAYA_EMOTION:ANGER:0.2]]")
         assertEquals("Hi", result.text)
     }
+    @Test fun visibleTextRemovesDirectiveAndLegacyMoodTag() {
+        assertEquals(
+            "Hello",
+            KayAiEmotionEngine.stripLeadingTag("[[KAYA_EMOTION:PLAYFUL:0.4]] [happy:2] Hello")
+        )
+    }
+
     @Test fun malformedDirectiveIsRemovedAndFallsBackToNeutral() {
         val result = KayAiEmotionEngine.interpret("[[KAYA_EMOTION:JOY:very-high]]Hello")
         assertEquals("Hello", result.text)
