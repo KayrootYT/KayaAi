@@ -153,6 +153,23 @@ object KayaPersonaTracker {
             val s = sentence.lowercase(Locale.ROOT)
             forbidden.none { s.contains(it) }
         }
-        return kept.joinToString(" ").trim().ifBlank { "Umm… bolo na, sun rahi hoon." }
+        return kept.joinToString(" ").trim().ifBlank { "Mujhe iska sahi jawab nahi mila." }
+    }
+
+    /** Removes status narration so only a completed answer reaches the user. */
+    fun sanitizeProgress(text: String): String {
+        val progress = listOf(
+            "bata rahi hoon", "bata raha hoon", "bata rahi hun", "bata raha hun",
+            "dekh rahi hoon", "dekh raha hoon", "dekh rahi hun", "dekh raha hun",
+            "search kar rahi", "search kar raha", "check kar rahi", "check kar raha",
+            "abhi dekh rahi", "abhi check kar rahi", "main dekh rahi",
+            "i am checking", "i'm checking", "let me check", "one moment",
+        )
+        return text.split(Regex("(?<=[.!?।])\\s+|\\n+"))
+            .filter { sentence ->
+                val lower = sentence.lowercase(Locale.ROOT).trim()
+                lower.isNotBlank() && progress.none { lower == it || lower.startsWith("$it ") }
+            }
+            .joinToString(" ").trim()
     }
 }

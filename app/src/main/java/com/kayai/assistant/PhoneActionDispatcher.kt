@@ -345,6 +345,19 @@ internal object PhoneActionDispatcher {
         }
 
         // Battery, Time, Date (instant local answers).
+        if (
+            listOf("phone temperature", "mobile temperature", "battery temperature",
+                "फोन का तापमान", "मोबाइल का तापमान", "बैटरी का तापमान").any { it in clean }
+        ) {
+            val intent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val raw = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                ?: Int.MIN_VALUE
+            return PhoneCommandResult(
+                true,
+                if (raw != Int.MIN_VALUE) "Phone battery temperature abhi ${raw / 10f} degree Celsius hai."
+                else "Phone battery temperature abhi nahi mil paya."
+            )
+        }
         if (listOf("battery kitni", "charge kitna", "battery percentage", "बैटरी कितनी", "चार्ज कितना").any { it in clean }) {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)

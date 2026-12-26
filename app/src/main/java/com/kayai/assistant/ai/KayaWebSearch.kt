@@ -33,6 +33,7 @@ object KayaWebSearch {
         "latest", "aaj ki khabar", "aaj ka", "breaking", "taaza", "abhi ka", "current", "news",
         "mausam kaisa", "weather today", "aaj ka mausam", "stock price", "bhav", "rate kya",
         "khel ka score", "match score", "result kab", "chunav", "election result",
+        "temperature", "temp kitna", "taapman", "तापमान", "garmi kitni",
     )
 
     fun shouldSearch(query: String): Boolean {

@@ -132,6 +132,14 @@ class KayaPersonaEngineTest {
     }
 
     @Test
+    fun progressOnlyNarrationIsRemovedFromFinalAnswer() {
+        val cleaned = KayaPersonaTracker.sanitizeProgress(
+            "Bata rahi hoon. Aaj temperature 28 degree Celsius hai."
+        )
+        assertEquals("Aaj temperature 28 degree Celsius hai.", cleaned)
+    }
+
+    @Test
     fun speechPlannerStripsMoodTagBeforeSpeaking() {
         val spoken = com.kayai.assistant.voice.KayaSpeechText.normalize("[happy:2] Yay! Bahut achha hua.")
         assertFalse(spoken.startsWith("["))

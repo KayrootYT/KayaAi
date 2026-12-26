@@ -27,7 +27,9 @@ object KayaSpeechText {
 
     /** Strips markdown/directives/URLs/emojis and expands symbols into speakable Hindi/Hinglish words. */
     fun normalize(raw: String): String {
-        val stripped = runCatching { KayAiEmotionEngine.interpret(raw).text }.getOrElse { raw }
+        val stripped = runCatching {
+            KayAiEmotionEngine.stripLeadingTag(KayAiEmotionEngine.interpret(raw).text)
+        }.getOrElse { KayAiEmotionEngine.stripLeadingTag(raw) }
         return stripped
             .replace(Regex("^\\s*\\[[a-z_]+:[0-3]\\]\\s*", RegexOption.IGNORE_CASE), " ")
             .replace(metadata, " ")

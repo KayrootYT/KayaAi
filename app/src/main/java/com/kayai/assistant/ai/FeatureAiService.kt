@@ -83,7 +83,9 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.
-        val baseText = KayaPersonaTracker.sanitizeForbidden(emotionParsed.text).ifBlank {
+        val baseText = KayaPersonaTracker.sanitizeProgress(
+            KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
+        ).ifBlank {
             actionNotes.firstOrNull() ?: "Theek hai."
         }
         val personaStyle = KayaPersonaTracker.adjust(appContext, cleanInput, emotionParsed.style)

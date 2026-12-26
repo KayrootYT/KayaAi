@@ -90,6 +90,13 @@ class KayaSpeechTextTest {
     }
 
     @Test
+    fun legacyMoodTagIsNeverSentToTts() {
+        val clean = KayaSpeechText.normalize("[playful:2] Main aa gayi.")
+        assertFalse(clean.contains("playful"))
+        assertEquals("Main aa gayi.", clean)
+    }
+
+    @Test
     fun numbersAndAbbreviationsExpandToSpeakableWords() {
         val clean = KayaSpeechText.normalize("Mere paas 5 rupees hain, saal 2024 hai aur 3.5 kilo aata chahiye")
         assertTrue(clean.contains("five"))

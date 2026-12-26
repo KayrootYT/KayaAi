@@ -13,6 +13,7 @@ class KayaWebSearchTest {
         assertTrue(KayaWebSearch.shouldSearch("aaj ka mausam kaisa hai"))
         assertTrue(KayaWebSearch.shouldSearch("latest news sunao"))
         assertTrue(KayaWebSearch.shouldSearch("web par dekho score kya hai"))
+        assertTrue(KayaWebSearch.shouldSearch("aaj temperature kitna hai"))
         assertFalse(KayaWebSearch.shouldSearch("namaste kaya kaise ho"))
         assertFalse(KayaWebSearch.shouldSearch("mujhe ek joke sunao"))
         assertFalse(KayaWebSearch.shouldSearch("kal ka plan batao"))
