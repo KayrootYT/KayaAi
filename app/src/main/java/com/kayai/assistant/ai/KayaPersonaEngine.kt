@@ -166,9 +166,19 @@ object KayaPersonaTracker {
             "i am checking", "i'm checking", "let me check", "one moment",
         )
         return text.split(Regex("(?<=[.!?।])\\s+|\\n+"))
-            .filter { sentence ->
-                val lower = sentence.lowercase(Locale.ROOT).trim()
-                lower.isNotBlank() && progress.none { lower == it || lower.startsWith("$it ") }
+            .mapNotNull { sentence ->
+                var value = sentence.trim()
+                val comparable = value.lowercase(Locale.ROOT).trimEnd('.', '!', '?', '।', ',').trim()
+                val phrase = progress.firstOrNull {
+                    comparable == it || comparable.startsWith("$it ")
+                }
+                if (phrase == null) value
+                else {
+                    val start = value.lowercase(Locale.ROOT).indexOf(phrase)
+                    value.substring((start + phrase.length).coerceAtMost(value.length))
+                        .trimStart(' ', ',', ':', '—', '-')
+                        .takeIf { it.isNotBlank() }
+                }
             }
             .joinToString(" ").trim()
     }
