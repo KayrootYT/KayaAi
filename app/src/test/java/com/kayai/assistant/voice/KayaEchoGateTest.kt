@@ -88,6 +88,19 @@ class KayaEchoGateTest {
     }
 
     @Test
+    fun highEnergyBackgroundNoiseWithoutSpeechConfidenceDoesNotBargeIn() {
+        val gate = KayaEchoGate()
+        gate.setTtsActive(true, 1_000L)
+        repeat(20) { index ->
+            assertEquals(
+                KayaEchoGate.Decision.IGNORE,
+                gate.observe(5_000.0, 1_400L + index * 20L, speechConfidence = 0.15f)
+            )
+        }
+        assertTrue(gate.isSpeaking())
+    }
+
+    @Test
     fun resetClearsAllState() {
         val gate = KayaEchoGate()
         gate.setTtsActive(true, 0L)
