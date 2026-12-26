@@ -357,6 +357,7 @@ internal fun KayaDeviceDashboardScreen() {
                 PermissionRow(context, "Microphone", android.Manifest.permission.RECORD_AUDIO)
                 PermissionRow(context, "Contacts", android.Manifest.permission.READ_CONTACTS)
                 PermissionRow(context, "Notifications", android.Manifest.permission.POST_NOTIFICATIONS)
+                PermissionRow(context, "Location (weather/Maps)", android.Manifest.permission.ACCESS_COARSE_LOCATION)
                 MetricRow("Usage Access", if (snapshot?.usageAccessGranted == true) "ON" else "OFF (upar Recent Usage dekho)")
                 MetricRow("Brightness likhna (Modify system settings)", if (snapshot?.brightnessWriteAllowed == true) "Allowed" else "Allowed nahi")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

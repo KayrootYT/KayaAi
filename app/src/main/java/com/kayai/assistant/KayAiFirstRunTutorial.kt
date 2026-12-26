@@ -60,6 +60,8 @@ private fun runtimePerms(): List<Perm> = listOf(
     Perm("Phone calls", "Taaki wo tumhare liye call laga sake.", Icons.Outlined.Call, listOf(Manifest.permission.CALL_PHONE)),
     Perm("Contacts", "Taaki sirf naam kaafi ho, number wo khud dhoondh legi.", Icons.Outlined.Contacts, listOf(Manifest.permission.READ_CONTACTS)),
     Perm("SMS", "Taaki wo text message bhej sake.", Icons.Outlined.Sms, listOf(Manifest.permission.SEND_SMS)),
+    Perm("Location", "Mausam, temperature aur Maps results ko tumhari jagah ke hisaab se dikhane ke liye.", Icons.Outlined.LocationOn,
+        listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)),
     Perm("Call uthana aur sambhalna", "Taaki wo call utha ya kaat sake.", Icons.Outlined.Headset,
         listOf(Manifest.permission.ANSWER_PHONE_CALLS)),
 )

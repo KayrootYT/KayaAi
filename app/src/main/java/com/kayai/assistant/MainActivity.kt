@@ -456,7 +456,13 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
 
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
-            store.load().map { ChatMessage(it.id, it.text, it.fromUser) }
+            store.load().map {
+                ChatMessage(
+                    it.id,
+                    com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(it.text),
+                    it.fromUser
+                )
+            }
         }
         messages.clear()
         messages.addAll(loaded)

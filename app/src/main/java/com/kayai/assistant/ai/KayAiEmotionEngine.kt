@@ -41,7 +41,11 @@ object KayAiEmotionEngine {
      * limited to the legacy leading tag.
      */
     fun stripLeadingTag(text: String): String =
-        text.replace(directiveLike, "").replace(LEADING_TAG, "").trim()
+        text
+            .replace(Regex("""\[\[KAYA_EMOTION:[^\]]*\]\]""", RegexOption.IGNORE_CASE), "")
+            .replace(directiveLike, "")
+            .replace(LEADING_TAG, "")
+            .trim()
 
     /** Spec tag name for an emotion (used at the start of every reply). */
     fun tagName(emotion: KayAiEmotion): String = when (emotion) {

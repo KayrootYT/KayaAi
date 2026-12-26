@@ -152,8 +152,18 @@ object FeatureAiService {
         // Auto web search: latest/current questions (or location follow-ups to a live request)
         // search the internet key-lessly and ground the answer. Never answer current facts from guesses.
         val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research
+        val locationContext = if (
+            latestUserText.contains("temperature", true) ||
+            latestUserText.contains("weather", true) ||
+            latestUserText.contains("mausam", true) ||
+            latestUserText.contains("तापमान")
+        ) runCatching {
+            com.kayai.assistant.device.KayaLocationContext.describe(appContext)
+        }.getOrDefault("") else ""
+        val groundedSearchQuery = if (locationContext.isBlank()) liveSearchQuery
+        else "$liveSearchQuery current local weather at $locationContext"
         val webResults = if (shouldFetchLiveInfo) {
-            runCatching { KayaWebSearch.search(liveSearchQuery) }.getOrDefault(emptyList())
+            runCatching { KayaWebSearch.search(groundedSearchQuery) }.getOrDefault(emptyList())
         } else emptyList()
         val webContext = when {
             webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
