@@ -52,6 +52,8 @@ class KayAiLiveAudioVad(
     private val running = AtomicBoolean(false)
     @Volatile private var audioRecord: AudioRecord? = null
     @Volatile private var echoCanceler: KayAiAcousticEchoCanceler? = null
+    @Volatile private var microphoneEffects: KayaMicrophoneEffects? = null
+    @Volatile private var processing = false
     @Volatile private var worker: Thread? = null
     private val preRoll = ArrayDeque<ShortArray>()
     private val utterance = ArrayList<ShortArray>()
@@ -67,6 +69,7 @@ class KayAiLiveAudioVad(
     fun setTtsActive(active: Boolean) {
         echoGate.setTtsActive(active, android.os.SystemClock.elapsedRealtime())
         if (active) {
+            processing = false;
             candidateRun = 0
             // Discard any half-captured listening frame; TTS starts only after a completed turn.
             utterance.clear()
@@ -109,6 +112,7 @@ class KayAiLiveAudioVad(
             // no-op wrapper otherwise). It only cancels playback echo; the echo gate
             // in processFrame still decides what counts as a barge-in.
             echoCanceler = runCatching { KayAiAcousticEchoCanceler.attach(audio.audioSessionId) }.getOrNull()
+            microphoneEffects = runCatching { KayaMicrophoneEffects.attach(audio.audioSessionId) }.getOrNull()
             running.set(true)
             onState(State.LISTENING)
             worker = Thread({ captureLoop(audio) }, "KayaAi-Live-VAD").apply {
@@ -120,6 +124,8 @@ class KayAiLiveAudioVad(
             audioRecord = null
             echoCanceler?.close()
             echoCanceler = null
+            microphoneEffects?.close()
+            microphoneEffects = null
             runCatching { audio.stop() }
             audio.release()
             throw t
@@ -153,6 +159,8 @@ class KayAiLiveAudioVad(
             runCatching { audio.release() }
             echoCanceler?.close()
             echoCanceler = null
+            microphoneEffects?.close()
+            microphoneEffects = null
             if (audioRecord === audio) audioRecord = null
             onState(State.IDLE)
         }
@@ -162,8 +170,11 @@ class KayAiLiveAudioVad(
     private fun processFrame(frame: ShortArray) {
         val rms = sqrt(frame.sumOf { it.toDouble() * it.toDouble() } / frame.size.coerceAtLeast(1))
         onLevel((rms / 5_000.0).coerceIn(0.0, 1.0).toFloat())
+        if (processing) return
+        val confidence = KayaSpeechConfidence.analyze(frame).confidence
+        val speechLike = confidence >= KayaSpeechConfidence.MIN_CONFIDENCE
         val now = android.os.SystemClock.elapsedRealtime()
-        val echoDecision = echoGate.observe(rms, now)
+        val echoDecision = echoGate.observe(rms, now, confidence)
         if (echoDecision == KayaEchoGate.Decision.IGNORE) return
         if (echoDecision == KayaEchoGate.Decision.BARGE_IN) {
             // Confirmed user speech over TTS: accept barge-in and capture this frame as speech.
@@ -182,8 +193,6 @@ class KayAiLiveAudioVad(
             return
         }
         val threshold = KayaVadThreshold.activeThreshold(noiseFloor, inSpeech)
-        val speechLike = KayaVadThreshold.isSpeechLike(frame)
-
         if (!inSpeech) {
             candidateRun = if (speechLike && KayaVadThreshold.isCandidate(rms, noiseFloor)) candidateRun + 1 else 0
             // Require several speech-like frames: a transient bump or steady rumble
@@ -235,8 +244,15 @@ class KayAiLiveAudioVad(
         candidateRun = 0
         silenceFrames = 0
         speechFrames = 0
-        onState(State.LISTENING)
-        if (!valid) return
+        if (!valid) {
+            processing = false
+            onState(State.LISTENING)
+            return
+        }
+        // Freeze microphone endpointing while ASR and the AI response are in flight.
+        // Otherwise room noise can open a second turn and cancel the response being built.
+        processing = true
+        onState(State.PROCESSING)
         try {
             val totalSamples = frames.sumOf { it.size }
             val pcm = ShortArray(totalSamples)
@@ -260,6 +276,25 @@ class KayAiLiveAudioVad(
         }
     }
 
+    fun setProcessing(active: Boolean) {
+        synchronized(this) {
+            processing = active
+            if (active) {
+                utterance.clear()
+                preRoll.clear()
+                inSpeech = false
+                candidateRun = 0
+                silenceFrames = 0
+                speechFrames = 0
+                onLevel(0f)
+                onState(State.PROCESSING)
+            } else if (running.get() && !echoGate.isSpeaking()) {
+                resetDetector()
+                onState(State.LISTENING)
+            }
+        }
+    }
+
     fun stop() {
         if (!running.getAndSet(false)) return
         val audio = audioRecord
@@ -272,6 +307,7 @@ class KayAiLiveAudioVad(
             // Preserve the user's final phrase if they press Stop before the silence timer fires.
             if (inSpeech) finishUtterance()
             preRoll.clear()
+            processing = false
             resetDetector()
         }
         onState(State.IDLE)
