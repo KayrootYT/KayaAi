@@ -302,6 +302,7 @@ class KayaSharedVoiceSession(
         transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         core.interrupt()
         val turn = core.listenAfterInterrupt()
         if (!core.acceptFinalTranscript(turn, command)) return
@@ -322,6 +323,7 @@ class KayaSharedVoiceSession(
         transcriptionJob = null
         tts.stop()
         runCatching { vad?.setTtsActive(false) }
+        runCatching { vad?.setProcessing(false) }
         core.interrupt()
         main.post {
             if (!active || released) return@post
