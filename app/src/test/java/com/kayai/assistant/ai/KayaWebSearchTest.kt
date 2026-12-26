@@ -17,6 +17,7 @@ class KayaWebSearchTest {
         assertTrue(KayaWebSearch.shouldSearch("weather batao"))
         assertTrue(KayaWebSearch.shouldSearch("Haldwani ka mausam kaisa hai"))
         assertTrue(KayaWebSearch.shouldSearch("kal baarish hogi kya"))
+        assertTrue(KayaWebSearch.shouldSearch("kal barish hogi kya"))
         assertTrue(KayaWebSearch.shouldSearch("what is the forecast tomorrow"))
         assertEquals(
             "Weather batao kitna hua temperature?; location/context: batao Uttarakhand",
