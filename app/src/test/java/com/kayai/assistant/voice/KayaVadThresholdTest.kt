@@ -57,8 +57,30 @@ class KayaVadThresholdTest {
 
     @Test
     fun speechBandZeroCrossingsRemainEligible() {
-        val voiceLike = ShortArray(320) { if (it % 20 < 10) 500 else -500 }
+        val sampleRate = 16_000.0
+        val voiceLike = ShortArray(320) { index ->
+            val time = index / sampleRate
+            (1_000 * kotlin.math.sin(2.0 * Math.PI * 180.0 * time) +
+                800 * kotlin.math.sin(2.0 * Math.PI * 400.0 * time) +
+                500 * kotlin.math.sin(2.0 * Math.PI * 900.0 * time) +
+                300 * kotlin.math.sin(2.0 * Math.PI * 1_800.0 * time)).toInt().toShort()
+        }
         assertTrue(KayaVadThreshold.isSpeechLike(voiceLike))
+    }
+
+    @Test
+    fun broadbandNoiseDoesNotPassSpeechConfidenceGate() {
+        var seed = 12345
+        val noise = ShortArray(320) {
+            seed = seed * 1_103_515_245 + 12_345
+            ((seed ushr 16) and 0x7fff).minus(16_384).toShort()
+        }
+        assertFalse(KayaSpeechConfidence.isSpeech(noise))
+    }
+
+    @Test
+    fun silenceDoesNotPassSpeechConfidenceGate() {
+        assertFalse(KayaSpeechConfidence.isSpeech(ShortArray(320)))
     }
 
     @Test
