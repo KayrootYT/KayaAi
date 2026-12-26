@@ -39,7 +39,7 @@ object KayaWebSearch {
     )
 
     private val WEATHER_KEYWORDS = listOf(
-        "weather", "mausam", "मौसम", "forecast", "बारिश", "बारिस", "rain", "humidity",
+        "weather", "mausam", "मौसम", "forecast", "baarish", "barish", "barsaat", "बारिश", "बारिस", "rain", "humidity",
         "temperature", "taapman", "तापमान", "garmi kitni", "thand kitni",
     )
 
