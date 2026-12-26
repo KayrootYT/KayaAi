@@ -467,8 +467,8 @@ class KayaSharedVoiceSession(
             }
             if (!core.acceptFinalTranscript(turn, text)) {
                 runCatching { vad?.setProcessing(false) }
-                return
-            }@launch
+                return@launch
+            }
             onRecognized(text)
             onState(KayaVoiceState.THINKING)
             executeCommand(turn, text)
