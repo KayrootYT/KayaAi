@@ -14,15 +14,17 @@ object NotificationEventStore {
     private const val PREFS = "kayai_notification_activity"
     private const val KEY = "events"
     private const val MAX_EVENTS = 50
+    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
 
     @Synchronized
     fun record(context: Context, packageName: String, category: String, postedAt: Long) {
         val current = allRaw(context).toMutableList()
+        current.removeAll { it.optLong("at", 0L) < postedAt - RETENTION_MS }
         current.add(0, JSONObject().put("package", packageName.take(180))
             .put("category", category.take(40)).put("at", postedAt))
         val array = JSONArray()
         current.take(MAX_EVENTS).forEach(array::put)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).commit()
     }
 
     fun all(context: Context): List<NotificationEvent> = allRaw(context).mapNotNull { item ->
@@ -35,7 +37,7 @@ object NotificationEventStore {
     }
 
     fun clear(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).commit()
     }
 
     fun isAccessEnabled(context: Context): Boolean {

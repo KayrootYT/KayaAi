@@ -145,7 +145,11 @@ class KayaSharedVoiceSession(
         startingJob = scope.launch {
             if (KayaSttBackend.read(app) == KayaSttBackend.KAYA_API) {
                 val health = withContext(Dispatchers.IO) {
-                    runCatching { kotlinx.coroutines.runBlocking { KayaVoiceApiClient(app).health() } }
+                    try {
+                        Result.success(KayaVoiceApiClient(app).health())
+                    } catch (failure: Throwable) {
+                        Result.failure<org.json.JSONObject>(failure)
+                    }
                 }
                 if (!active || released) return@launch
                 val result = health.getOrNull()

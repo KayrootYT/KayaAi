@@ -356,7 +356,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             Text(micLabel, fontWeight = FontWeight.SemiBold)
         }
         val transcriptScroll = rememberScrollState()
-        LaunchedEffect(reply, heard) { transcriptScroll.scrollTo(0) }
+        LaunchedEffect(reply, heard) { transcriptScroll.scrollTo(transcriptScroll.maxValue) }
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).verticalScroll(transcriptScroll),
             verticalArrangement = Arrangement.spacedBy(10.dp),

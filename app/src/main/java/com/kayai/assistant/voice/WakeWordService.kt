@@ -96,7 +96,11 @@ class WakeWordService : Service() {
         scope.launch {
             if (KayaSttBackend.read(this@WakeWordService) == KayaSttBackend.KAYA_API) {
                 val health = withContext(Dispatchers.IO) {
-                    runCatching { kotlinx.coroutines.runBlocking { KayaVoiceApiClient(this@WakeWordService).health() } }
+                    try {
+                        Result.success(KayaVoiceApiClient(this@WakeWordService).health())
+                    } catch (failure: Throwable) {
+                        Result.failure<org.json.JSONObject>(failure)
+                    }
                 }
                 if (!running) return@launch
                 if (health.getOrNull()?.optBoolean("asr_ready", false) != true) {
