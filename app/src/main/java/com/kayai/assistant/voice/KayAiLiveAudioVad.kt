@@ -45,8 +45,8 @@ class KayAiLiveAudioVad(
         private const val PRE_ROLL_FRAMES = 10 // 200 ms
         private const val END_SILENCE_FRAMES = 35 // 700 ms: natural mid-sentence pauses must not cut the utterance
         private const val MAX_UTTERANCE_FRAMES = 1_500 // 30 seconds
-        private const val MIN_SPEECH_FRAMES = 8 // 160 ms
-        private const val CANDIDATE_FRAMES = 4 // 80 ms of above-floor syllable peaks
+        private const val MIN_SPEECH_FRAMES = 10 // 200 ms of confirmed speech
+        private const val CANDIDATE_FRAMES = 6 // 120 ms of speech-like above-floor frames
     }
 
     private val running = AtomicBoolean(false)
@@ -182,12 +182,13 @@ class KayAiLiveAudioVad(
             return
         }
         val threshold = KayaVadThreshold.activeThreshold(noiseFloor, inSpeech)
+        val speechLike = KayaVadThreshold.isSpeechLike(frame)
 
         if (!inSpeech) {
-            candidateRun = if (KayaVadThreshold.isCandidate(rms, noiseFloor)) candidateRun + 1 else 0
-            // A short run of above-floor syllable peaks starts speech even if the
-            // frame RMS stays under the absolute start threshold (soft/distant voice).
-            val voiced = rms >= threshold || candidateRun >= CANDIDATE_FRAMES
+            candidateRun = if (speechLike && KayaVadThreshold.isCandidate(rms, noiseFloor)) candidateRun + 1 else 0
+            // Require several speech-like frames: a transient bump or steady rumble
+            // must not open a new utterance merely because its RMS crosses the floor.
+            val voiced = speechLike && (rms >= threshold || candidateRun >= CANDIDATE_FRAMES)
             if (!voiced && candidateRun == 0) {
                 // Learn the floor only from frames that look like background. The
                 // old 5%-per-frame update absorbed soft speech into the floor and
@@ -210,7 +211,7 @@ class KayAiLiveAudioVad(
             return
         }
 
-        val voiced = rms >= threshold
+        val voiced = speechLike && rms >= threshold
         utterance.add(frame)
         if (voiced) {
             speechFrames++
