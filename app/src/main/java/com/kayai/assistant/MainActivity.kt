@@ -1277,12 +1277,31 @@ private fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
-                OutlinedButton(
-                    onClick = { screenCaptureLauncher.launch(com.kayai.assistant.device.KayaScreenCapture.requestIntent(context)) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    enabled = screenAgent
-                ) { Text("Allow live screen capture") }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { screenCaptureLauncher.launch(com.kayai.assistant.device.KayaScreenCapture.requestIntent(context)) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        enabled = screenAgent
+                    ) { Text("Allow screen capture") }
+                    OutlinedButton(
+                        onClick = {
+                            val stopped = context.stopService(
+                                android.content.Intent(context, com.kayai.assistant.device.KayaScreenCaptureService::class.java)
+                            )
+                            Toast.makeText(
+                                context,
+                                if (stopped) "Screen sharing stopped." else "No active screen-sharing session.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Stop sharing") }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
