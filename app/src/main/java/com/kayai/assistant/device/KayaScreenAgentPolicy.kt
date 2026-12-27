@@ -31,12 +31,18 @@ object KayaScreenAgentPolicy {
         prefs.edit().putStringSet(ALLOW, set).apply()
     }
 
+    /** Pure policy check shared by runtime enforcement and unit tests. */
+    fun canAutomate(packageName: String, allowedPackages: Set<String>): Boolean =
+        packageName.isNotBlank() &&
+            !isSensitivePackage(packageName) &&
+            packageName in allowedPackages
+
     fun isAllowed(context: Context, packageName: String): Boolean {
-        if (packageName.isBlank() || isSensitivePackage(packageName)) return false
-        return context.applicationContext
+        val allowed = context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getStringSet(ALLOW, emptySet()).orEmpty()
-            .contains(packageName)
+            .getStringSet(ALLOW, emptySet())
+            .orEmpty()
+        return canAutomate(packageName, allowed)
     }
 
     fun record(context: Context, task: String, status: String, step: String) {
