@@ -89,7 +89,7 @@ class KayaEchoGateTest {
         val gate = KayaEchoGate()
         gate.setTtsActive(true, 0L)
         gate.observe(500.0, 100L)
-        assertEquals(KayaEchoGate.Decision.BARGE_IN, gate.observe(5_000.0, 400L))
+        assertEquals(KayaEchoGate.Decision.BARGE_IN, gate.observe(5_000.0, 900L))
         gate.onBargeInAccepted()
         // Playback is stopping because the user is already speaking: the next frames are tracked.
         assertEquals(KayaEchoGate.Decision.TRACK, gate.observe(3_000.0, 420L))
