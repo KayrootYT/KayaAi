@@ -13,6 +13,7 @@ object KayaScreenTaskState {
         val status: String,
         val needsConfirmation: Boolean = false,
         val verification: String = "",
+        val paused: Boolean = false,
     )
 
     @Volatile private var currentTask: String = ""
@@ -22,6 +23,7 @@ object KayaScreenTaskState {
     @Volatile private var currentStatus: String = "Idle"
     @Volatile private var currentNeedsConfirmation: Boolean = false
     @Volatile private var currentVerification: String = ""
+    @Volatile private var currentPaused: Boolean = false
 
     @Volatile var cancelled: Boolean = false
         private set
@@ -36,6 +38,7 @@ object KayaScreenTaskState {
         status = currentStatus,
         needsConfirmation = currentNeedsConfirmation,
         verification = currentVerification,
+        paused = currentPaused,
     )
 
     @Synchronized fun start(request: String, stepCount: Int = 0) {
@@ -46,6 +49,7 @@ object KayaScreenTaskState {
         currentStatus = "Running"
         currentNeedsConfirmation = false
         currentVerification = ""
+        currentPaused = false
         cancelled = false
     }
 
@@ -53,8 +57,24 @@ object KayaScreenTaskState {
         currentStepIndex = index.coerceAtLeast(0)
         currentStepCount = count.coerceAtLeast(index)
         currentStep = stepText.take(180)
-        currentStatus = "Running"
+        currentStatus = if (currentPaused) "Paused" else "Running"
         currentNeedsConfirmation = false
+    }
+
+    @Synchronized fun pause() {
+        if (currentStatus == "Running") {
+            currentPaused = true
+            currentStatus = "Paused"
+        }
+    }
+
+    @Synchronized fun resume() {
+        currentPaused = false
+        if (currentStatus == "Paused") currentStatus = "Running"
+    }
+
+    suspend fun awaitIfPaused() {
+        while (currentPaused && !cancelled) kotlinx.coroutines.delay(120L)
     }
 
     @Synchronized fun verify(message: String) {
@@ -76,6 +96,7 @@ object KayaScreenTaskState {
         cancelled = true
         currentStatus = "Stopped"
         currentNeedsConfirmation = false
+        currentPaused = false
     }
 
     @Synchronized fun finish(success: Boolean) {
@@ -97,6 +118,7 @@ object KayaScreenTaskState {
             .putString("status", s.status)
             .putBoolean("confirmation", s.needsConfirmation)
             .putString("verification", s.verification)
+            .putBoolean("paused", s.paused)
             .putBoolean("cancelled", cancelled)
             .commit()
     }
@@ -111,6 +133,7 @@ object KayaScreenTaskState {
             currentStatus = prefs.getString("status", "Idle").orEmpty().takeIf { it != "Idle" } ?: "Idle"
             currentNeedsConfirmation = prefs.getBoolean("confirmation", false)
             currentVerification = prefs.getString("verification", "").orEmpty()
+            currentPaused = prefs.getBoolean("paused", false)
             cancelled = prefs.getBoolean("cancelled", false)
         }
     }
@@ -123,6 +146,7 @@ object KayaScreenTaskState {
         currentStatus = "Idle"
         currentNeedsConfirmation = false
         currentVerification = ""
+        currentPaused = false
         cancelled = false
     }
 }
