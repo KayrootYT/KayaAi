@@ -79,7 +79,27 @@ object FeatureAiService {
         val actionParsed = KayAiActionEngine.parse(rawResponse)
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
         coroutineContext.ensureActive()
-        val actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput)
+        val agentStartedAt = System.currentTimeMillis()
+        var agentCycle = 1
+        var actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput)
+        while (
+            KayaScreenTaskState.snapshot().status == "Running" &&
+            KayaAgentLoop.shouldContinue(agentCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
+        ) {
+            agentCycle++
+            coroutineContext.ensureActive()
+            // One more bounded replan cycle: the current screen snapshot is included in
+            // buildSystemContext on the next provider call. This loop never bypasses confirmation.
+            val screenNow = runCatching {
+                com.kayai.assistant.KayAiAccessibilityService.instance?.captureScreenContext(1_100).orEmpty()
+            }.getOrDefault("")
+            if (screenNow.isBlank()) break
+            val replanHistory = requestHistory + GeminiTurn("user", "Continue this screen task only: $cleanInput. Current screen: $screenNow")
+            val replanRaw = generateConversationResponseWithSources(appContext, replanHistory).first
+            val replanParsed = KayAiActionEngine.parse(replanRaw)
+            if (replanParsed.actions.isEmpty()) break
+            actionNotes = actionNotes + KayAiActionEngine.executeAll(appContext, replanParsed.actions, cleanInput)
+        }
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.

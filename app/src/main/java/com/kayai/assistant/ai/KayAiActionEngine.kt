@@ -62,7 +62,7 @@ object KayAiActionEngine {
             val type = match.groupValues[1].uppercase().trim()
             val payload = match.groupValues[2].trim()
             if (type.isBlank() || payload.isBlank()) null else KayAiActionCommand(type, payload)
-        }.take(4).toList()
+        }.take(12).toList()
         val clean = response.replace(directiveLike, "").replace(Regex("\\s{2,}"), " ").trim()
         return KayAiActionParseResult(clean, actions)
     }

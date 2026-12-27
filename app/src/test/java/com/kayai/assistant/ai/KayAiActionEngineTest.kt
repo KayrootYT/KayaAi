@@ -67,6 +67,15 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun agentLoopHasHardCycleAndTimeBounds() {
+        val start = 1_000L
+        assertTrue(KayaAgentLoop.shouldContinue(1, start, start + 1_000L, false))
+        assertTrue(!KayaAgentLoop.shouldContinue(8, start, start + 1_000L, false))
+        assertTrue(!KayaAgentLoop.shouldContinue(1, start, start + 10 * 60 * 1000L + 1L, false))
+        assertTrue(!KayaAgentLoop.shouldContinue(1, start, start + 1_000L, true))
+    }
+
+    @Test
     fun taskRecoveryStopsAtThreeAttempts() {
         assertTrue(KayaTaskRecovery.shouldRetry(1, true))
         assertTrue(KayaTaskRecovery.shouldRetry(2, true))
