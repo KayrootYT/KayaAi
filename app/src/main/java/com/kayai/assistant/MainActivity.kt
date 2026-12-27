@@ -1289,6 +1289,47 @@ private fun SettingsScreen(
                 }
             }
         }
+        var taskHistoryTick by remember { mutableIntStateOf(0) }
+        val taskHistory = remember(taskHistoryTick) { com.kayai.assistant.device.KayaScreenAgentPolicy.history(context).take(20) }
+        val currentPackage = runCatching { com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty() }.getOrDefault("")
+        val packageSensitive = com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(currentPackage)
+        val packageAllowed = remember(currentPackage, taskHistoryTick) {
+            currentPackage.isNotBlank() && com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(context, currentPackage)
+        }
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Screen Agent task history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (currentPackage.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Current app", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(currentPackage.take(80), color = colors.onSurfaceVariant, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = packageAllowed,
+                            onCheckedChange = { allowed ->
+                                com.kayai.assistant.device.KayaScreenAgentPolicy.setAllowed(context, currentPackage, allowed)
+                                taskHistoryTick++
+                            },
+                            enabled = !packageSensitive
+                        )
+                    }
+                    if (packageSensitive) Text("This app is sensitive; Screen Agent is permanently blocked.", color = colors.error, fontSize = 11.sp)
+                }
+                if (taskHistory.isEmpty()) {
+                    Text("No completed screen tasks yet.", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                } else taskHistory.forEach { item ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(item.optString("task").ifBlank { "Screen task" }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${item.optString("status")} • ${item.optString("step")}", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                    }
+                }
+                if (taskHistory.isNotEmpty()) OutlinedButton(onClick = {
+                    com.kayai.assistant.device.KayaScreenAgentPolicy.clearHistory(context)
+                    taskHistoryTick++
+                }, modifier = Modifier.fillMaxWidth()) { Text("Clear task history") }
+            }
+        }
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(

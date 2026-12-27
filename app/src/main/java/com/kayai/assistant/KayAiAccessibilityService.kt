@@ -274,7 +274,8 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return true
-        return !com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)
+        if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)) return false
+        return pkg.isBlank() || com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, pkg)
     }
 
     private fun showTouchMarker(node: AccessibilityNodeInfo) {
