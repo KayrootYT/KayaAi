@@ -36,7 +36,7 @@ class KayAiActionEngineTest {
 
     @Test
     fun parsesGenericAppTextAction() {
-        val result = KayAiActionEngine.parse("Text fill kar dunga. [[KAYA_ACTION:TYPE_TEXT:Nice video]] [[KAYA_ACTION:PRESS_ENTER]]")
+        val result = KayAiActionEngine.parse("Text fill kar dunga. [[KAYA_ACTION:TYPE_TEXT:Nice video]] [[KAYA_ACTION:PRESS_ENTER:submit]]")
         assertEquals(2, result.actions.size)
         assertEquals("TYPE_TEXT", result.actions[0].type)
         assertEquals("Nice video", result.actions[0].payload)

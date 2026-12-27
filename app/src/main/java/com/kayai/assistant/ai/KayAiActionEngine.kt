@@ -46,7 +46,7 @@ object KayAiActionEngine {
         - Analyze one live shared screen frame: [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Android navigation: [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [HOME], [RECENTS], [NOTIFICATIONS]
-        - Press Enter/Submit in focused field: [[KAYA_ACTION:PRESS_ENTER]]
+        - Press Enter/Submit in focused field: [[KAYA_ACTION:PRESS_ENTER:submit]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
         - Volume: [[KAYA_ACTION:VOLUME:UP]], [[KAYA_ACTION:VOLUME:DOWN]], or [[KAYA_ACTION:VOLUME:MUTE]]
