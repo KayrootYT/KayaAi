@@ -14,13 +14,26 @@ object KayaScreenAgentPolicy {
     private const val HISTORY = "task_history"
     private const val MAX_HISTORY = 100
 
+    // Package identity checks are deliberately independent of labels/heuristics:
+    // a banking app must remain blocked even if Android returns a localized label.
+    private val sensitivePackageIds = setOf(
+        "com.phonepe.app",
+        "com.paytm.android.app",
+        "com.google.android.apps.nipona",
+        "com.google.android.apps.nbu.paisa.user",
+        "com.google.android.apps.googlepay"
+    )
+
     private val sensitiveTerms = listOf(
         "bank", "pay", "wallet", "upi", "otp", "password", "authenticator", "card",
         "phonepe", "paytm", "googlepay", "google.pay", "amazonpay"
     )
 
-    fun isSensitivePackage(packageName: String): Boolean =
-        sensitiveTerms.any { it in packageName.lowercase() }
+    fun isSensitivePackage(packageName: String): Boolean {
+        val normalized = packageName.trim().lowercase()
+        return normalized in sensitivePackageIds ||
+            sensitiveTerms.any { it in normalized }
+    }
 
     fun isSensitiveApp(packageName: String, appLabel: String = ""): Boolean =
         isSensitivePackage(packageName) || KayaBankingApps.classify(packageName, appLabel) != null
