@@ -1641,6 +1641,9 @@ private fun OnlineAiModelsTab() {
     var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
     var selectedTts by remember { mutableStateOf(KayaOwnTtsEngine.resolveBackend(voicePrefs)) }
+    var ttsEnabled by remember {
+        mutableStateOf(KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedTts))
+    }
     var cloudVoiceName by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
     var cloudVoiceMenu by remember { mutableStateOf(false) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
@@ -1652,6 +1655,12 @@ private fun OnlineAiModelsTab() {
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+
+    fun selectTtsBackend(backend: String) {
+        selectedTts = backend
+        ttsEnabled = KayaOwnTtsEngine.isBackendEnabled(voicePrefs, backend)
+        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, backend).apply()
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
@@ -1683,17 +1692,38 @@ private fun OnlineAiModelsTab() {
                         status = "Kaya API STT selected. Server ASR readiness required."
                     })
                 }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Selected voice engine", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (ttsEnabled) "Active — Kaya isi engine se bolne ki koshish karegi."
+                            else "Inactive — cloud/training engine nahi chalega; Phone Voice fallback use hoga.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Switch(
+                        checked = ttsEnabled,
+                        onCheckedChange = {
+                            ttsEnabled = it
+                            KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
+                            status = if (it) "Selected voice engine activated." else "Selected voice engine deactivated; Phone Voice fallback active rahega."
+                        }
+                    )
+                }
                 Text("2. Bolna (TTS)", fontWeight = FontWeight.SemiBold)
                 Text("Ye Kaya ke text jawab ko awaaz banata hai. Brain mein chuna hua OpenAI/DeepSeek/Groq model TTS nahi hota; neeche ka voice engine hi sab providers ke jawab bolta hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Phone Voice (Offline • Reliable)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_DEVICE
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
                         status = "Phone voice selected — internet/API key ki zaroorat nahi."
                     })
                     GlassPill(label = "Kaya Training Voice (Separate)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_OWN
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
                         status = if (hasTrainedVoice) {
                             "Training Voice selected — trained neural profile active hai."
                         } else {
@@ -1701,18 +1731,15 @@ private fun OnlineAiModelsTab() {
                         }
                     })
                     GlassPill(label = "Google Gemini Cloud TTS", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_CLOUD
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
                         status = if (hasGeminiKey) "Gemini TTS selected. API key saved." else "Gemini selected, lekin Settings mein API key save karni hai."
                     })
                     GlassPill(label = "Kaya Server TTS (Optional)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_BACKEND
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_BACKEND)
                         status = "Kaya API TTS selected. Server TTS readiness required."
                     })
                     GlassPill(label = "Sarvam Cloud TTS", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_SARVAM, onClick = {
-                        selectedTts = KayaOwnTtsEngine.VALUE_SARVAM
-                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_SARVAM)
                         status = if (hasSarvamKey) "Sarvam selected — natural Hinglish voice active." else "Sarvam selected — neeche API key save karo."
                     })
                 }

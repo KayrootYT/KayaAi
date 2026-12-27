@@ -77,6 +77,7 @@ class KayaOwnTtsEngine(context: Context) {
         if (units.isEmpty()) return false
 
         val backend = resolveBackend(prefs)
+        if (!isBackendEnabled(prefs, backend)) return false
         // Android's installed voice is selected explicitly as the simplest
         // reliable engine. KayaSpokenReply will route to it after this signal.
         if (backend == VALUE_DEVICE) return false
@@ -367,6 +368,7 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BASE_RATE = "tts_base_rate"
         const val KEY_BASE_PITCH = "tts_base_pitch"
         const val KEY_BACKEND = "tts_backend"
+        const val KEY_BACKEND_ENABLED = "tts_backend_enabled"
         private const val KEY_TTS_DEFAULT_GOOGLE_V2 = "tts_default_google_v2"
 
         /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
@@ -388,6 +390,12 @@ class KayaOwnTtsEngine(context: Context) {
                     .apply()
             }
             return resolved
+        }
+        fun isBackendEnabled(prefs: SharedPreferences, backend: String = resolveBackend(prefs)): Boolean =
+            prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_DEVICE)
+
+        fun setBackendEnabled(prefs: SharedPreferences, enabled: Boolean) {
+            prefs.edit().putBoolean(KEY_BACKEND_ENABLED, enabled).apply()
         }
         fun isCloudQuotaCooling(context: Context): Boolean =
             context.applicationContext.getSharedPreferences(VOICE_PREFS, Context.MODE_PRIVATE)
