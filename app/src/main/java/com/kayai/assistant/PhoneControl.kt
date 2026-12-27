@@ -197,11 +197,12 @@ internal object PhoneControl {
     private fun call(context: Context, name: String): String {
         if (!has(context, Manifest.permission.READ_CONTACTS)) return "Contacts permission chahiye. Setup me allow karein."
         val (who, number) = findNumber(context, name) ?: return "$name contacts me nahi mila."
-        val action = if (has(context, Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        // Keep the final call confirmation in the system dialer. Never place a call silently,
+        // even when CALL_PHONE permission happens to be granted.
         return runCatching {
-            context.startActivity(Intent(action, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "$who ko call laga rahi hoon."
-        }.getOrElse { "Call nahi lag paya." }
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "$who ka number dialer mein taiyaar hai. Call karne ke liye dialer mein green call button khud dabaiye."
+        }.getOrElse { "Dialer nahi khul paya." }
     }
 
     private fun ask(context: Context, name: String, message: String, via: String, send: (Context, String, String) -> String): String {
