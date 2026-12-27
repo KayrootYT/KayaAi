@@ -1699,7 +1699,7 @@ private fun OnlineAiModelsTab() {
                         Text("Selected voice engine", fontWeight = FontWeight.SemiBold)
                         Text(
                             if (ttsEnabled) "Active — Kaya isi engine se bolne ki koshish karegi."
-                            else "Inactive — cloud/training engine nahi chalega; Phone Voice fallback use hoga.",
+                            else "Inactive — voice output band rahega; koi hidden Phone Voice ya cloud fallback nahi hoga.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
