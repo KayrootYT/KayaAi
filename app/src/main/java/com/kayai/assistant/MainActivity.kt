@@ -1205,6 +1205,13 @@ private fun SettingsScreen(
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
         var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
         var screenAgent by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, false)) }
+        val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != android.app.Activity.RESULT_OK) {
+                Toast.makeText(context, "Screen sharing cancelled.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
+            }
+        }
         val hasA11y = remember {
             android.provider.Settings.Secure.getString(
                 context.contentResolver,
@@ -1257,6 +1264,12 @@ private fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
+                OutlinedButton(
+                    onClick = { screenCaptureLauncher.launch(com.kayai.assistant.device.KayaScreenCapture.requestIntent(context)) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    enabled = screenAgent
+                ) { Text("Allow live screen capture") }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
