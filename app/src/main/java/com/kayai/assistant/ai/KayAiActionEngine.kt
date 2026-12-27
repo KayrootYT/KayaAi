@@ -83,12 +83,14 @@ object KayAiActionEngine {
         KayaScreenTaskState.persist(context)
         var completed = true
         for ((index, action) in actions.withIndex()) {
+            KayaScreenTaskState.awaitIfPaused()
             if (KayaScreenTaskState.cancelled) {
                 notes += "Screen task user ne stop kar diya."
                 break
             }
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
             KayaScreenTaskState.persist(context)
+            com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
             if (!isAuthorizedByUser(action, userRequest)) {
                 notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
                 completed = false
