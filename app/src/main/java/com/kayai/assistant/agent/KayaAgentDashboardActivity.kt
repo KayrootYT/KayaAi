@@ -169,6 +169,9 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
         OutlinedButton(onClick = { context.startActivity(Intent(context, KayaBrowserAgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
             Text("Open Browser Agent")
         }
+        OutlinedButton(onClick = { context.startActivity(Intent(context, KayaPhoneAgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Open Android Phone Agent")
+        }
 
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
