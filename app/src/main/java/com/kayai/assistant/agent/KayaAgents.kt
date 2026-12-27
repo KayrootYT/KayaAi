@@ -303,16 +303,41 @@ object KayaAgentOrchestrator {
                             }
                             onEvent(KayaAgentEvent.StepStarted(step))
                             val startedAt = System.currentTimeMillis()
-                            try {
-                                val result = runStep(app, step, task, imageJpeg, speakAnswer, results)
-                                onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
-                                step.id to result
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                                onEvent(KayaAgentEvent.StepFailed(step, msg))
-                                step.id to KayaAgentExecutionPolicy.failureResult(msg)
+                            var attempt = 1
+                            var result: String? = null
+                            var lastError: String? = null
+                            while (result == null && lastError == null) {
+                                try {
+                                    result = runStep(app, step, task, imageJpeg, speakAnswer, results)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    val msg = e.message?.take(180) ?: e.javaClass.simpleName
+                                    if (KayaAgentExecutionPolicy.shouldRetry(step.agent.id, attempt)) {
+                                        onEvent(
+                                            KayaAgentEvent.FreeLog(
+                                                "${step.agent.name}: read-only step attempt $attempt failed; " +
+                                                    "ek safe retry kar raha hoon ($msg)."
+                                            )
+                                        )
+                                        attempt++
+                                        delay(350L)
+                                    } else {
+                                        lastError = msg
+                                    }
+                                }
+                            }
+                            if (lastError != null) {
+                                onEvent(KayaAgentEvent.StepFailed(step, lastError!!))
+                                step.id to KayaAgentExecutionPolicy.failureResult(lastError!!)
+                            } else {
+                                val completedResult = result.orEmpty()
+                                onEvent(
+                                    KayaAgentEvent.StepDone(
+                                        step, completedResult, System.currentTimeMillis() - startedAt
+                                    )
+                                )
+                                step.id to completedResult
                             }
                         }
                     }
