@@ -162,8 +162,14 @@ object KayAiActionEngine {
                     }
                     "CLICK_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc != null && svc.clickByText(action.payload)) {
-                            notes += "Tapped: ${action.payload}"
+                        val firstTap = svc?.clickByText(action.payload) == true
+                        val tapped = if (!firstTap && svc != null && svc.isScreenAgentReady()) {
+                            // One bounded retry only when dispatch itself failed (never double-tap a successful dispatch).
+                            kotlinx.coroutines.delay(300L)
+                            svc.clickByText(action.payload)
+                        } else firstTap
+                        if (tapped) {
+                            notes += if (firstTap) "Tapped: ${action.payload}" else "Tapped after one recovery retry: ${action.payload}"
                         } else if (svc == null) {
                             notes += "Screen tap ke liye Accessibility ON karo."
                         } else if (!svc.isScreenAgentReady()) {
@@ -280,14 +286,26 @@ object KayAiActionEngine {
                             notes += "Task stopped: login/CAPTCHA/secret/booking/payment screen detected."
                             continue
                         }
-                        val visible = contextText.contains(action.payload, ignoreCase = true)
+                        var visible = contextText.contains(action.payload, ignoreCase = true)
+                        if (!visible) {
+                            // Allow a slow UI transition one bounded recovery window, then re-read the live tree.
+                            kotlinx.coroutines.delay(450L)
+                            val retryText = svc?.captureScreenContext(4_000).orEmpty()
+                            if (KayaFinalSafety.mustStop(retryText)) {
+                                completed = false
+                                KayaScreenTaskState.requireConfirmation("Sensitive or commitment screen detected during verification retry.")
+                                notes += "Verification retry stopped by privacy/safety shield."
+                                continue
+                            }
+                            visible = retryText.contains(action.payload, ignoreCase = true)
+                        }
                         if (visible) {
                             KayaScreenTaskState.verify("Verified visible text: ${action.payload.take(80)}")
                             notes += "Verified: ${action.payload}"
                         } else {
                             completed = false
-                            KayaScreenTaskState.verify("Not visible: ${action.payload.take(80)}")
-                            notes += "Screen verification failed: '${action.payload}' visible नहीं मिला."
+                            KayaScreenTaskState.verify("Not visible after one retry: ${action.payload.take(80)}")
+                            notes += "Screen verification failed after one retry: '${action.payload}' visible नहीं मिला."
                         }
                     }
                     "CONFIRM_ACTION" -> {
