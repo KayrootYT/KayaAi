@@ -94,7 +94,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             webChromeClient = WebChromeClient()
             setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                 val parsed = runCatching { Uri.parse(url) }.getOrNull()
-                if (parsed?.scheme !in setOf("https", "http") || parsed.host.isNullOrBlank()) {
+                if (parsed == null || parsed.scheme !in setOf("https", "http") || parsed.host.isNullOrBlank()) {
                     pageStatus.text = "Unsafe download URL blocked"
                     return@DownloadListener
                 }
