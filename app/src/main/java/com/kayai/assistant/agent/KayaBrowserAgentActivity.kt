@@ -3,6 +3,9 @@ package com.kayai.assistant.agent
 import android.app.DownloadManager
 import android.app.AlertDialog
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
@@ -31,10 +34,45 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     private lateinit var address: EditText
     private lateinit var pageStatus: TextView
     private lateinit var extractedText: TextView
+    private val pendingDownloads = mutableMapOf<Long, String>()
+    private var downloadReceiverRegistered = false
+    private val downloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            val fileName = pendingDownloads.remove(id) ?: return
+            val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+            cursor?.use { result ->
+                if (!result.moveToFirst()) {
+                    pageStatus.text = "Download status unavailable: $fileName"
+                    return
+                }
+                val status = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                    val bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES))
+                    val localUri = result.getString(result.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
+                    pageStatus.text = if (bytes > 0L && !localUri.isNullOrBlank()) {
+                        "Download verified: $fileName ($bytes bytes)"
+                    } else {
+                        "Download completed but file verification failed: $fileName"
+                    }
+                } else {
+                    val reason = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                    pageStatus.text = "Download failed (reason $reason): $fileName"
+                }
+            } ?: run { pageStatus.text = "Download record missing: $fileName" }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildBrowserUi()
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, downloadReceiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        downloadReceiverRegistered = true
         val initial = intent.getStringExtra(EXTRA_URL)
         if (!initial.isNullOrBlank()) navigate(initial)
     }
@@ -115,8 +153,9 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                                 .setTitle(fileName)
                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                            pageStatus.text = "Download queued: $fileName"
+                            val downloadId = (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                            pendingDownloads[downloadId] = fileName
+                            pageStatus.text = "Download started: $fileName • completion verification pending"
                         }.onFailure { pageStatus.text = "Download failed: ${it.message?.take(100)}" }
                     }
                     .show()
@@ -238,6 +277,10 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (downloadReceiverRegistered) {
+            runCatching { unregisterReceiver(downloadReceiver) }
+            downloadReceiverRegistered = false
+        }
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.loadUrl("about:blank")
