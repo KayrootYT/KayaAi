@@ -85,7 +85,7 @@ class KayaAgentPlanTest {
         val ids = plan.steps.map { it.id }
         assertTrue(ids.indexOf("meeting") < ids.indexOf("trainer"))
         assertTrue(ids.indexOf("trainer") < ids.indexOf("voice"))
-        assertEquals(15, KayaAgents.ALL.size)
+        assertEquals(16, KayaAgents.ALL.size)
         assertTrue(KayaAgents.ALL.any { it.id == "manager" })
         assertTrue(KayaAgents.ALL.any { it.id == "trainer" })
     }
@@ -146,8 +146,8 @@ class KayaAgentPlanTest {
         listOf("sab bolo", "sabko baat karne do", "sab ek saath bolo", "sab agents jawab do").forEach { text ->
             assertTrue("group address missed: $text", KayaAgentOrchestrator.isGroupAddress(text))
             val plan = KayaAgentOrchestrator.plan(text)
-            assertEquals(15, plan.steps.count { it.id.startsWith("greet-") })
-            assertEquals(15, plan.steps.last().dependsOn.size)
+            assertEquals(16, plan.steps.count { it.id.startsWith("greet-") })
+            assertEquals(16, plan.steps.last().dependsOn.size)
             assertEquals("voice", plan.steps.last().id)
         }
         assertTrue(!KayaAgentOrchestrator.isGroupAddress("aaj ki khabar batao"))
