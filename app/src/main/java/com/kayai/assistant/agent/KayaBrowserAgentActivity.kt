@@ -93,18 +93,33 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             }
             webChromeClient = WebChromeClient()
             setDownloadListener(DownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                runCatching {
-                    val request = DownloadManager.Request(Uri.parse(url))
-                        .setMimeType(mimeType)
-                        .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url).orEmpty())
-                        .addRequestHeader("User-Agent", userAgent)
-                        .setTitle(android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType))
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
-                            android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType))
-                    (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                    pageStatus.text = "Download queued"
-                }.onFailure { pageStatus.text = "Download failed: ${it.message?.take(100)}" }
+                val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                if (parsed?.scheme !in setOf("https", "http") || parsed.host.isNullOrBlank()) {
+                    pageStatus.text = "Unsafe download URL blocked"
+                    return@DownloadListener
+                }
+                val fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    .replace(Regex("[\\\\\\\\/:*?\\\"<>|]"), "_")
+                    .take(120)
+                    .ifBlank { "download" }
+                AlertDialog.Builder(this@KayaBrowserAgentActivity)
+                    .setTitle("Download file?")
+                    .setMessage("File: $fileName\\nType: ${mimeType ?: "unknown"}\\n\\nDownload only if you trust this website.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Download") { _, _ ->
+                        runCatching {
+                            val request = DownloadManager.Request(parsed)
+                                .setMimeType(mimeType)
+                                .addRequestHeader("Cookie", CookieManager.getInstance().getCookie(url).orEmpty())
+                                .addRequestHeader("User-Agent", userAgent)
+                                .setTitle(fileName)
+                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+                            pageStatus.text = "Download queued: $fileName"
+                        }.onFailure { pageStatus.text = "Download failed: ${it.message?.take(100)}" }
+                    }
+                    .show()
             })
         }
         root.addView(address, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
