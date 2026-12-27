@@ -40,6 +40,8 @@ object KayAiActionEngine {
          - Tap an icon by accessibility label: [[KAYA_ACTION:CLICK_DESCRIPTION:More options]]
          - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
         - Before a final booking/order/payment, ask for approval: [[KAYA_ACTION:CONFIRM_ACTION:Review and confirm before payment]]
+        - Wait for a page/loading state: [[KAYA_ACTION:WAIT:1500]]
+        - Verify the expected text is visible: [[KAYA_ACTION:VERIFY_TEXT:Search results]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
@@ -193,6 +195,26 @@ object KayAiActionEngine {
                             notes += "Screen scroll nahi ho payi."
                         }
                     }
+                    "WAIT" -> {
+                        val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
+                            ?.coerceIn(100L, 10_000L) ?: 1000L
+                        kotlinx.coroutines.delay(ms)
+                        KayaScreenTaskState.verify("Waited ${ms}ms")
+                        notes += "Waited ${ms}ms for screen update."
+                    }
+                    "VERIFY_TEXT" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val contextText = svc?.captureScreenContext(4_000).orEmpty()
+                        val visible = contextText.contains(action.payload, ignoreCase = true)
+                        if (visible) {
+                            KayaScreenTaskState.verify("Verified visible text: ${action.payload.take(80)}")
+                            notes += "Verified: ${action.payload}"
+                        } else {
+                            completed = false
+                            KayaScreenTaskState.verify("Not visible: ${action.payload.take(80)}")
+                            notes += "Screen verification failed: '${action.payload}' visible नहीं मिला."
+                        }
+                    }
                     "CONFIRM_ACTION" -> {
                         val risk = KayaTaskSafety.classify(action.payload)
                         if (risk == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
@@ -288,6 +310,8 @@ object KayAiActionEngine {
             "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
             "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
             "CONFIRM_ACTION" -> has("confirm", "book", "buy", "pay", "payment", "checkout", "order", "पक्का", "बुक", "पेमेंट")
+            "WAIT" -> has("wait", "ruko", "रुको", "loading", "load")
+            "VERIFY_TEXT" -> has("verify", "check", "ensure", "check karo", "verify karo", "सत्यापित")
             "TORCH" -> has("torch", "flashlight", "टॉर्च")
             "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "mute")
             "SETTINGS" -> has("settings", "setting", "wifi", "bluetooth", "accessibility", "सेटिंग")

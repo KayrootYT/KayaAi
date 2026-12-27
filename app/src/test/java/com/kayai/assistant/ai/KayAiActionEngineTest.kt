@@ -35,6 +35,17 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesWaitAndVerificationActions() {
+        val result = KayAiActionEngine.parse(
+            "Thoda wait. [[KAYA_ACTION:WAIT:1500]] [[KAYA_ACTION:VERIFY_TEXT:Search results]]"
+        )
+        assertEquals(2, result.actions.size)
+        assertEquals("WAIT", result.actions[0].type)
+        assertEquals("1500", result.actions[0].payload)
+        assertEquals("VERIFY_TEXT", result.actions[1].type)
+    }
+
+    @Test
     fun parsesBrowserWorkflowActions() {
         val result = KayAiActionEngine.parse(
             "Browser khol raha hoon. [[KAYA_ACTION:OPEN_URL:https://www.google.com]] [[KAYA_ACTION:BROWSER_SEARCH:Delhi Mumbai flight]]"
