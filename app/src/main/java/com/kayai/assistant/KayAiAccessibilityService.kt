@@ -342,21 +342,25 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun isScreenAgentReady(): Boolean {
-        if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-        if (pkg.isBlank()) return true
-        if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)) return false
-        return pkg.isBlank() || !com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)
-    }
+    fun isScreenAgentReady(): Boolean =
+        screenAwarenessAllowed() && automationAllowed()
 
     private fun screenAwarenessAllowed(): Boolean =
         getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
             .getBoolean(KEY_SCREEN_AWARE, false)
 
-    private fun automationAllowed(): Boolean =
-        getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
-            .getBoolean(KEY_SCREEN_AGENT, false)
+    /**
+     * Screen automation is opt-in twice: the global switch and the active app's
+     * allowlist entry. Unknown packages and sensitive apps fail closed.
+     */
+    private fun automationAllowed(): Boolean {
+        if (!getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_SCREEN_AGENT, false)
+        ) return false
+        val packageName = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (packageName.isBlank()) return false
+        return com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)
+    }
 
     private fun isSensitivePackage(pkg: String): Boolean {
         val lower = pkg.lowercase()
