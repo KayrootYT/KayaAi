@@ -60,6 +60,10 @@ class MayaOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == APPROVE_TASK) {
+            KayaScreenTaskState.approveConfirmation()
+            return START_STICKY
+        }
         if (intent?.action == STOP) {
             KayaScreenTaskState.cancel()
             getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit()
@@ -87,16 +91,22 @@ class MayaOverlayService : Service() {
                 .createNotificationChannel(NotificationChannel(channel, "Kaya background overlay", NotificationManager.IMPORTANCE_LOW))
         }
         val stop = PendingIntent.getService(this, 2, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val approve = PendingIntent.getService(this, 4, Intent(this, javaClass).setAction(APPROVE_TASK), PendingIntent.FLAG_IMMUTABLE)
         val openApp = PendingIntent.getActivity(
             this, 3, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE
         )
+        val task = KayaScreenTaskState.snapshot()
+        val taskText = if (task.task.isNotBlank()) {
+            "${task.status}: ${task.task.take(55)}"
+        } else "\"Hey Kaya\" bolo ya orb tap karo"
         val note = NotificationCompat.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Kaya sun rahi hai")
-            .setContentText("\"Hey Kaya\" bolo ya orb tap karo")
+            .setContentText(taskText)
             .setContentIntent(openApp)
             .addAction(0, "Stop", stop)
+            .addAction(0, "Approve", approve)
             .setOngoing(true)
             .build()
 
@@ -424,6 +434,16 @@ class MayaOverlayService : Service() {
         }
 
         wm.addView(row, p)
+        val taskCaptionUpdater = object : Runnable {
+            override fun run() {
+                val task = KayaScreenTaskState.snapshot()
+                if (task.task.isNotBlank() && task.status != "Idle") {
+                    showCaption("${task.status}: ${task.task.take(45)}", keepOpen = true)
+                }
+                main.postDelayed(this, 1_000L)
+            }
+        }
+        main.post(taskCaptionUpdater)
         container = row
         orbView = orb
         captionView = caption
@@ -584,6 +604,7 @@ class MayaOverlayService : Service() {
 
     companion object {
         const val STOP = "com.kayai.assistant.OVERLAY_STOP"
+        const val APPROVE_TASK = "com.kayai.assistant.OVERLAY_APPROVE_TASK"
         const val OVERLAY_PREFS = "kayai_overlay_prefs"
         const val KEY_AUTO_ON_BACKGROUND = "auto_on_background"
         private const val KEY_EXPLICIT_ENABLED = "overlay_explicit_enabled"
