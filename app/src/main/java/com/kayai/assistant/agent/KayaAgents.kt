@@ -341,7 +341,7 @@ object KayaAgentOrchestrator {
                 " — ye kaam parallel chal sakta hai jahan mumkin ho."
         }
         KayaAgents.BROWSER.id -> {
-            val rawTarget = Regex("https?://\\\\S+|(?:[a-zA-Z0-9-]+\\\\.)+[a-zA-Z]{2,}(?:/\\\\S*)?")
+            val rawTarget = Regex("https?://\\S+|(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(?:/\\S*)?")
                 .find(originalTask)?.value
                 ?: originalTask.substringAfter("browser", originalTask)
                     .substringAfter("website", originalTask)
