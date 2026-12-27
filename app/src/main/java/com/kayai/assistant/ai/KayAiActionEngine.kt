@@ -216,7 +216,9 @@ object KayAiActionEngine {
                             notes += "Screen capture blocked on sensitive package."
                             continue
                         }
-                        val jpeg = com.kayai.assistant.device.KayaScreenCapture.captureFrame(context)
+                        val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.kayai.assistant.device.KayaScreenCapture.captureFrame(context)
+                        }
                         if (jpeg == null) {
                             completed = false
                             notes += "Live screen frame नहीं मिला; पहले screen sharing allow करो."

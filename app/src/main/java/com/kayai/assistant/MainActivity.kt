@@ -69,6 +69,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -1203,14 +1204,41 @@ private fun SettingsScreen(
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
         var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
         var screenAgent by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, false)) }
+        var showScreenAppPicker by remember { mutableStateOf(false) }
+        var screenAppSearch by remember { mutableStateOf("") }
+        var allowedScreenApps by remember {
+            mutableStateOf(com.kayai.assistant.device.KayaScreenAgentPolicy.allowedPackages(context))
+        }
+        val screenAgentApps = remember { mutableStateListOf<com.kayai.assistant.device.KayaInstalledApp>() }
+        LaunchedEffect(Unit) {
+            val installed = withContext(Dispatchers.IO) {
+                com.kayai.assistant.device.KayaInstalledAppsScanner.scan(context)
+                    .filter { it.hasLaunchIntent }
+                    .take(250)
+            }
+            screenAgentApps.clear()
+            screenAgentApps.addAll(installed)
+        }
         val screenCaptureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != android.app.Activity.RESULT_OK) {
                 Toast.makeText(context, "Screen sharing cancelled.", Toast.LENGTH_SHORT).show()
             } else {
-                val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
-                val projection = manager.getMediaProjection(result.resultCode, result.data ?: return@rememberLauncherForActivityResult)
-                com.kayai.assistant.device.KayaScreenCapture.setProjection(projection)
-                Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
+                val resultData = result.data ?: return@rememberLauncherForActivityResult
+                val serviceIntent = android.content.Intent(
+                    context,
+                    com.kayai.assistant.device.KayaScreenCaptureService::class.java
+                ).apply {
+                    action = com.kayai.assistant.device.KayaScreenCaptureService.ACTION_START
+                    putExtra(com.kayai.assistant.device.KayaScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(com.kayai.assistant.device.KayaScreenCaptureService.EXTRA_RESULT_DATA, resultData)
+                }
+                runCatching {
+                    context.startForegroundService(serviceIntent)
+                }.onSuccess {
+                    Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "Screen sharing could not start: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
             }
         }
         val hasA11y = remember {
@@ -1266,11 +1294,38 @@ private fun SettingsScreen(
                     )
                 }
                 OutlinedButton(
-                    onClick = { screenCaptureLauncher.launch(com.kayai.assistant.device.KayaScreenCapture.requestIntent(context)) },
+                    onClick = { showScreenAppPicker = true },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(16.dp),
                     enabled = screenAgent
-                ) { Text("Allow live screen capture") }
+                ) {
+                    Text("Choose allowed apps (${allowedScreenApps.size})")
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { screenCaptureLauncher.launch(com.kayai.assistant.device.KayaScreenCapture.requestIntent(context)) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        enabled = screenAgent
+                    ) { Text("Allow screen capture") }
+                    OutlinedButton(
+                        onClick = {
+                            val stopped = context.stopService(
+                                android.content.Intent(context, com.kayai.assistant.device.KayaScreenCaptureService::class.java)
+                            )
+                            Toast.makeText(
+                                context,
+                                if (stopped) "Screen sharing stopped." else "No active screen-sharing session.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp)
+                    ) { Text("Stop sharing") }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1286,6 +1341,65 @@ private fun SettingsScreen(
                     }
                 }
             }
+        }
+        if (showScreenAppPicker) {
+            val filteredScreenApps = screenAgentApps.filter { app ->
+                screenAppSearch.isBlank() ||
+                    app.label.contains(screenAppSearch, ignoreCase = true) ||
+                    app.packageName.contains(screenAppSearch, ignoreCase = true)
+            }.take(80)
+            AlertDialog(
+                onDismissRequest = { showScreenAppPicker = false },
+                title = { Text("Allow Screen Agent apps") },
+                text = {
+                    Column {
+                        Text(
+                            "Only selected apps can be clicked or typed into. Banking, UPI and finance apps stay blocked.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                        OutlinedTextField(
+                            value = screenAppSearch,
+                            onValueChange = { screenAppSearch = it },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            singleLine = true,
+                            label = { Text("Search installed apps") }
+                        )
+                        LazyColumn(Modifier.height(360.dp)) {
+                            items(filteredScreenApps, key = { it.packageName }) { app ->
+                                val sensitive = com.kayai.assistant.device.KayaScreenAgentPolicy
+                                    .isSensitiveApp(app.packageName, app.label)
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(app.label, color = colors.onSurface, fontSize = 13.sp)
+                                        Text(app.packageName, color = colors.onSurfaceVariant, fontSize = 10.sp)
+                                        if (sensitive) {
+                                            Text("Blocked for safety", color = colors.error, fontSize = 10.sp)
+                                        }
+                                    }
+                                    Switch(
+                                        checked = app.packageName in allowedScreenApps,
+                                        enabled = !sensitive,
+                                        onCheckedChange = { enabled ->
+                                            com.kayai.assistant.device.KayaScreenAgentPolicy
+                                                .setAllowed(context, app.packageName, enabled)
+                                            allowedScreenApps = allowedScreenApps.toMutableSet().apply {
+                                                if (enabled) add(app.packageName) else remove(app.packageName)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showScreenAppPicker = false }) { Text("Done") }
+                }
+            )
         }
         var taskHistoryTick by remember { mutableIntStateOf(0) }
         val taskHistory = remember(taskHistoryTick) { com.kayai.assistant.device.KayaScreenAgentPolicy.history(context).take(20) }

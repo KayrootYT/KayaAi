@@ -260,14 +260,14 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (field.isPassword) return false
-        val args = Bundle()
-        if (field.performAction(AccessibilityNodeInfo.ACTION_CLICK, args)) return true
-        var target = field.parent
-        while (target != null) {
-            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
-            target = target.parent
-        }
-        return false
+
+        // ACTION_IME_ENTER is an AccessibilityAction (API 30+), not an integer
+        // constant on AccessibilityNodeInfo. Never substitute a field click for
+        // Enter: that can reopen the keyboard without submitting the user's form.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
+        val imeEnter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER
+        if (field.actionList.none { it.id == imeEnter.id }) return false
+        return field.performAction(imeEnter.id, Bundle())
     }
 
     fun typeText(text: String): Boolean {
@@ -342,21 +342,25 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun isScreenAgentReady(): Boolean {
-        if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-        if (pkg.isBlank()) return true
-        if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)) return false
-        return pkg.isBlank() || !com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)
-    }
+    fun isScreenAgentReady(): Boolean =
+        screenAwarenessAllowed() && automationAllowed()
 
     private fun screenAwarenessAllowed(): Boolean =
         getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
             .getBoolean(KEY_SCREEN_AWARE, false)
 
-    private fun automationAllowed(): Boolean =
-        getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
-            .getBoolean(KEY_SCREEN_AGENT, false)
+    /**
+     * Screen automation is opt-in twice: the global switch and the active app's
+     * allowlist entry. Unknown packages and sensitive apps fail closed.
+     */
+    private fun automationAllowed(): Boolean {
+        if (!getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_SCREEN_AGENT, false)
+        ) return false
+        val packageName = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (packageName.isBlank()) return false
+        return com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)
+    }
 
     private fun isSensitivePackage(pkg: String): Boolean {
         val lower = pkg.lowercase()
