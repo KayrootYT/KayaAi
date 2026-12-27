@@ -76,6 +76,7 @@ object KayAiActionEngine {
         if (actions.isEmpty()) return emptyList()
         val notes = mutableListOf<String>()
         KayaScreenTaskState.start(userRequest, actions.size)
+        KayaScreenTaskState.persist(context)
         var completed = true
         for ((index, action) in actions.withIndex()) {
             if (KayaScreenTaskState.cancelled) {
@@ -83,6 +84,7 @@ object KayAiActionEngine {
                 break
             }
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
+            KayaScreenTaskState.persist(context)
             if (!isAuthorizedByUser(action, userRequest)) {
                 notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
                 completed = false
@@ -315,6 +317,7 @@ object KayAiActionEngine {
             }
         }
         KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)
+        KayaScreenTaskState.persist(context)
         val finalSnapshot = KayaScreenTaskState.snapshot()
         com.kayai.assistant.device.KayaScreenAgentPolicy.record(
             context,

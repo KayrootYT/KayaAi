@@ -26,6 +26,8 @@ object KayaScreenTaskState {
     @Volatile var cancelled: Boolean = false
         private set
 
+    private const val PREFS = "kayai_screen_task_state"
+
     fun snapshot(): TaskStatus = TaskStatus(
         task = currentTask,
         stepIndex = currentStepIndex,
@@ -83,6 +85,34 @@ object KayaScreenTaskState {
             else -> "Needs attention"
         }
         currentNeedsConfirmation = false
+    }
+
+    fun persist(context: android.content.Context) {
+        val s = snapshot()
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString("task", s.task)
+            .putInt("step_index", s.stepIndex)
+            .putInt("step_count", s.stepCount)
+            .putString("step", s.step)
+            .putString("status", s.status)
+            .putBoolean("confirmation", s.needsConfirmation)
+            .putString("verification", s.verification)
+            .putBoolean("cancelled", cancelled)
+            .commit()
+    }
+
+    fun restore(context: android.content.Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        synchronized(this) {
+            currentTask = prefs.getString("task", "").orEmpty()
+            currentStepIndex = prefs.getInt("step_index", 0)
+            currentStepCount = prefs.getInt("step_count", 0)
+            currentStep = prefs.getString("step", "").orEmpty()
+            currentStatus = prefs.getString("status", "Idle").orEmpty().takeIf { it != "Idle" } ?: "Idle"
+            currentNeedsConfirmation = prefs.getBoolean("confirmation", false)
+            currentVerification = prefs.getString("verification", "").orEmpty()
+            cancelled = prefs.getBoolean("cancelled", false)
+        }
     }
 
     @Synchronized fun clear() {

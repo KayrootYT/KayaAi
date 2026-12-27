@@ -67,6 +67,15 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun taskRecoveryStopsAtThreeAttempts() {
+        assertTrue(KayaTaskRecovery.shouldRetry(1, true))
+        assertTrue(KayaTaskRecovery.shouldRetry(2, true))
+        assertTrue(!KayaTaskRecovery.shouldRetry(3, true))
+        assertEquals("SCROLL_DOWN", KayaTaskRecovery.recoveryAction(1))
+        assertEquals("STOP_AND_REPORT", KayaTaskRecovery.recoveryAction(3))
+    }
+
+    @Test
     fun sensitivePackagesStayBlocked() {
         assertTrue(com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage("com.example.wallet"))
         assertTrue(com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage("com.phonepe.app"))

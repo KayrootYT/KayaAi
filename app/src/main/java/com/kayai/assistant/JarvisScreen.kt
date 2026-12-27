@@ -54,6 +54,9 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var level by remember { mutableStateOf(0f) }
 
+    LaunchedEffect(Unit) {
+        com.kayai.assistant.ai.KayaScreenTaskState.restore(context)
+    }
     val session = remember {
         KayaSharedVoiceSession(
             context = context,
