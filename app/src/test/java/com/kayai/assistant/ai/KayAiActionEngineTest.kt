@@ -67,6 +67,13 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun sensitivePackagesStayBlocked() {
+        assertTrue(com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage("com.example.wallet"))
+        assertTrue(com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage("com.phonepe.app"))
+        assertTrue(!com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage("com.google.android.chrome"))
+    }
+
+    @Test
     fun paymentAndSecretTasksRequireConfirmation() {
         assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("place order and pay now"))
         assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("enter OTP"))

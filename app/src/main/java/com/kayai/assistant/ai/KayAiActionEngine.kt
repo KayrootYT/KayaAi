@@ -315,6 +315,13 @@ object KayAiActionEngine {
             }
         }
         KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)
+        val finalSnapshot = KayaScreenTaskState.snapshot()
+        com.kayai.assistant.device.KayaScreenAgentPolicy.record(
+            context,
+            finalSnapshot.task,
+            finalSnapshot.status,
+            finalSnapshot.step
+        )
         return notes
     }
 
