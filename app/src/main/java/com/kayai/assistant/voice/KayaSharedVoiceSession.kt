@@ -184,7 +184,7 @@ class KayaSharedVoiceSession(
             }
             if (!active || released) return@launch
             if (!ownUsable) {
-                failSession("Apna (inbuilt) model Under Training hai - trained + activate kiya hua model nahi mila, isliye ye abhi DISABLED hai. Pehle My Models mein model train karke Activate karo; tab tak Google Cloud (Default) use karo (Voice Studio > Online AI Models).")
+                failSession("Apna (inbuilt) model Under Training hai - trained + activate kiya hua model nahi mila, isliye ye abhi DISABLED hai. Pehle My Models mein trained model Activate karo, ya Voice Studio > Online AI Models mein Google Gemini Cloud ko khud select karo. Automatic cloud fallback nahi hoga.")
                 return@launch
             }
             val sherpaResult = withContext(Dispatchers.IO) {

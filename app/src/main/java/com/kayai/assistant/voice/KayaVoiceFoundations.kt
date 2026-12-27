@@ -24,28 +24,27 @@ object KayaSttBackend {
     const val KAYA_API = "kaya_api"
     private const val KEY_DEFAULT_GOOGLE_V2 = "stt_default_google_v2"
 
-    /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+    /** Fresh installs default to cloud STT, but an explicitly selected backend is preserved. */
     fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
-        if (!alreadyMigrated) CLOUD else current ?: CLOUD
+        if (!alreadyMigrated) CLOUD else normalizeBackend(current)
+
+    /** Pure selection normalization: never changes OWN into cloud based on model availability. */
+    fun normalizeBackend(backend: String?): String = when (backend) {
+        OWN -> OWN
+        KAYA_API -> KAYA_API
+        CLOUD -> CLOUD
+        else -> CLOUD
+    }
 
     fun read(context: Context): String {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val alreadyMigrated = prefs.getBoolean(KEY_DEFAULT_GOOGLE_V2, false)
-        val requested = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
-        // Old installs may still contain OWN after the one-time migration. Never
-        // let an untrained local model block microphone listening: route it to
-        // the explicit Google Cloud backend until a usable model is active.
-        val resolved = if (
-            requested == OWN &&
-            !runCatching { KayaModelStore(context.applicationContext).hasUsableActiveModel() }.getOrDefault(false)
-        ) CLOUD else requested
-        if (!alreadyMigrated) {
+        val resolved = migratedDefault(prefs.getString(KEY, null), alreadyMigrated)
+        if (!alreadyMigrated || prefs.getString(KEY, null) != resolved) {
             prefs.edit()
                 .putString(KEY, resolved)
                 .putBoolean(KEY_DEFAULT_GOOGLE_V2, true)
                 .apply()
-        } else if (resolved != requested) {
-            prefs.edit().putString(KEY, resolved).apply()
         }
         return resolved
     }
@@ -54,13 +53,9 @@ object KayaSttBackend {
 
     fun write(context: Context, backend: String) {
         val app = context.applicationContext
-        val requested = when (backend) { CLOUD -> CLOUD; KAYA_API -> KAYA_API; else -> OWN }
-        val effective = if (
-            requested == OWN &&
-            !runCatching { KayaModelStore(app).hasUsableActiveModel() }.getOrDefault(false)
-        ) CLOUD else requested
+        val selected = normalizeBackend(backend)
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY, effective).apply()
+            .edit().putString(KEY, selected).apply()
     }
 }
 
