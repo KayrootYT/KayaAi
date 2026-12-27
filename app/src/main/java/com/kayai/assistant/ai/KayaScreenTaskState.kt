@@ -1,50 +1,98 @@
 package com.kayai.assistant.ai
 
 /**
- * Small process-local state channel for the screen agent.
- * UI/overlay code can display or cancel the current task without granting
- * another component direct access to AccessibilityService internals.
+ * Process-local state for a generic on-screen task.
+ * It is only for UI/status and cancellation; actions remain in the authorization-guarded engine.
  */
 object KayaScreenTaskState {
-    @Volatile var task: String = ""
-        private set
-    @Volatile var step: String = ""
-        private set
-    @Volatile var status: String = "Idle"
-        private set
+    data class TaskStatus(
+        val task: String,
+        val stepIndex: Int,
+        val stepCount: Int,
+        val step: String,
+        val status: String,
+        val needsConfirmation: Boolean = false,
+        val verification: String = "",
+    )
+
+    @Volatile private var currentTask: String = ""
+    @Volatile private var currentStepIndex: Int = 0
+    @Volatile private var currentStepCount: Int = 0
+    @Volatile private var currentStep: String = ""
+    @Volatile private var currentStatus: String = "Idle"
+    @Volatile private var currentNeedsConfirmation: Boolean = false
+    @Volatile private var currentVerification: String = ""
+
     @Volatile var cancelled: Boolean = false
         private set
 
-    @Synchronized
-    fun start(request: String) {
-        task = request.trim().take(240)
-        step = ""
-        status = "Running"
+    fun snapshot(): TaskStatus = TaskStatus(
+        task = currentTask,
+        stepIndex = currentStepIndex,
+        stepCount = currentStepCount,
+        step = currentStep,
+        status = currentStatus,
+        needsConfirmation = currentNeedsConfirmation,
+        verification = currentVerification,
+    )
+
+    @Synchronized fun start(request: String, stepCount: Int = 0) {
+        currentTask = request.trim().take(240)
+        currentStepIndex = 0
+        currentStepCount = stepCount.coerceAtLeast(0)
+        currentStep = ""
+        currentStatus = "Running"
+        currentNeedsConfirmation = false
+        currentVerification = ""
         cancelled = false
     }
 
-    @Synchronized
-    fun update(stepText: String) {
-        step = stepText.take(180)
-        status = "Running"
+    @Synchronized fun update(index: Int, count: Int, stepText: String) {
+        currentStepIndex = index.coerceAtLeast(0)
+        currentStepCount = count.coerceAtLeast(index)
+        currentStep = stepText.take(180)
+        currentStatus = "Running"
+        currentNeedsConfirmation = false
     }
 
-    @Synchronized
-    fun cancel() {
+    @Synchronized fun verify(message: String) {
+        currentVerification = message.take(220)
+    }
+
+    @Synchronized fun requireConfirmation(message: String) {
+        currentNeedsConfirmation = true
+        currentStatus = "Confirmation required"
+        currentVerification = message.take(220)
+    }
+
+    @Synchronized fun approveConfirmation() {
+        currentNeedsConfirmation = false
+        currentStatus = "Running"
+    }
+
+    @Synchronized fun cancel() {
         cancelled = true
-        status = "Stopped"
+        currentStatus = "Stopped"
+        currentNeedsConfirmation = false
     }
 
-    @Synchronized
-    fun finish(success: Boolean) {
-        status = if (success) "Complete" else if (cancelled) "Stopped" else "Needs attention"
+    @Synchronized fun finish(success: Boolean) {
+        currentStatus = when {
+            cancelled -> "Stopped"
+            success -> "Complete"
+            else -> "Needs attention"
+        }
+        currentNeedsConfirmation = false
     }
 
-    @Synchronized
-    fun clear() {
-        task = ""
-        step = ""
-        status = "Idle"
+    @Synchronized fun clear() {
+        currentTask = ""
+        currentStepIndex = 0
+        currentStepCount = 0
+        currentStep = ""
+        currentStatus = "Idle"
+        currentNeedsConfirmation = false
+        currentVerification = ""
         cancelled = false
     }
 }

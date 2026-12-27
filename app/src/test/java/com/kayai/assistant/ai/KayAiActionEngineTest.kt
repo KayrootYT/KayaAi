@@ -35,6 +35,21 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun taskStateTracksStepAndStop() {
+        KayaScreenTaskState.clear()
+        KayaScreenTaskState.start("Open shopping site", 3)
+        KayaScreenTaskState.update(2, 3, "Search product")
+        val snapshot = KayaScreenTaskState.snapshot()
+        assertEquals(2, snapshot.stepIndex)
+        assertEquals(3, snapshot.stepCount)
+        assertEquals("Search product", snapshot.step)
+        KayaScreenTaskState.cancel()
+        assertTrue(KayaScreenTaskState.cancelled)
+        assertEquals("Stopped", KayaScreenTaskState.snapshot().status)
+        KayaScreenTaskState.clear()
+    }
+
+    @Test
     fun parsesScreenAgentTargetingActions() {
         val result = KayAiActionEngine.parse(
             "Screen handle ho rahi hai. [[KAYA_ACTION:CLICK_DESCRIPTION:Search]] [[KAYA_ACTION:TYPE_TEXT:Delhi to Mumbai flight]] [[KAYA_ACTION:CLICK_POINT:540,1200]]"

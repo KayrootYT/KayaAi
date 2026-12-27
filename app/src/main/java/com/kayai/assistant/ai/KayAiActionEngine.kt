@@ -37,6 +37,7 @@ object KayAiActionEngine {
          - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
          - Tap an icon by accessibility label: [[KAYA_ACTION:CLICK_DESCRIPTION:More options]]
          - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
+        - Before a final booking/order/payment, ask for approval: [[KAYA_ACTION:CONFIRM_ACTION:Review and confirm before payment]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
@@ -69,14 +70,14 @@ object KayAiActionEngine {
     ): List<String> {
         if (actions.isEmpty()) return emptyList()
         val notes = mutableListOf<String>()
-        KayaScreenTaskState.start(userRequest)
+        KayaScreenTaskState.start(userRequest, actions.size)
         var completed = true
-        for (action in actions) {
+        for ((index, action) in actions.withIndex()) {
             if (KayaScreenTaskState.cancelled) {
                 notes += "Screen task user ne stop kar diya."
                 break
             }
-            KayaScreenTaskState.update("${action.type}: ${action.payload.take(90)}")
+            KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
             if (!isAuthorizedByUser(action, userRequest)) {
                 notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
                 completed = false
