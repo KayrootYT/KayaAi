@@ -259,7 +259,9 @@ class KayAiAccessibilityService : AccessibilityService() {
     fun typeText(text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (field.isPassword || looksSensitive(text) || isSensitivePackage(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
+        val label = (field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty())
+        val sharedSensitive = com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label)
+        if (field.isPassword || sharedSensitive || looksSensitive(text) || isSensitivePackage(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }

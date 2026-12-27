@@ -35,6 +35,13 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun paymentAndSecretTasksRequireConfirmation() {
+        assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("place order and pay now"))
+        assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("enter OTP"))
+        assertTrue(KayaTaskSafety.isSensitiveFieldLabel("Card CVV"))
+    }
+
+    @Test
     fun taskStateTracksStepAndStop() {
         KayaScreenTaskState.clear()
         KayaScreenTaskState.start("Open shopping site", 3)

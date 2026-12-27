@@ -174,6 +174,15 @@ object KayAiActionEngine {
                             notes += "Screen scroll nahi ho payi."
                         }
                     }
+                    "CONFIRM_ACTION" -> {
+                        val risk = KayaTaskSafety.classify(action.payload)
+                        if (risk == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
+                            KayaScreenTaskState.requireConfirmation(action.payload)
+                            notes += "Final action blocked: '${action.payload}'. Explicit user approval chahiye."
+                        } else {
+                            notes += "Review action: ${action.payload}"
+                        }
+                    }
                     "TYPE_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         if (svc != null && svc.typeText(action.payload)) {
@@ -258,6 +267,7 @@ object KayAiActionEngine {
             "CLICK_POINT" -> has("click", "tap", "point", "coordinate", "दबाओ", "क्लिक")
             "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
             "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
+            "CONFIRM_ACTION" -> has("confirm", "book", "buy", "pay", "payment", "checkout", "order", "पक्का", "बुक", "पेमेंट")
             "TORCH" -> has("torch", "flashlight", "टॉर्च")
             "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "mute")
             "SETTINGS" -> has("settings", "setting", "wifi", "bluetooth", "accessibility", "सेटिंग")
