@@ -8,11 +8,12 @@ object KayaAgentExecutionPolicy {
     private const val FAILURE_PREFIX = "Kaam nahi ho paya:"
     private const val MAX_READ_ONLY_ATTEMPTS = 2
 
-    // Explicit allowlist: these workers only read data or analyze supplied input.
+    // Explicit allowlist: these workers only read local data or analyze local state.
+    // Vision/research are excluded because a retry can repeat billable remote requests.
     // Browser, banking, phone/device-control, voice and other side-effect agents
     // are intentionally excluded to prevent duplicate actions on retry.
     private val RETRYABLE_READ_ONLY_AGENTS = setOf(
-        "research", "device", "vision", "memory", "apps",
+        "device", "memory", "apps",
     )
 
     fun maxAttempts(agentId: String): Int =
