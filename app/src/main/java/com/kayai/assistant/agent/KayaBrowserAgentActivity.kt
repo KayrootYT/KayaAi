@@ -115,19 +115,12 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     }
 
     private fun navigate(raw: String) {
-        val value = raw.trim()
-        if (value.isEmpty()) return
-        val target = when {
-            value.startsWith("https://", true) || value.startsWith("http://", true) -> value
-            value.contains('.') && !value.contains(' ') -> "https://$value"
-            else -> "https://www.google.com/search?q=" + Uri.encode(value)
-        }
-        val uri = runCatching { Uri.parse(target) }.getOrNull() ?: return
-        if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank()) {
+        val target = KayaBrowserUrlPolicy.resolve(raw)
+        if (target == null) {
             pageStatus.text = "Only valid HTTP/HTTPS websites are allowed"
             return
         }
-        webView.loadUrl(uri.toString())
+        webView.loadUrl(target)
         pageStatus.text = "Loading…"
     }
 
