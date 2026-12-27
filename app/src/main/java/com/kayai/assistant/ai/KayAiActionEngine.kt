@@ -198,7 +198,7 @@ object KayAiActionEngine {
                     "WAIT" -> {
                         val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
                             ?.coerceIn(100L, 10_000L) ?: 1000L
-                        kotlinx.coroutines.delay(ms)
+                        runCatching { Thread.sleep(ms) }
                         KayaScreenTaskState.verify("Waited ${ms}ms")
                         notes += "Waited ${ms}ms for screen update."
                     }
