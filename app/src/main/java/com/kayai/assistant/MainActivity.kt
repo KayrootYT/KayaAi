@@ -646,7 +646,11 @@ private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmo
             Modifier
                 .fillMaxWidth(0.84f)
                 .combinedClickable(
-                    onClick = {},
+                    onClick = {
+                        val cm = clipboardContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("KayaAI message", message.text))
+                        Toast.makeText(clipboardContext, "Message copy ho gaya", Toast.LENGTH_SHORT).show()
+                    },
                     onLongClick = {
                         val cm = clipboardContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("KayaAI message", message.text))
