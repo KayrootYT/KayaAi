@@ -6,6 +6,20 @@ package com.kayai.assistant.agent
  */
 object KayaAgentExecutionPolicy {
     private const val FAILURE_PREFIX = "Kaam nahi ho paya:"
+    private const val MAX_READ_ONLY_ATTEMPTS = 2
+
+    // Explicit allowlist: these workers only read data or analyze supplied input.
+    // Browser, banking, phone/device-control, voice and other side-effect agents
+    // are intentionally excluded to prevent duplicate actions on retry.
+    private val RETRYABLE_READ_ONLY_AGENTS = setOf(
+        "research", "device", "vision", "memory", "apps",
+    )
+
+    fun maxAttempts(agentId: String): Int =
+        if (agentId in RETRYABLE_READ_ONLY_AGENTS) MAX_READ_ONLY_ATTEMPTS else 1
+
+    fun shouldRetry(agentId: String, currentAttempt: Int): Boolean =
+        currentAttempt in 1 until maxAttempts(agentId)
 
     fun failureResult(reason: String): String =
         "$FAILURE_PREFIX ${reason.trim().ifBlank { "unknown error" }}".take(260)
