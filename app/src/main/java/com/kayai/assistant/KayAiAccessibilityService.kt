@@ -180,7 +180,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         fun collect(node: AccessibilityNodeInfo?, depth: Int) {
             if (node == null || depth > 14 || candidates.size >= 25) return
             if (!node.isVisibleToUser) return
-            val desc = node.contentDescription?.toString().orEmpty()
+            val desc = (node.contentDescription?.toString().orEmpty() + " " + node.text?.toString().orEmpty()).trim()
             val lower = desc.lowercase()
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
@@ -253,6 +253,32 @@ class KayAiAccessibilityService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+    }
+
+    fun addComment(text: String): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val commentNode = findVisibleNode(root) { node ->
+            val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).lowercase()
+            (node.isEditable || node.isClickable) && (
+                "comment" in label || "add a comment" in label || "टिप्पणी" in label || label.contains("reply")
+            )
+        } ?: return false
+        val bounds = Rect()
+        commentNode.getBoundsInScreen(bounds)
+        if (!commentNode.isPassword && commentNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            // Give the app one frame to open/focus the comment editor.
+            Thread.sleep(350)
+            val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (field != null && !field.isPassword) {
+                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+                val wrote = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                if (wrote) runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                return wrote
+            }
+        }
+        return false
     }
 
     fun isScreenAgentReady(): Boolean {

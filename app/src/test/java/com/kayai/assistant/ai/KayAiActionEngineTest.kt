@@ -35,6 +35,14 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesYouTubeCommentAction() {
+        val result = KayAiActionEngine.parse("Comment likh dunga. [[KAYA_ACTION:ADD_COMMENT:Nice video]]")
+        assertEquals(1, result.actions.size)
+        assertEquals("ADD_COMMENT", result.actions[0].type)
+        assertEquals("Nice video", result.actions[0].payload)
+    }
+
+    @Test
     fun parsesLiveScreenCaptureAction() {
         val result = KayAiActionEngine.parse(
             "Screen dekh raha hoon. [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button]]"

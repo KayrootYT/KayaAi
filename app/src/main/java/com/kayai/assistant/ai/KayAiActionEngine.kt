@@ -36,6 +36,7 @@ object KayAiActionEngine {
         - Prepare WhatsApp message (always asks user confirmation before sending): [[KAYA_ACTION:SEND_WHATSAPP:Ravi|Main 10 min mein aa raha hoon]]
         - Prepare SMS (always asks user confirmation before sending): [[KAYA_ACTION:SEND_SMS:Mummy|Main theek hoon]]
         - Play/search song or video on YouTube: [[KAYA_ACTION:YOUTUBE_PLAY:Arijit Singh]]
+        - Add a comment in the current app/video: [[KAYA_ACTION:ADD_COMMENT:Nice video]]
          - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
          - Tap an icon by accessibility label: [[KAYA_ACTION:CLICK_DESCRIPTION:More options]]
          - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
@@ -153,6 +154,16 @@ object KayAiActionEngine {
                     "YOUTUBE_PLAY" -> {
                         val msg = PhoneControl.run(context, "youtube pe ${action.payload} play karo")
                         if (!msg.isNullOrBlank()) notes += msg
+                    }
+                    "ADD_COMMENT" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc == null) notes += "Comment ke liye Accessibility ON karo."
+                        else if (!svc.isScreenAgentReady()) notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        else if (KayaTaskSafety.classify(action.payload) == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
+                            notes += "Comment blocked because it contains sensitive text."
+                        } else if (svc.addComment(action.payload)) {
+                            notes += "Comment text filled. Send/Post ke liye explicit confirm karo."
+                        } else notes += "Comment box nahi mila. Video page par scroll karke phir bolen."
                     }
                     "CLICK_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
@@ -352,6 +363,7 @@ object KayAiActionEngine {
             "SEND_WHATSAPP" -> has("whatsapp")
             "SEND_SMS" -> has("sms", "message", "संदेश")
             "YOUTUBE_PLAY" -> has("youtube", "song", "video", "gaana", "गाना")
+            "ADD_COMMENT" -> has("comment", "reply", "टिप्पणी", "comment likho", "reply likho")
             "CLICK_TEXT" -> has("click", "tap", "press", "button", "दबाओ", "क्लिक")
             "CLICK_DESCRIPTION" -> has("click", "tap", "press", "icon", "दबाओ", "क्लिक")
             "CLICK_POINT" -> has("click", "tap", "point", "coordinate", "दबाओ", "क्लिक")
