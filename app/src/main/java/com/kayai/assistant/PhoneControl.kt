@@ -39,7 +39,8 @@ internal object PhoneControl {
 
     fun hasPendingConfirmation(): Boolean {
         val p = pending ?: return false
-        return System.currentTimeMillis() - p.at <= 60_000
+        val age = System.currentTimeMillis() - p.at
+        return age in 0..60_000
     }
 
     /** Sound-alike key so "रवि" matches "Ravi" (transliteration needs Android 10+). */
