@@ -15,7 +15,8 @@ object KayaScreenAgentPolicy {
     private const val MAX_HISTORY = 100
 
     private val sensitiveTerms = listOf(
-        "bank", "pay", "wallet", "upi", "otp", "password", "authenticator", "card"
+        "bank", "pay", "wallet", "upi", "otp", "password", "authenticator", "card",
+        "phonepe", "paytm", "googlepay", "google.pay", "amazonpay"
     )
 
     fun isSensitivePackage(packageName: String): Boolean =
