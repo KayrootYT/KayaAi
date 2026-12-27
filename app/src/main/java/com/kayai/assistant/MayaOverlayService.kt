@@ -189,7 +189,16 @@ class MayaOverlayService : Service() {
             }
             return KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
         }
-        val result = FeatureAiService.converse(this, clean, persistToChatStore = true)
+        val result = try {
+            FeatureAiService.converse(this, clean, persistToChatStore = true)
+        } catch (failure: Throwable) {
+            com.kayai.assistant.ai.KayaConversationReply(
+                text = "Abhi answer process nahi hua. " + (failure.message?.take(120) ?: "Provider busy hai. Thodi der baad dobara bolo."),
+                style = com.kayai.assistant.ai.KayAiSpeechStyle.NEUTRAL,
+                plan = com.kayai.assistant.ai.KayAiAgentPlanner.plan(clean),
+                durationMs = 0L,
+            )
+        }
         if (PhoneControl.hasPendingConfirmation()) {
             wakeGate.armAfterConfirmation(SystemClock.elapsedRealtime())
         }

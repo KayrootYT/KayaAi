@@ -95,7 +95,16 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                     }
                     KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
                 } else {
-                    val result = FeatureAiService.converse(context, command, persistToChatStore = true)
+                    val result = try {
+                        FeatureAiService.converse(context, command, persistToChatStore = true)
+                    } catch (failure: Throwable) {
+                        com.kayai.assistant.ai.KayaConversationReply(
+                            text = "Abhi answer process nahi hua. " + (failure.message?.take(120) ?: "Provider busy hai. Thodi der baad dobara bolo."),
+                            style = com.kayai.assistant.ai.KayAiSpeechStyle.NEUTRAL,
+                            plan = com.kayai.assistant.ai.KayAiAgentPlanner.plan(command),
+                            durationMs = 0L,
+                        )
+                    }
                     val seconds = result.durationMs / 1000.0
                     val webSummary = if (result.webSources.isNotEmpty()) {
                         " • Web se mila: " + result.webSources.first().title.take(60)
