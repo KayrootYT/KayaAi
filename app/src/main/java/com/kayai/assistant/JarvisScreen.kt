@@ -398,12 +398,25 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             val taskCards = remember(taskTick) { com.kayai.assistant.ai.KayaResultStore.all(context).take(8) }
             if (taskCards.isNotEmpty()) {
                 Text("Shopping / Trip options", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { com.kayai.assistant.ai.KayaResultStore.clear(context); taskTick++ }) { Text("Clear options", fontSize = 11.sp) }
+                }
                 taskCards.forEach { card ->
                     GlassCard(Modifier.fillMaxWidth(), corner = 16.dp) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(card.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             if (card.subtitle.isNotBlank()) Text(card.subtitle, color = muted, fontSize = 10.sp, maxLines = 3)
-                            Text(card.kind.uppercase(), color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(card.kind.uppercase(), color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                if (com.kayai.assistant.ai.KayaResultStore.isSafePublicResult(card.url)) {
+                                    TextButton(onClick = {
+                                        val uri = android.net.Uri.parse(card.url)
+                                        runCatching {
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }
+                                    }) { Text("Open", fontSize = 11.sp) }
+                                }
+                            }
                         }
                     }
                 }

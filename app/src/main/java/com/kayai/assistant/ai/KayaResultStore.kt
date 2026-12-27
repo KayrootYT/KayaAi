@@ -48,6 +48,13 @@ object KayaResultStore {
         }
     }
 
+    fun isSafePublicResult(url: String): Boolean {
+        val lower = url.lowercase()
+        if (!lower.startsWith("https://")) return false
+        val commitTerms = listOf("checkout", "payment", "paynow", "buy-now", "place-order", "confirm-booking")
+        return commitTerms.none { it in lower }
+    }
+
     fun clear(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().remove(KEY).commit()

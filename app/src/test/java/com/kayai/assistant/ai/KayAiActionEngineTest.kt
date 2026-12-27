@@ -67,6 +67,13 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun resultCardsBlockCheckoutAndRequireHttps() {
+        assertTrue(KayaResultStore.isSafePublicResult("https://example.com/product/123"))
+        assertTrue(!KayaResultStore.isSafePublicResult("http://example.com/product/123"))
+        assertTrue(!KayaResultStore.isSafePublicResult("https://example.com/checkout/payment"))
+    }
+
+    @Test
     fun shoppingAndTripTemplatesClassifyAndFindMissingFacts() {
         assertEquals(KayaTaskTemplates.Kind.SHOPPING, KayaTaskTemplates.kind("find a red shoe under 3000 rupees"))
         assertEquals(KayaTaskTemplates.Kind.TRIP, KayaTaskTemplates.kind("plan Goa trip for 5 days"))
