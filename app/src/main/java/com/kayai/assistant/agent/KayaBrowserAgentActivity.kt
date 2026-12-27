@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.webkit.CookieManager
 import android.webkit.DownloadListener
 import android.webkit.WebChromeClient
@@ -30,7 +31,14 @@ import android.view.inputmethod.EditorInfo
  * user initiated; page text extraction is read-only and bounded.
  */
 class KayaBrowserAgentActivity : ComponentActivity() {
-    private lateinit var webView: WebView
+    private val tabViews = linkedMapOf<Int, WebView>()
+    private val tabTitles = mutableMapOf<Int, String>()
+    private var activeTabId = 0
+    private var nextTabId = 1
+    private lateinit var browserContainer: FrameLayout
+    private lateinit var tabStrip: LinearLayout
+    private val webView: WebView
+        get() = tabViews[activeTabId] ?: error("No active browser tab")
     private lateinit var address: EditText
     private lateinit var pageStatus: TextView
     private lateinit var extractedText: TextView
@@ -68,6 +76,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildBrowserUi()
+        addBrowserTab()
         androidx.core.content.ContextCompat.registerReceiver(
             this, downloadReceiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
@@ -95,11 +104,14 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                 if (action == EditorInfo.IME_ACTION_GO) { navigate(text.toString()); true } else false
             }
         }
+        tabStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun control(label: String, action: () -> Unit) {
             controls.addView(Button(this).apply { text = label; setOnClickListener { action() } },
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
+        control("New tab") { addBrowserTab() }
+        control("Close tab") { closeActiveTab() }
         control("Go") { navigate(address.text.toString()) }
         control("Back") { if (webView.canGoBack()) webView.goBack() }
         control("Forward") { if (webView.canGoForward()) webView.goForward() }
@@ -112,7 +124,25 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(18, 27, 45)); setPadding(10, 8, 10, 8)
             text = "Read page dabakar visible page ka text extract karo."
         }
-        webView = WebView(this).apply {
+        browserContainer = FrameLayout(this)
+        val initialWebView = createBrowserWebView()
+        tabViews[activeTabId] = initialWebView
+        tabTitles[activeTabId] = "New tab"
+        browserContainer.addView(initialWebView, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        root.addView(address, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(tabStrip, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(controls, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(pageStatus, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(browserContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        renderTabStrip()
+        root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        setContentView(root)
+    }
+
+    @Suppress("SetJavaScriptEnabled")
+    private fun createBrowserWebView(): WebView {
+        return WebView(this).apply {iner = FrameLayout(this)
+
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -126,7 +156,10 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                 }
                 override fun onPageFinished(view: WebView, url: String) {
                     address.setText(url)
-                    pageStatus.text = view.title?.take(120) ?: url
+                    val title = view.title?.take(120)?.ifBlank { url } ?: url
+                    tabTitles[tabViews.entries.firstOrNull { it.value === view }?.key ?: activeTabId] = title
+                    pageStatus.text = title
+                    renderTabStrip()
                 }
             }
             webChromeClient = WebChromeClient()
@@ -161,12 +194,62 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     .show()
             })
         }
-        root.addView(address, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(controls, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(pageStatus, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(webView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        setContentView(root)
+
+        }
+    }
+
+    private fun addBrowserTab() {
+        if (tabViews.size >= 8) {
+            pageStatus.text = "Maximum 8 browser tabs allowed"
+            return
+        }
+        val id = nextTabId++
+        val view = createBrowserWebView()
+        tabViews[id] = view
+        tabTitles[id] = "New tab"
+        browserContainer.addView(view, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        activateTab(id)
+    }
+
+    private fun activateTab(id: Int) {
+        if (id !in tabViews) return
+        activeTabId = id
+        tabViews.forEach { (tabId, view) -> view.visibility = if (tabId == id) ViewGroup.VISIBLE else ViewGroup.GONE }
+        address.setText(webView.url.orEmpty())
+        pageStatus.text = tabTitles[id] ?: "Browser tab"
+        renderTabStrip()
+    }
+
+    private fun closeActiveTab() {
+        if (tabViews.size <= 1) {
+            webView.loadUrl("about:blank")
+            tabTitles[activeTabId] = "New tab"
+            renderTabStrip()
+            pageStatus.text = "Last tab cleared"
+            return
+        }
+        val closingId = activeTabId
+        val nextId = tabViews.keys.first { it != closingId }
+        tabViews.remove(closingId)?.let { view ->
+            view.stopLoading()
+            view.loadUrl("about:blank")
+            browserContainer.removeView(view)
+            view.removeAllViews()
+            view.destroy()
+        }
+        tabTitles.remove(closingId)
+        activateTab(nextId)
+    }
+
+    private fun renderTabStrip() {
+        tabStrip.removeAllViews()
+        tabViews.keys.forEach { id ->
+            val title = (tabTitles[id] ?: "Tab").take(14)
+            tabStrip.addView(Button(this).apply {
+                text = if (id == activeTabId) "• $title" else title
+                setOnClickListener { activateTab(id) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
     }
 
     private fun navigate(raw: String) {
@@ -273,7 +356,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     }
 
     override fun onBackPressed() {
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
+        if (tabViews.isNotEmpty() && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
@@ -281,12 +364,10 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             runCatching { unregisterReceiver(downloadReceiver) }
             downloadReceiverRegistered = false
         }
-        if (::webView.isInitialized) {
-            webView.stopLoading()
-            webView.loadUrl("about:blank")
-            webView.removeAllViews()
-            webView.destroy()
+        tabViews.values.toList().forEach { view ->
+            runCatching { view.stopLoading(); view.loadUrl("about:blank"); browserContainer.removeView(view); view.removeAllViews(); view.destroy() }
         }
+        tabViews.clear()
         super.onDestroy()
     }
 
