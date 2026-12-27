@@ -76,7 +76,6 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildBrowserUi()
-        addBrowserTab()
         androidx.core.content.ContextCompat.registerReceiver(
             this, downloadReceiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
