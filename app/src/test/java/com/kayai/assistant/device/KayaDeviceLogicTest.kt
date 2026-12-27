@@ -23,7 +23,9 @@ class KayaDeviceLogicTest {
     @Test
     fun commonVoiceQuestionsMatchInstantDeviceChecks() {
         val timeWords = listOf("time kya hua", "kitne baje hain", "abhi samay kya hai")
-        assertTrue(timeWords.all { it.contains(Regex("time|baje|samay").pattern) })
+        assertTrue(timeWords[0].contains("time"))
+        assertTrue(timeWords[1].contains("baje"))
+        assertTrue(timeWords[2].contains("samay"))
         assertTrue("temperature kitna hai".contains("temperature") || "तापमान कितना है".contains("तापमान"))
     }
 
