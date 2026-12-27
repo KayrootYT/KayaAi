@@ -7,7 +7,14 @@ class PhoneConfirmationPolicyTest {
     @Test fun acceptsExplicitHindiAndEnglishConfirmation() {
         assertEquals(PhoneConfirmationPolicy.Reply.CONFIRM, PhoneConfirmationPolicy.classify("haan", 1_000, 2_000))
         assertEquals(PhoneConfirmationPolicy.Reply.CONFIRM, PhoneConfirmationPolicy.classify("YES!", 1_000, 2_000))
-        assertEquals(PhoneConfirmationPolicy.Reply.CONFIRM, PhoneConfirmationPolicy.classify("ठीक है", 1_000, 2_000))
+        assertEquals(PhoneConfirmationPolicy.Reply.CONFIRM, PhoneConfirmationPolicy.classify("बिल्कुल", 1_000, 2_000))
+    }
+
+    @Test fun acknowledgementsAndImperativesAreNotApproval() {
+        assertEquals(PhoneConfirmationPolicy.Reply.OTHER, PhoneConfirmationPolicy.classify("ok", 1_000, 2_000))
+        assertEquals(PhoneConfirmationPolicy.Reply.OTHER, PhoneConfirmationPolicy.classify("theek hai", 1_000, 2_000))
+        assertEquals(PhoneConfirmationPolicy.Reply.OTHER, PhoneConfirmationPolicy.classify("ठीक है", 1_000, 2_000))
+        assertEquals(PhoneConfirmationPolicy.Reply.OTHER, PhoneConfirmationPolicy.classify("bhejo", 1_000, 2_000))
     }
 
     @Test fun recognizesExplicitCancellation() {
