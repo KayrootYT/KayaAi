@@ -43,6 +43,9 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     private lateinit var pageStatus: TextView
     private lateinit var extractedText: TextView
     private val pendingDownloads = mutableMapOf<Long, String>()
+    private var lastDownloadedUri: Uri? = null
+    private var lastDownloadedName: String? = null
+    private var lastDownloadedMime: String? = null
     private var downloadReceiverRegistered = false
     private val downloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -60,10 +63,17 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
                     val bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     val localUri = result.getString(result.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
-                    pageStatus.text = if (bytes > 0L && !localUri.isNullOrBlank()) {
-                        "Download verified: $fileName ($bytes bytes)"
+                    val downloadedUri = manager.getUriForDownloadedFile(id)
+                    if (bytes > 0L && !localUri.isNullOrBlank() && downloadedUri != null) {
+                        lastDownloadedUri = downloadedUri
+                        lastDownloadedName = fileName
+                        lastDownloadedMime = contentResolver.getType(downloadedUri)
+                        pageStatus.text = "Download verified: $fileName ($bytes bytes). Extract file button is ready."
                     } else {
-                        "Download completed but file verification failed: $fileName"
+                        lastDownloadedUri = null
+                        lastDownloadedName = null
+                        lastDownloadedMime = null
+                        pageStatus.text = "Download completed but file verification failed: $fileName"
                     }
                 } else {
                     val reason = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
@@ -116,6 +126,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         control("Forward") { if (webView.canGoForward()) webView.goForward() }
         control("Reload") { webView.reload() }
         control("Read page") { extractPageText() }
+        control("Extract file") { extractDownloadedDocument() }
         control("Fill form") { showFormFillDialog() }
         pageStatus = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; text = "Browser ready" }
         extractedText = TextView(this).apply {
@@ -339,6 +350,35 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     .show()
             }
             .show()
+    }
+
+    private fun extractDownloadedDocument() {
+        val uri = lastDownloadedUri
+        val name = lastDownloadedName
+        val mime = lastDownloadedMime
+        if (uri == null || name == null) {
+            pageStatus.text = "Pehle browser se file download aur verify karo."
+            return
+        }
+        if (!KayaDownloadedDocumentExtractor.isSupported(name, mime)) {
+            pageStatus.text = "Unsupported document type. PDF, TXT, CSV, JSON, XML aur HTML supported hain."
+            return
+        }
+        pageStatus.text = "Extracting $name…"
+        Thread {
+            val result = runCatching {
+                KayaDownloadedDocumentExtractor.extract(this, uri, name, mime)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess { extracted ->
+                    extractedText.text = "Extracted: $name • ${extracted.length} characters\n\n$extracted"
+                    pageStatus.text = "Document extraction verified: ${extracted.length} characters."
+                }.onFailure { error ->
+                    pageStatus.text = "Document extraction failed: ${error.message?.take(180) ?: "unknown error"}"
+                }
+            }
+        }.start()
     }
 
     private fun extractPageText() {
