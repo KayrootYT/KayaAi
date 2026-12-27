@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,10 +65,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class KayaPhoneAgentActivity : ComponentActivity() {
+    private var resumeTick by mutableIntStateOf(0)
+
+    override fun onResume() {
+        super.onResume()
+        // Refresh permission/accessibility status whenever the user returns from Android Settings.
+        resumeTick++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mode = normalizeThemeMode(getSharedPreferences("kayai_appearance", MODE_PRIVATE).getString("mode", "dark"))
-        setContent { KayaTheme(mode = mode) { KayaPhoneAgentScreen(onBack = { finish() }) } }
+        setContent { KayaTheme(mode = mode) { KayaPhoneAgentScreen(onBack = { finish() }, resumeTick = resumeTick) } }
     }
 }
 
@@ -80,7 +89,7 @@ private data class PhoneAccessRow(
 )
 
 @Composable
-private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
+private fun KayaPhoneAgentScreen(onBack: () -> Unit, resumeTick: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableStateOf(0) }
@@ -131,7 +140,7 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
         },
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTick) {
         loading = true
         apps = withContext(Dispatchers.IO) { runCatching { KayaInstalledAppsScanner.scan(context).filter { it.hasLaunchIntent && it.isEnabled } }.getOrDefault(emptyList()) }
         loading = false
@@ -140,7 +149,7 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
     val filteredApps = remember(apps, query) {
         apps.filter { query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true) }.take(120)
     }
-    val recentNotifications = remember(refresh) { NotificationEventStore.all(context).take(20) }
+    val recentNotifications = remember(refresh, resumeTick) { NotificationEventStore.all(context).take(20) }
     val notificationTime = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
