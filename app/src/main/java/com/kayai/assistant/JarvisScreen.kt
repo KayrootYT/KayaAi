@@ -288,13 +288,9 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
             contentAlignment = Alignment.Center
         ) {
-            KayaHologramAvatar(
-                male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
-                state = state,
-                level = level,
-                accent = accent,
-                modifier = Modifier.fillMaxSize(),
-                emotion = activeEmotion
+            KayaVideoAvatar(
+                speaking = state == KayaVoiceState.SPEAKING,
+                modifier = Modifier.fillMaxSize()
             )
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

@@ -268,11 +268,14 @@ private fun VoiceDashboardTab(
         // ---- Engine Status hero card ----
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Engine Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Engine: Kaya Own Offline Pipeline (VAD • CTC STT • Formant TTS)", color = colors.onSurfaceVariant, fontSize = 11.sp)
-                    }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Engine Status", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text(
+                        "Engine: Kaya Offline (VAD + STT + TTS)",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
                     KayaStatusDot(
                         text = if (trainedModels > 0) "Offline Ready" else "Offline Model Not Trained",
                         color = if (trainedModels > 0) colors.tertiary else colors.primary
@@ -1240,21 +1243,6 @@ private fun MyModelsTab(
                     }
                 }
             }
-                        OutlinedButton(
-                onClick = { modelImportPicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Model File Import Karo (Downloads se)") }
-            OutlinedButton(
-                onClick = { onnxImportPicker.launch(arrayOf("*/*")) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("ONNX Model Import Karo (.onnx + .json)") }
-                OutlinedButton(
-                    onClick = { sherpaImportPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp)
-                ) { Text("Sherpa-ONNX Zip Import Karo") }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }
