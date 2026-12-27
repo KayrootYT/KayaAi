@@ -522,37 +522,18 @@ class KayaSharedVoiceSession(
                     failed = { message ->
                         main.post {
                             if (active && !released && core.isCurrent(turn)) {
-                                // Gemini TTS quota/rate-limit must not kill the
-                                // listening session. Speak the same answer with
-                                // the phone's installed offline TTS instead.
+                                // Keep the selected engine authoritative. Never silently
+                                // switch to Android's unrelated system voice on failure.
                                 tts.stop()
-                                scope.launch {
-                                    val localSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
-                                    if (localSpoken) {
-                                        onTtsFinished(turn)
-                                    } else {
-                                        runCatching { vad?.setTtsActive(false) }
-                                        val quota = if (
-                                            message.contains("429") ||
-                                            message.contains("quota", ignoreCase = true) ||
-                                            message.contains("rate limit", ignoreCase = true)
-                                        ) "Gemini TTS quota khatam hai; phone ki offline voice bhi available nahi mili." else
-                                            "Voice output fail hua: $message"
-                                        failSession(quota)
-                                    }
-                                }
+                                runCatching { vad?.setTtsActive(false) }
+                                failSession("Kaya voice output fail hua: $message")
                             }
                         }
                     }
                 )
                 if (!started) {
-                    scope.launch {
-                        if (KayaSpokenReply.speakDeviceOnly(app, resolved.speech)) {
-                            onTtsFinished(turn)
-                        } else {
-                            failSession("Voice output start nahi hua; phone ki offline voice bhi available nahi mili.")
-                        }
-                    }
+                    runCatching { vad?.setTtsActive(false) }
+                    failSession("Kaya Own TTS start nahi hua. Voice Studio mein engine status check karo.")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -369,11 +369,11 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BASE_PITCH = "tts_base_pitch"
         const val KEY_BACKEND = "tts_backend"
         const val KEY_BACKEND_ENABLED = "tts_backend_enabled"
-        private const val KEY_TTS_DEFAULT_GOOGLE_V2 = "tts_default_google_v2"
+        private const val KEY_TTS_DEFAULT_OWN_V1 = "tts_default_own_v1"
 
-        /** Pure one-time migration rule: before migration the default becomes Google Cloud. */
+        /** Pure one-time migration rule: Kaya Own is the fresh-install and migration default. */
         fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
-            if (!alreadyMigrated) VALUE_CLOUD else current ?: VALUE_CLOUD
+            if (!alreadyMigrated) VALUE_OWN else current ?: VALUE_OWN
 
         /**
          * Resolves the TTS backend, applying the one-time Google-Cloud default
@@ -381,18 +381,18 @@ class KayaOwnTtsEngine(context: Context) {
          * is only used when the user explicitly selects it in Voice Studio.
          */
         fun resolveBackend(prefs: SharedPreferences): String {
-            val alreadyMigrated = prefs.getBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, false)
+            val alreadyMigrated = prefs.getBoolean(KEY_TTS_DEFAULT_OWN_V1, false)
             val resolved = migratedDefault(prefs.getString(KEY_BACKEND, null), alreadyMigrated)
             if (!alreadyMigrated) {
                 prefs.edit()
                     .putString(KEY_BACKEND, resolved)
-                    .putBoolean(KEY_TTS_DEFAULT_GOOGLE_V2, true)
+                    .putBoolean(KEY_TTS_DEFAULT_OWN_V1, true)
                     .apply()
             }
             return resolved
         }
         fun isBackendEnabled(prefs: SharedPreferences, backend: String = resolveBackend(prefs)): Boolean =
-            prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_DEVICE)
+            prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_OWN)
 
         fun setBackendEnabled(prefs: SharedPreferences, enabled: Boolean) {
             prefs.edit().putBoolean(KEY_BACKEND_ENABLED, enabled).apply()
