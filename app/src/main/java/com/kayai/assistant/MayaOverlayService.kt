@@ -289,17 +289,59 @@ class MayaOverlayService : Service() {
             ).apply { marginStart = (8 * d).toInt() }
         }
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             addView(orb)
             addView(caption)
+            val actions = LinearLayout(this@MayaOverlayService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                val dashboard = TextView(this@MayaOverlayService).apply {
+                    text = "Dashboard"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    setPadding((10*d).toInt(), (5*d).toInt(), (10*d).toInt(), (5*d).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                        cornerRadius = 12*d
+                        setColor(Color.argb(220, 47, 99, 220))
+                    }
+                    setOnClickListener {
+                        val intent = Intent(this@MayaOverlayService, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { startActivity(intent) }
+                    }
+                }
+                val stop = TextView(this@MayaOverlayService).apply {
+                    text = "Stop"
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    setPadding((10*d).toInt(), (5*d).toInt(), (10*d).toInt(), (5*d).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                        cornerRadius = 12*d
+                        setColor(Color.argb(220, 185, 55, 82))
+                    }
+                    setOnClickListener {
+                        KayaScreenTaskState.cancel()
+                        getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
+                        stopSelf()
+                    }
+                }
+                addView(dashboard)
+                addView(stop)
+            }
+            actions.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (4*d).toInt()
+            }
+            addView(actions)
         }
 
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         p.gravity = Gravity.TOP or Gravity.START
