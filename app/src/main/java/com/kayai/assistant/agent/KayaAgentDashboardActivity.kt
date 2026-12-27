@@ -166,6 +166,9 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
         }
         Text("Agent Dashboard", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("Live preview • task control • activity timeline", color = Color(0xFFAAB6D0), fontSize = 13.sp)
+        OutlinedButton(onClick = { context.startActivity(Intent(context, KayaBrowserAgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Open Browser Agent")
+        }
 
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
