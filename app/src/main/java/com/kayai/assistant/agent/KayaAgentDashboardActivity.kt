@@ -141,6 +141,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
 
     val task = remember(refresh) { KayaScreenTaskState.snapshot() }
     val history = remember(refresh) { KayaScreenAgentPolicy.history(context).take(16) }
+    val taskHistory = remember(refresh) { KayaTaskHistory.list(context).take(10) }
     val activePackage = KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
     val accessibilityActive = KayAiAccessibilityService.instance != null
     val progress = if (task.stepCount > 0) {
@@ -283,6 +284,32 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(status, color = if (status.contains("attention", true) || status.contains("fail", true)) Color(0xFFFFA1A8) else Color(0xFF83D9FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 Text(detail, color = Color(0xFFD7E0F3), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Autonomous task history", color = Color.White, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { KayaTaskHistory.clear(context); refresh++ }) {
+                        Text("Clear history", color = Color(0xFF9FDFFF))
+                    }
+                }
+                if (taskHistory.isEmpty()) {
+                    Text("Abhi tak koi autonomous task report save nahi hui.", color = Color(0xFFAAB6D0), fontSize = 12.sp)
+                } else {
+                    taskHistory.forEach { item ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                            Text(SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(item.createdAtMillis)), color = Color(0xFF8092B2), fontSize = 10.sp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.taskTitle, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${item.completedSteps}/${item.totalSteps} steps • ${if (item.successful) "Complete" else "Needs attention"}",
+                                    color = if (item.successful) Color(0xFF75E6C1) else Color(0xFFFFD17A), fontSize = 10.sp)
+                                Text(item.summary, color = Color(0xFFAAB6D0), fontSize = 11.sp)
                             }
                         }
                     }
