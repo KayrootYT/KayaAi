@@ -24,5 +24,12 @@ class KayaScreenAgentPolicyTest {
         assertFalse(KayaScreenAgentPolicy.canAutomate("com.google.android.apps.nbu.paisa.user", allowEverything))
         assertFalse(KayaScreenAgentPolicy.canAutomate("com.example.wallet", allowEverything))
         assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", allowEverything))
+        assertFalse(
+            KayaScreenAgentPolicy.canAutomate(
+                "com.example.finance",
+                setOf("com.example.finance"),
+                "My Bank Account"
+            )
+        )
     }
 }
