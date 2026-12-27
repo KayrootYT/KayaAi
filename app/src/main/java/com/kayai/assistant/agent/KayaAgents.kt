@@ -269,24 +269,32 @@ object KayaAgentOrchestrator {
                 }
                 val jobs = layer.map { step ->
                     async(Dispatchers.IO) {
-                        // Handoffs from each dependency to this agent.
-                        step.dependsOn.forEach { depId ->
-                            val depStep = plan.steps.first { it.id == depId }
-                            val passed = results[depId]?.take(90).orEmpty()
-                            onEvent(KayaAgentEvent.Handoff(depStep.agent, step.agent, passed))
-                        }
-                        onEvent(KayaAgentEvent.StepStarted(step))
-                        val startedAt = System.currentTimeMillis()
-                        try {
-                            val result = runStep(app, step, task, imageJpeg, speakAnswer, results)
-                            onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
-                            step.id to result
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                            onEvent(KayaAgentEvent.StepFailed(step, msg))
-                            step.id to "Kaam nahi ho paya: $msg"
+                        // A worker must never run on fabricated/failed prerequisite output.
+                        val blockedBy = KayaAgentExecutionPolicy.failedDependencies(step, results)
+                        if (blockedBy.isNotEmpty()) {
+                            val reason = "Pichhle agent ka step fail hua: ${blockedBy.joinToString(", ")}"
+                            onEvent(KayaAgentEvent.StepFailed(step, reason))
+                            step.id to KayaAgentExecutionPolicy.failureResult(reason)
+                        } else {
+                            // Handoffs carry only verified prerequisite results.
+                            step.dependsOn.forEach { depId ->
+                                val depStep = plan.steps.first { it.id == depId }
+                                val passed = results[depId]?.take(90).orEmpty()
+                                onEvent(KayaAgentEvent.Handoff(depStep.agent, step.agent, passed))
+                            }
+                            onEvent(KayaAgentEvent.StepStarted(step))
+                            val startedAt = System.currentTimeMillis()
+                            try {
+                                val result = runStep(app, step, task, imageJpeg, speakAnswer, results)
+                                onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
+                                step.id to result
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                val msg = e.message?.take(180) ?: e.javaClass.simpleName
+                                onEvent(KayaAgentEvent.StepFailed(step, msg))
+                                step.id to KayaAgentExecutionPolicy.failureResult(msg)
+                            }
                         }
                     }
                 }
@@ -306,7 +314,7 @@ object KayaAgentOrchestrator {
         }.trim()
         val completedCount = plan.steps.count { step ->
             val result = results[step.id]
-            result != null && !result.startsWith("Kaam nahi ho paya")
+            result != null && !KayaAgentExecutionPolicy.isFailure(result)
         }
         KayaTaskHistory.record(app, task, summary, completedCount, plan.steps.size)
         onEvent(KayaAgentEvent.TaskDone(summary))
