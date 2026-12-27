@@ -207,8 +207,11 @@ internal fun HomeScreen(
                         Modifier.size(228.dp).clickable { openVoice() },
                         contentAlignment = Alignment.Center
                     ) {
-                        KayaVideoAvatar(
-                            speaking = false,
+                        KayaHologramAvatar(
+                            male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
+                            state = KayaVoiceState.IDLE,
+                            level = 0.12f,
+                            accent = Color(0xFF6FE7FF),
                             modifier = Modifier.fillMaxSize()
                         )
                     }

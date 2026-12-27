@@ -1,16 +1,5 @@
 package com.kayai.assistant
 
-import android.net.Uri
-import android.widget.FrameLayout
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -51,36 +40,6 @@ import kotlin.math.sin
  *
  * This is an original procedural illustration (no photo/copied asset).
  */
-@Composable
-internal fun KayaVideoAvatar(
-    speaking: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    val exo = remember {
-        ExoPlayer.Builder(context).build().apply {
-            val item = MediaItem.fromUri(Uri.parse("android.resource://${context.packageName}/raw/kaya_avatar"))
-            setMediaItem(item)
-            repeatMode = Player.REPEAT_MODE_ALL
-            playWhenReady = speaking
-            volume = 0f
-            prepare()
-        }
-    }
-    DisposableEffect(exo) { onDispose { exo.release() } }
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            PlayerView(ctx).apply {
-                player = exo
-                useController = false
-                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
-            }
-        }
-    )
-}
-
 @Composable
 internal fun KayaHologramAvatar(
     state: KayaVoiceState,
@@ -131,7 +90,7 @@ internal fun KayaHologramAvatar(
         val t = spin * (PI.toFloat() / 180f)
         val flicker = if (state == KayaVoiceState.INTERRUPTED) 0.72f + 0.28f * abs(sin(t * 9f)) else 1f
         val energy = when (state) {
-            KayaVoiceState.SPEAKING -> 1f
+            KayaVoiceState.SPEAKING -> 0.42f + 0.58f * level.coerceIn(0f, 1f)
             KayaVoiceState.LISTENING -> 0.38f + 0.62f * level.coerceIn(0f, 1f)
             KayaVoiceState.THINKING -> 0.58f
             KayaVoiceState.INTERRUPTED -> 0.8f
