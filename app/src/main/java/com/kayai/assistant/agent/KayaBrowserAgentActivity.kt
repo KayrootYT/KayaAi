@@ -1,6 +1,7 @@
 package com.kayai.assistant.agent
 
 import android.app.DownloadManager
+import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -66,6 +67,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         control("Forward") { if (webView.canGoForward()) webView.goForward() }
         control("Reload") { webView.reload() }
         control("Read page") { extractPageText() }
+        control("Fill form") { showFormFillDialog() }
         pageStatus = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; text = "Browser ready" }
         extractedText = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f
@@ -121,6 +123,88 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         }
         webView.loadUrl(target)
         pageStatus.text = "Loading…"
+    }
+
+
+    /**
+     * Fills one visible, ordinary text field only after the user reviews and
+     * confirms the target and value. It never submits the page form.
+     */
+    private fun showFormFillDialog() {
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 0)
+        }
+        val selectorInput = EditText(this).apply {
+            hint = "CSS selector (e.g. input[name=email])"
+            setSingleLine(true)
+            setText("input, textarea")
+        }
+        val valueInput = EditText(this).apply {
+            hint = "Text to enter"
+            setSingleLine(false)
+            minLines = 2
+        }
+        fields.addView(selectorInput)
+        fields.addView(valueInput)
+        AlertDialog.Builder(this)
+            .setTitle("Choose form field")
+            .setMessage("Kaya sirf ek field fill karega. Password, OTP, payment aur sensitive fields blocked hain. Form submit nahi hoga.")
+            .setView(fields)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Review") { _, _ ->
+                val selector = selectorInput.text.toString().trim().take(300)
+                val value = valueInput.text.toString()
+                if (selector.isBlank() || value.isEmpty()) {
+                    pageStatus.text = "Field selector aur value required hain."
+                    return@setPositiveButton
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("Confirm form fill")
+                    .setMessage("Selected selector:\n$selector\n\nValue:\n${value.take(160)}")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Fill field") { _, _ ->
+                        val safeSelector = org.json.JSONObject.quote(selector)
+                        val safeValue = org.json.JSONObject.quote(value)
+                        val script = """
+                            (function() {
+                              try {
+                                const el = document.querySelector($safeSelector);
+                                if (!el) return 'not-found';
+                                const tag = (el.tagName || '').toLowerCase();
+                                const type = (el.type || '').toLowerCase();
+                                const key = ((el.name || '') + ' ' + (el.id || '') + ' ' +
+                                  (el.autocomplete || '') + ' ' + (el.getAttribute('aria-label') || '')).toLowerCase();
+                                if (!['input','textarea'].includes(tag) ||
+                                    ['password','hidden','file','submit','button','checkbox','radio'].includes(type) ||
+                                    el.disabled || el.readOnly ||
+                                    /(otp|one.?time|password|passwd|card|cvv|cvc|bank|payment|upi|pin|auth)/i.test(key)) {
+                                  return 'blocked-sensitive-or-not-editable';
+                                }
+                                const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                                const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+                                if (setter) setter.call(el, $safeValue); else el.value = $safeValue;
+                                el.dispatchEvent(new Event('input', {bubbles:true}));
+                                el.dispatchEvent(new Event('change', {bubbles:true}));
+                                return 'filled';
+                              } catch (_) { return 'error'; }
+                            })()
+                        """.trimIndent()
+                        webView.evaluateJavascript(script) { result ->
+                            val status = runCatching {
+                                org.json.JSONTokener(result).nextValue()?.toString().orEmpty()
+                            }.getOrDefault("")
+                            pageStatus.text = when (status) {
+                                "filled" -> "Field filled. Form submit karne ke liye page par khud action lo."
+                                "not-found" -> "Selector se field nahi mila."
+                                "blocked-sensitive-or-not-editable" -> "Sensitive ya non-editable field blocked."
+                                else -> "Field fill nahi ho saka."
+                            }
+                        }
+                    }
+                    .show()
+            }
+            .show()
     }
 
     private fun extractPageText() {
