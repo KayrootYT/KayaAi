@@ -51,7 +51,7 @@ object KayaTaskPlanPolicy {
             }
             layers += readyIds.mapNotNull(byId::get)
             completed += readyIds
-            readyIds.forEach(remaining::remove)
+            readyIds.forEach { remaining.remove(it) }
         }
         return Validation(true, emptyList(), layers)
     }
