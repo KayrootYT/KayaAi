@@ -69,9 +69,17 @@ object KayAiActionEngine {
     ): List<String> {
         if (actions.isEmpty()) return emptyList()
         val notes = mutableListOf<String>()
+        KayaScreenTaskState.start(userRequest)
+        var completed = true
         for (action in actions) {
+            if (KayaScreenTaskState.cancelled) {
+                notes += "Screen task user ne stop kar diya."
+                break
+            }
+            KayaScreenTaskState.update("${action.type}: ${action.payload.take(90)}")
             if (!isAuthorizedByUser(action, userRequest)) {
                 notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
+                completed = false
                 continue
             }
             try {
@@ -221,8 +229,10 @@ object KayAiActionEngine {
             } catch (failure: Throwable) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 notes += "Action fail hua: ${failure.message?.take(160) ?: "unknown error"}"
+                completed = false
             }
         }
+        KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)
         return notes
     }
 

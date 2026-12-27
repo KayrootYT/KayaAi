@@ -17,6 +17,7 @@ import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.ai.KayAiEmotionEngine
 import com.kayai.assistant.ai.KayAiSpeechStyle
+import com.kayai.assistant.ai.KayaScreenTaskState
 import com.kayai.assistant.data.ChatStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayaOverlayWakeGate
@@ -60,6 +61,7 @@ class MayaOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
+            KayaScreenTaskState.cancel()
             getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit()
                 .putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
             stopSelf()
@@ -360,6 +362,7 @@ class MayaOverlayService : Service() {
                         // Orb ko neeche Exit par chhod diya: overlay + mic session band karke service exit.
                         exitView?.visibility = View.GONE
                         nearExit = false
+                        KayaScreenTaskState.cancel()
                         stopSelf()
                         return@setOnTouchListener true
                     }
