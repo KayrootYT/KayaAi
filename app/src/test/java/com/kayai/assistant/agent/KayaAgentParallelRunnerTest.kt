@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
@@ -66,5 +67,19 @@ class KayaAgentParallelRunnerTest {
         }
 
         withTimeout(2_000L) { siblingCancelled.await() }
+    }
+    @Test
+    fun stuckWorkerIsStoppedByItsOwnTimeout() = runBlocking {
+        try {
+            KayaAgentParallelRunner.runBounded(30L) { awaitCancellation() }
+            fail("Expected worker timeout")
+        } catch (_: TimeoutCancellationException) {
+            // Orchestrator records this as a failed step; parent cancellation remains distinct.
+        }
+    }
+
+    @Test
+    fun emptyLayerCompletesWithoutWorkers() = runBlocking {
+        assertEquals(emptyList<Int>(), KayaAgentParallelRunner.run(emptyList<Int>()) { it })
     }
 }

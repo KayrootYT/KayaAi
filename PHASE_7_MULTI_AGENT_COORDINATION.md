@@ -1,36 +1,24 @@
 # Phase 7 — Multi-Agent Coordination
 
-## Increment 1: fail-closed dependency execution
+## Scope and completion criteria
 
-- A step is eligible only when every declared prerequisite has a successful result.
-- Missing prerequisite output is treated as failure, not as empty context.
-- Failed prerequisites block dependent steps and the failure propagates through later layers.
-- The final Voice step is blocked when any required result failed, preventing a misleading success narration.
-- Blocked steps emit `StepFailed` and are counted as incomplete in task history.
+Phase 7 coordinates specialist agents as a dependency-aware system. Completion requires validated plans, fail-closed dependency gates, traceable handoffs, bounded local retry, per-worker time limits, structured cancellation, manual-meeting consistency, and automated regression coverage.
+
+## Implemented
+
+- Dependency DAG validation happens before execution; malformed, cyclic, duplicate, or oversized plans are rejected by the planner policy.
+- A worker starts only when every prerequisite has a recorded successful result. Missing or failed prerequisites block the worker and propagate a stable failure result to downstream steps, including final Voice.
+- Manual Meeting Room workers use the same fail-closed dependency rule. A failed prerequisite blocks Trainer, Manager, and Voice steps that depend on it.
+- Handoff events carry source/target step IDs, full payload character count, and a verification flag. The terminal shows a short preview and trace metadata; workers retain access to the complete prerequisite result map.
+- Independent workers run concurrently with structured coroutine cancellation. Parent cancellation and an uncaught worker failure cancel siblings; result order remains deterministic.
+- Automatic retry is bounded to one retry for local read-only Device, Memory, and installed-app lookup agents. Remote/billable and side-effect-capable agents are never retried automatically. Cancellation is never retried.
+- Every worker invocation is bounded by a 90-second timeout. A timed-out worker is recorded as failed, dependent steps are blocked, and normal parent cancellation still propagates.
+- Agent Room terminal events expose start, completion, failure, handoff, and meeting lifecycle information.
 
 ## Verification
 
-Unit tests cover successful prerequisites, failed prerequisites, missing results, stable failure markers, and transitive propagation to the final voice step.
+Unit tests cover dependency success/failure/missing-output propagation, stable failure markers, retry allowlist and attempt bounds, parallel result ordering, parent cancellation, sibling cancellation on worker failure, bounded worker timeout, empty execution layers, and structured handoff rendering.
 
-## Increment 2: structured handoff trace
+## Operational boundary
 
-- Each dependency handoff event carries source step ID, target step ID, full payload character count, and a verification flag.
-- The downstream worker continues receiving the complete prerequisite result map; the 90-character text is only the terminal's compact preview.
-- The terminal now displays the step trace, payload size, and verified/unverified state.
-- Legacy/free-roam handoff events remain source-compatible through default metadata values.
-
-The terminal test verifies source/target IDs, payload length, and verified state.
-
-## Increment 3: bounded safe retry
-
-- A single retry is permitted only for the explicit read-only allowlist: Research, Device snapshot, Vision analysis, Memory lookup, and installed-app listing.
-- Retry is exception-only, delayed briefly, and capped at two total attempts.
-- Browser navigation, Banking app launch, Voice, Planner, and other side-effect-capable agents are not automatically retried.
-- Cancellation is rethrown immediately and is never converted into a retry.
-- A failed second attempt emits one final `StepFailed` event and a stable failure result.
-
-Unit tests cover the retry allowlist, the two-attempt cap, excluded side-effect agents, and invalid attempt numbers.
-
-## Remaining Phase 7 work
-
-Shared structured handoff payloads, typed step outcomes, bounded retry/reassignment, cancellation propagation, and integration tests for parallel orchestration remain separate increments.
+CI verifies compilation and automated unit tests. Real device behavior for external app launches, voice playback, notification access, and phone permissions still requires physical-device testing. OCR/image-based screen understanding is not claimed by this phase.

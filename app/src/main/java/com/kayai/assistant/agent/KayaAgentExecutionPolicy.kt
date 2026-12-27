@@ -7,6 +7,7 @@ package com.kayai.assistant.agent
 object KayaAgentExecutionPolicy {
     private const val FAILURE_PREFIX = "Kaam nahi ho paya:"
     private const val MAX_READ_ONLY_ATTEMPTS = 2
+    const val STEP_TIMEOUT_MS = 90_000L
 
     // Explicit allowlist: these workers only read local data or analyze local state.
     // Vision/research are excluded because a retry can repeat billable remote requests.

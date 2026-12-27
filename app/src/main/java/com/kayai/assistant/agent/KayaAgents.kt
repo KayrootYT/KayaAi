@@ -307,7 +307,9 @@ object KayaAgentOrchestrator {
                             var lastError: String? = null
                             while (result == null && lastError == null) {
                                 try {
-                                    result = runStep(app, step, task, imageJpeg, speakAnswer, results)
+                                    result = KayaAgentParallelRunner.runBounded { runStep(app, step, task, imageJpeg, speakAnswer, results) }
+                                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                                    lastError = "Agent timeout: ${KayaAgentExecutionPolicy.STEP_TIMEOUT_MS / 1000}s limit exceeded"
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -773,10 +775,16 @@ object KayaAgentOrchestrator {
             onEvent(KayaAgentEvent.StepStarted(step))
             val startedAt = System.currentTimeMillis()
             return try {
-                val result = runStep(app, step, cleanTopic, null, speakAnswer, results)
+                val result = KayaAgentParallelRunner.runBounded { runStep(app, step, cleanTopic, null, speakAnswer, results) }
                 results[step.id] = result
                 onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
                 result
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                val msg = "Agent timeout: ${KayaAgentExecutionPolicy.STEP_TIMEOUT_MS / 1000}s limit exceeded"
+                val failure = KayaAgentExecutionPolicy.failureResult(msg)
+                results[step.id] = failure
+                onEvent(KayaAgentEvent.StepFailed(step, msg))
+                failure
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
