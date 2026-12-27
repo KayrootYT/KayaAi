@@ -31,6 +31,30 @@ class KayaAgentExecutionPolicyTest {
     }
 
     @Test
+    fun readOnlyAgentsGetExactlyOneRetry() {
+        listOf("research", "device", "vision", "memory", "apps").forEach { agentId ->
+            assertEquals(2, KayaAgentExecutionPolicy.maxAttempts(agentId))
+            assertTrue(KayaAgentExecutionPolicy.shouldRetry(agentId, 1))
+            assertFalse(KayaAgentExecutionPolicy.shouldRetry(agentId, 2))
+        }
+    }
+
+    @Test
+    fun sideEffectAgentsNeverRetryAutomatically() {
+        listOf("browser", "banking", "voice", "phone", "device-control", "planner").forEach { agentId ->
+            assertEquals(1, KayaAgentExecutionPolicy.maxAttempts(agentId))
+            assertFalse(KayaAgentExecutionPolicy.shouldRetry(agentId, 1))
+        }
+    }
+
+    @Test
+    fun retryPolicyRejectsInvalidAttemptNumbers() {
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 0))
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 2))
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 3))
+    }
+
+    @Test
     fun failureMarkerIsStableAndDetectable() {
         val failure = KayaAgentExecutionPolicy.failureResult("agent crashed")
         assertTrue(KayaAgentExecutionPolicy.isFailure(failure))
