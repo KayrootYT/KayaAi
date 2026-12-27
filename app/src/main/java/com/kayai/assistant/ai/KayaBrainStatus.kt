@@ -52,7 +52,7 @@ object KayaBrainStatus {
         }.getOrDefault(true)
         val vision = if (screenAware) "Screen-aware aankhein ON (accessibility se screen context milta hai)" else "Screen-aware aankhein OFF"
         val web = "Internet web search ready hai (research/latest/news par auto-search, sources jawab ke saath aate hain)"
-        val orb = if (MayaOverlayService.isRunning) "Floating orb ON hai (kholkar neeche drag = exit)" else "Floating orb OFF hai"
+        val orb = if (MayaOverlayService.isRunning) "Floating orb ON hai — app kholte hi banda ho jayega" else "Floating orb OFF hai"
         return KayaBodyStatus(hearing, voice, memory, skills, vision, web, orb)
     }
 

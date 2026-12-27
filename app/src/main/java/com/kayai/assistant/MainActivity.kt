@@ -212,9 +212,14 @@ private fun KayAiApp() {
             }
         }
     }
-    // The floating overlay is an explicit user-owned session. Returning to the
-    // app or changing tabs must not stop it; only its Stop action, drag-to-Exit,
-    // or the explicit Stop overlay button may end it.
+    // The overlay exists only while the app is background/minimized.
+    // Returning to any screen in this app stops it immediately.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (MayaOverlayService.isRunning) {
+            runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }
+            MayaOverlayService.isRunning = false
+        }
+    }
 
     KayaTheme(mode = themeMode, blurEnabled = blurEnabled, motionEnabled = motionEnabled) {
         if (!onboardingCompleted) {
@@ -229,20 +234,9 @@ private fun KayAiApp() {
                     containerColor = Color.Transparent,
                     bottomBar = {
                         KayaBottomDock(selected = destination) { selected ->
-                            // Transfer the active voice session to the foreground
-                            // overlay before the Jarvis composable is disposed.
-                            if (liveVoiceOpen && selected != Destination.VOICE &&
-                                !MayaOverlayService.isRunning &&
-                                ContextCompat.checkSelfPermission(
-                                    context, android.Manifest.permission.RECORD_AUDIO
-                                ) == PackageManager.PERMISSION_GRANTED &&
-                                android.provider.Settings.canDrawOverlays(context)
-                            ) {
-                                runCatching {
-                                    ContextCompat.startForegroundService(
-                                        context, Intent(context, MayaOverlayService::class.java)
-                                    )
-                                }
+                            if (MayaOverlayService.isRunning) {
+                                runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }
+                                MayaOverlayService.isRunning = false
                             }
                             liveVoiceOpen = false
                             destination = selected

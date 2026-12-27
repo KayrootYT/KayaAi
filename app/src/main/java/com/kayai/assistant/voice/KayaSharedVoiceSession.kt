@@ -626,8 +626,17 @@ class KayaSharedVoiceSession(
         cloudSttKey = null
         kayaApiSttEnabled = false
         core.fail()
+        runCatching { com.kayai.assistant.ai.KayaScreenTaskState.finish(false); com.kayai.assistant.ai.KayaScreenTaskState.persist(app) }
         onState(KayaVoiceState.ERROR)
-        onError(message ?: "Voice session error.")
+        val raw = message.orEmpty()
+        val friendly = when {
+            raw.contains("503") || raw.contains("high demand", ignoreCase = true) || raw.contains("overloaded", ignoreCase = true) ->
+                "AI provider abhi busy hai. Thoda ruk kar mic tap karo ya dobara bolo."
+            raw.contains("429") || raw.contains("quota", ignoreCase = true) || raw.contains("rate limit", ignoreCase = true) ->
+                "Voice API limit ya quota abhi reachable nahi hai. Thoda ruk kar dobara try karo."
+            else -> raw.ifBlank { "Voice session error." }
+        }
+        onError(friendly)
     }
 
     fun release() {

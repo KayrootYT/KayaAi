@@ -339,40 +339,25 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         fontWeight = FontWeight.SemiBold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
-                    Text(
-                        "Fix: Voice Studio kholkar pehle Training Center se model train karo, phir My Models mein usko Activate karo. Uske baad yahan mic tap karne se continuous sunega — band karne ke liye dobara tap karo.",
-                        color = colors.onErrorContainer.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 4.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
                     Row(
                         Modifier.fillMaxWidth().padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(
                             onClick = {
-                                com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
                                 errorText = null
-                                heard = "Cloud voice (Gemini) chal raha hai… bolo."
+                                heard = "Dobara try ho raha hai…"
                                 session.start()
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                        ) { Text("Cloud Voice Use Karo") }
+                        ) { Text("Retry") }
                         OutlinedButton(
-                            onClick = { onOpenVoiceStudio("train") },
+                            onClick = { onOpenVoiceStudio("online-models") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(14.dp),
-                        ) { Text("Training Center") }
+                        ) { Text("Voice Settings") }
                     }
-                    Text(
-                        "Cloud voice internet + tumhari Gemini key use karegi. Apna trained model ho to wahi offline chalega.",
-                        color = colors.onErrorContainer.copy(alpha = 0.75f),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(top = 6.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
                 }
             }
         }
