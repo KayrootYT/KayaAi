@@ -31,8 +31,8 @@ class KayaAgentExecutionPolicyTest {
     }
 
     @Test
-    fun readOnlyAgentsGetExactlyOneRetry() {
-        listOf("research", "device", "vision", "memory", "apps").forEach { agentId ->
+    fun onlyLocalReadOnlyAgentsGetExactlyOneRetry() {
+        listOf("device", "memory", "apps").forEach { agentId ->
             assertEquals(2, KayaAgentExecutionPolicy.maxAttempts(agentId))
             assertTrue(KayaAgentExecutionPolicy.shouldRetry(agentId, 1))
             assertFalse(KayaAgentExecutionPolicy.shouldRetry(agentId, 2))
@@ -40,8 +40,8 @@ class KayaAgentExecutionPolicyTest {
     }
 
     @Test
-    fun sideEffectAgentsNeverRetryAutomatically() {
-        listOf("browser", "banking", "voice", "phone", "device-control", "planner").forEach { agentId ->
+    fun remoteOrSideEffectAgentsNeverRetryAutomatically() {
+        listOf("research", "vision", "browser", "banking", "voice", "phone", "device-control", "planner").forEach { agentId ->
             assertEquals(1, KayaAgentExecutionPolicy.maxAttempts(agentId))
             assertFalse(KayaAgentExecutionPolicy.shouldRetry(agentId, 1))
         }
@@ -49,9 +49,9 @@ class KayaAgentExecutionPolicyTest {
 
     @Test
     fun retryPolicyRejectsInvalidAttemptNumbers() {
-        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 0))
-        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 2))
-        assertFalse(KayaAgentExecutionPolicy.shouldRetry("research", 3))
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("device", 0))
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("device", 2))
+        assertFalse(KayaAgentExecutionPolicy.shouldRetry("device", 3))
     }
 
     @Test
