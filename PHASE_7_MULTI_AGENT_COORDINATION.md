@@ -21,6 +21,16 @@ Unit tests cover successful prerequisites, failed prerequisites, missing results
 
 The terminal test verifies source/target IDs, payload length, and verified state.
 
+## Increment 3: bounded safe retry
+
+- A single retry is permitted only for the explicit read-only allowlist: Research, Device snapshot, Vision analysis, Memory lookup, and installed-app listing.
+- Retry is exception-only, delayed briefly, and capped at two total attempts.
+- Browser navigation, Banking app launch, Voice, Planner, and other side-effect-capable agents are not automatically retried.
+- Cancellation is rethrown immediately and is never converted into a retry.
+- A failed second attempt emits one final `StepFailed` event and a stable failure result.
+
+Unit tests cover the retry allowlist, the two-attempt cap, excluded side-effect agents, and invalid attempt numbers.
+
 ## Remaining Phase 7 work
 
 Shared structured handoff payloads, typed step outcomes, bounded retry/reassignment, cancellation propagation, and integration tests for parallel orchestration remain separate increments.
