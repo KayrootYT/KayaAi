@@ -191,7 +191,7 @@ class KayAiAccessibilityService : AccessibilityService() {
             }
         }
         runCatching { walk(root, 0) }
-        return rows.joinToString("\\n").take(maxChars)
+        return rows.joinToString("\n").take(maxChars)
     }
 
     /** Long-presses a validated point in the current non-sensitive app. */
@@ -426,10 +426,8 @@ class KayAiAccessibilityService : AccessibilityService() {
         return com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)
     }
 
-    private fun isSensitivePackage(pkg: String): Boolean {
-        val lower = pkg.lowercase()
-        return listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator").any { it in lower }
-    }
+    private fun isSensitivePackage(pkg: String): Boolean =
+        com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg)
 
     private fun looksSensitive(value: String): Boolean =
         Regex("""\b(?:\d[ -]?){4,}\b""").containsMatchIn(value) ||
