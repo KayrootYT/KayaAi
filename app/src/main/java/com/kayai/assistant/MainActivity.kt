@@ -1209,6 +1209,9 @@ private fun SettingsScreen(
             if (result.resultCode != android.app.Activity.RESULT_OK) {
                 Toast.makeText(context, "Screen sharing cancelled.", Toast.LENGTH_SHORT).show()
             } else {
+                val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+                val projection = manager.getMediaProjection(result.resultCode, result.data ?: return@rememberLauncherForActivityResult)
+                com.kayai.assistant.device.KayaScreenCapture.setProjection(projection)
                 Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
             }
         }

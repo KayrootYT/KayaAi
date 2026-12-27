@@ -35,6 +35,16 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesLiveScreenCaptureAction() {
+        val result = KayAiActionEngine.parse(
+            "Screen dekh raha hoon. [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button]]"
+        )
+        assertEquals(1, result.actions.size)
+        assertEquals("CAPTURE_AND_ANALYZE", result.actions[0].type)
+        assertEquals("Find the Search button", result.actions[0].payload)
+    }
+
+    @Test
     fun parsesWaitAndVerificationActions() {
         val result = KayAiActionEngine.parse(
             "Thoda wait. [[KAYA_ACTION:WAIT:1500]] [[KAYA_ACTION:VERIFY_TEXT:Search results]]"

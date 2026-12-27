@@ -42,6 +42,7 @@ object KayAiActionEngine {
         - Before a final booking/order/payment, ask for approval: [[KAYA_ACTION:CONFIRM_ACTION:Review and confirm before payment]]
         - Wait for a page/loading state: [[KAYA_ACTION:WAIT:1500]]
         - Verify the expected text is visible: [[KAYA_ACTION:VERIFY_TEXT:Search results]]
+        - Analyze one live shared screen frame: [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
@@ -67,7 +68,7 @@ object KayAiActionEngine {
     }
 
     /** Executes parsed actions on-device and returns human-friendly status lines. */
-    fun executeAll(
+    suspend fun executeAll(
         context: Context,
         actions: List<KayAiActionCommand>,
         userRequest: String = "",
@@ -198,9 +199,39 @@ object KayAiActionEngine {
                     "WAIT" -> {
                         val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
                             ?.coerceIn(100L, 10_000L) ?: 1000L
-                        runCatching { Thread.sleep(ms) }
+                        kotlinx.coroutines.delay(ms)
                         KayaScreenTaskState.verify("Waited ${ms}ms")
                         notes += "Waited ${ms}ms for screen update."
+                    }
+                    "CAPTURE_AND_ANALYZE" -> {
+                        val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
+                        if (KayaTaskSafety.isSensitiveFieldLabel(pkg) || KayaTaskSafety.classify(pkg) == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
+                            notes += "Screen capture blocked on sensitive package."
+                            continue
+                        }
+                        val jpeg = com.kayai.assistant.device.KayaScreenCapture.captureFrame(context)
+                        if (jpeg == null) {
+                            completed = false
+                            notes += "Live screen frame नहीं मिला; पहले screen sharing allow करो."
+                        } else {
+                            val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
+                            if (key.isNullOrBlank()) {
+                                completed = false
+                                notes += "Vision ke liye Gemini API key saved नहीं है."
+                            } else {
+                                runCatching {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.kayai.assistant.ai.KayaVisionClient.analyzeImage(jpeg, action.payload, key)
+                                    }
+                                }.onSuccess {
+                                    KayaScreenTaskState.verify(it.take(220))
+                                    notes += it.take(220)
+                                }.onFailure {
+                                    completed = false
+                                    notes += "Screen vision fail: ${it.message?.take(160)}"
+                                }
+                            }
+                        }
                     }
                     "VERIFY_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
@@ -312,6 +343,7 @@ object KayAiActionEngine {
             "CONFIRM_ACTION" -> has("confirm", "book", "buy", "pay", "payment", "checkout", "order", "पक्का", "बुक", "पेमेंट")
             "WAIT" -> has("wait", "ruko", "रुको", "loading", "load")
             "VERIFY_TEXT" -> has("verify", "check", "ensure", "check karo", "verify karo", "सत्यापित")
+            "CAPTURE_AND_ANALYZE" -> has("see", "dekh", "look", "analyze", "screen", "स्क्रीन")
             "TORCH" -> has("torch", "flashlight", "टॉर्च")
             "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "mute")
             "SETTINGS" -> has("settings", "setting", "wifi", "bluetooth", "accessibility", "सेटिंग")
