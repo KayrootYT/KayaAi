@@ -299,6 +299,11 @@ object KayaAgentOrchestrator {
                 append("${step.agent.name}: ${results[step.id].orEmpty().take(240)}\n")
             }
         }.trim()
+        val completedCount = plan.steps.count { step ->
+            val result = results[step.id]
+            result != null && !result.startsWith("Kaam nahi ho paya")
+        }
+        KayaTaskHistory.record(app, task, summary, completedCount, plan.steps.size)
         onEvent(KayaAgentEvent.TaskDone(summary))
         return summary
     }
