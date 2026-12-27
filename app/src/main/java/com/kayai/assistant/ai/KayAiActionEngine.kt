@@ -36,7 +36,7 @@ object KayAiActionEngine {
         - Prepare WhatsApp message (always asks user confirmation before sending): [[KAYA_ACTION:SEND_WHATSAPP:Ravi|Main 10 min mein aa raha hoon]]
         - Prepare SMS (always asks user confirmation before sending): [[KAYA_ACTION:SEND_SMS:Mummy|Main theek hoon]]
         - Play/search song or video on YouTube: [[KAYA_ACTION:YOUTUBE_PLAY:Arijit Singh]]
-        - Add a comment in the current app/video: [[KAYA_ACTION:ADD_COMMENT:Nice video]]
+        - General text entry for any app field: [[KAYA_ACTION:TYPE_TEXT:hello]]
          - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
          - Tap an icon by accessibility label: [[KAYA_ACTION:CLICK_DESCRIPTION:More options]]
          - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
@@ -45,6 +45,8 @@ object KayAiActionEngine {
         - Verify the expected text is visible: [[KAYA_ACTION:VERIFY_TEXT:Search results]]
         - Analyze one live shared screen frame: [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
+        - Android navigation: [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [HOME], [RECENTS], [NOTIFICATIONS]
+        - Press Enter/Submit in focused field: [[KAYA_ACTION:PRESS_ENTER]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
         - Volume: [[KAYA_ACTION:VOLUME:UP]], [[KAYA_ACTION:VOLUME:DOWN]], or [[KAYA_ACTION:VOLUME:MUTE]]
@@ -156,16 +158,6 @@ object KayAiActionEngine {
                         val msg = PhoneControl.run(context, "youtube pe ${action.payload} play karo")
                         if (!msg.isNullOrBlank()) notes += msg
                     }
-                    "ADD_COMMENT" -> {
-                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc == null) notes += "Comment ke liye Accessibility ON karo."
-                        else if (!svc.isScreenAgentReady()) notes += "Screen Agent OFF hai. Settings mein ise ON karo."
-                        else if (KayaTaskSafety.classify(action.payload) == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
-                            notes += "Comment blocked because it contains sensitive text."
-                        } else if (svc.addComment(action.payload)) {
-                            notes += "Comment text filled. Send/Post ke liye explicit confirm karo."
-                        } else notes += "Comment box nahi mila. Video page par scroll karke phir bolen."
-                    }
                     "CLICK_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         if (svc != null && svc.clickByText(action.payload)) {
@@ -276,6 +268,20 @@ object KayAiActionEngine {
                             notes += "Review action: ${action.payload}"
                         }
                     }
+                    "GLOBAL_ACTION" -> {
+                        val actionCode = when (action.payload.uppercase()) {
+                            "HOME" -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
+                            "RECENTS" -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
+                            "NOTIFICATIONS" -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+                            else -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                        }
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        notes += if (svc != null && svc.performGlobalAction(actionCode)) "Global action ${action.payload} executed." else "Global action nahi hua."
+                    }
+                    "PRESS_ENTER" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        notes += if (svc?.pressEnter() == true) "Enter pressed." else "Focused field/action submit nahi mila."
+                    }
                     "TYPE_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         if (svc != null && svc.typeText(action.payload)) {
@@ -369,12 +375,13 @@ object KayAiActionEngine {
             "SEND_WHATSAPP" -> has("whatsapp")
             "SEND_SMS" -> has("sms", "message", "संदेश")
             "YOUTUBE_PLAY" -> has("youtube", "song", "video", "gaana", "गाना")
-            "ADD_COMMENT" -> has("comment", "reply", "टिप्पणी", "comment likho", "reply likho")
             "CLICK_TEXT" -> has("click", "tap", "press", "button", "दबाओ", "क्लिक")
             "CLICK_DESCRIPTION" -> has("click", "tap", "press", "icon", "दबाओ", "क्लिक")
             "CLICK_POINT" -> has("click", "tap", "point", "coordinate", "दबाओ", "क्लिक")
             "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
             "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
+            "GLOBAL_ACTION" -> has("back", "home", "recent", "notification", "वापस", "होम")
+            "PRESS_ENTER" -> has("enter", "submit", "search", "send", "खोज", "भेज")
             "CONFIRM_ACTION" -> has("confirm", "book", "buy", "pay", "payment", "checkout", "order", "पक्का", "बुक", "पेमेंट")
             "WAIT" -> has("wait", "ruko", "रुको", "loading", "load")
             "VERIFY_TEXT" -> has("verify", "check", "ensure", "check karo", "verify karo", "सत्यापित")

@@ -35,11 +35,12 @@ class KayAiActionEngineTest {
     }
 
     @Test
-    fun parsesYouTubeCommentAction() {
-        val result = KayAiActionEngine.parse("Comment likh dunga. [[KAYA_ACTION:ADD_COMMENT:Nice video]]")
-        assertEquals(1, result.actions.size)
-        assertEquals("ADD_COMMENT", result.actions[0].type)
+    fun parsesGenericAppTextAction() {
+        val result = KayAiActionEngine.parse("Text fill kar dunga. [[KAYA_ACTION:TYPE_TEXT:Nice video]] [[KAYA_ACTION:PRESS_ENTER]]")
+        assertEquals(2, result.actions.size)
+        assertEquals("TYPE_TEXT", result.actions[0].type)
         assertEquals("Nice video", result.actions[0].payload)
+        assertEquals("PRESS_ENTER", result.actions[1].type)
     }
 
     @Test

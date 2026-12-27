@@ -1289,30 +1289,15 @@ private fun SettingsScreen(
         }
         var taskHistoryTick by remember { mutableIntStateOf(0) }
         val taskHistory = remember(taskHistoryTick) { com.kayai.assistant.device.KayaScreenAgentPolicy.history(context).take(20) }
-        val currentPackage = runCatching { com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty() }.getOrDefault("")
-        val packageSensitive = com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(currentPackage)
-        val packageAllowed = remember(currentPackage, taskHistoryTick) {
-            currentPackage.isNotBlank() && com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(context, currentPackage)
-        }
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Screen Agent task history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (currentPackage.isNotBlank()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Current app", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(currentPackage.take(80), color = colors.onSurfaceVariant, fontSize = 10.sp)
-                        }
-                        Switch(
-                            checked = packageAllowed,
-                            onCheckedChange = { allowed ->
-                                com.kayai.assistant.device.KayaScreenAgentPolicy.setAllowed(context, currentPackage, allowed)
-                                taskHistoryTick++
-                            },
-                            enabled = !packageSensitive
-                        )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("All non-sensitive apps", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Har normal app me tap, scroll, type aur navigation allowed hai.", color = colors.onSurfaceVariant, fontSize = 10.sp)
                     }
-                    if (packageSensitive) Text("This app is sensitive; Screen Agent is permanently blocked.", color = colors.error, fontSize = 11.sp)
+                    KayaStatusDot("ON", colors.tertiary)
                 }
                 if (taskHistory.isEmpty()) {
                     Text("No completed screen tasks yet.", color = colors.onSurfaceVariant, fontSize = 11.sp)

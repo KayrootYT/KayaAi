@@ -256,6 +256,14 @@ class KayAiAccessibilityService : AccessibilityService() {
         }.getOrDefault(false)
     }
 
+    fun pressEnter(): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        if (field.isPassword) return false
+        val args = Bundle()
+        return field.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER, args)
+    }
+
     fun typeText(text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
@@ -268,15 +276,17 @@ class KayAiAccessibilityService : AccessibilityService() {
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
-    fun addComment(text: String): Boolean {
+    fun typeIntoTarget(targetLabel: String, text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val root = rootInActiveWindow ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val target = targetLabel.trim().lowercase()
         val commentNode = findVisibleNode(root) { node ->
             val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).lowercase()
-            (node.isEditable || node.isClickable) && (
-                "comment" in label || "add a comment" in label || "टिप्पणी" in label || label.contains("reply")
+            val matchesLabel = target.isBlank() || label.contains(target) || (
+                target.contains("comment") && ("comment" in label || "add a comment" in label || "टिप्पणी" in label || "reply" in label)
             )
+            (node.isEditable || node.isClickable) && matchesLabel
         } ?: return false
         val bounds = Rect()
         commentNode.getBoundsInScreen(bounds)
@@ -331,7 +341,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (pkg.isBlank()) return true
         if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)) return false
-        return pkg.isBlank() || com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, pkg)
+        return pkg.isBlank() || !com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)
     }
 
     private fun screenAwarenessAllowed(): Boolean =
