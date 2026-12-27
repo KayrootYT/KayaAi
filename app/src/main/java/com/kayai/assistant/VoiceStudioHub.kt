@@ -255,6 +255,7 @@ private fun VoiceDashboardTab(
     models: List<KayaModelStore.ModelInfo>,
     onNavigate: (StudioTab) -> Unit
 ) {
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val labeled = samples.count { it.transcript.isNotBlank() }
     val trainedModels = models.count { it.isTrained }
@@ -273,7 +274,7 @@ private fun VoiceDashboardTab(
                         Text("Engine: Kaya Own Offline Pipeline (VAD • CTC STT • Formant TTS)", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
                     KayaStatusDot(
-                        text = if (trainedModels > 0) "Ready" else "Model Needed",
+                        text = if (trainedModels > 0) "Offline Ready" else "Offline Model Not Trained",
                         color = if (trainedModels > 0) colors.tertiary else colors.primary
                     )
                 }
@@ -300,7 +301,7 @@ private fun VoiceDashboardTab(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 if (trainedModels > 0) "Kaya ka apna model active hai — Live Voice mein test karo."
-                                else "Apni recordings se Kaya ka apna voice model banao.",
+                                else "Offline model training optional hai. Abhi Google Cloud STT chala sakte ho.",
                                 color = colors.onSurface,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp
@@ -312,6 +313,15 @@ private fun VoiceDashboardTab(
                     KayaTag("Hindi", colors.primary)
                     KayaTag("Hinglish", colors.secondary)
                     KayaTag("English", colors.tertiary)
+                }
+                if (trainedModels == 0) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+                            onNavigate(StudioTab.ONLINE_MODELS)
+                        }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) { Text("Use Cloud Now") }
+                        OutlinedButton(onClick = { onNavigate(StudioTab.TRAIN) }, Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) { Text("Train Offline") }
+                    }
                 }
             }
         }
