@@ -125,16 +125,32 @@ object KayAiActionEngine {
                             notes += "Tapped: ${action.payload}"
                         } else if (svc == null) {
                             notes += "Screen tap ke liye Accessibility ON karo."
+                        } else if (!svc.isScreenAgentReady()) {
+                            notes += "Screen Agent OFF hai. Settings > Voice & Assistant mein Screen Agent actions ON karo."
+                        } else {
+                            notes += "Screen par '${action.payload}' control nahi mila."
                         }
                     }
                     "SCROLL" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc != null) svc.scrollScreen(!action.payload.equals("UP", true))
+                        if (svc == null) {
+                            notes += "Scroll ke liye Accessibility ON karo."
+                        } else if (!svc.isScreenAgentReady()) {
+                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        } else if (!svc.scrollScreen(!action.payload.equals("UP", true))) {
+                            notes += "Screen scroll nahi ho payi."
+                        }
                     }
                     "TYPE_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         if (svc != null && svc.typeText(action.payload)) {
                             notes += "Typed text."
+                        } else if (svc == null) {
+                            notes += "Text type karne ke liye Accessibility ON karo."
+                        } else if (!svc.isScreenAgentReady()) {
+                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        } else {
+                            notes += "Koi safe focused input field nahi mila."
                         }
                     }
                     "TORCH" -> {

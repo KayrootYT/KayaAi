@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1203,6 +1204,7 @@ private fun SettingsScreen(
         KayaSectionHeader("Voice & Assistant", "Overlay, screen awareness aur wake word")
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
         var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
+        var screenAgent by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, false)) }
         val hasA11y = remember {
             android.provider.Settings.Secure.getString(
                 context.contentResolver,
@@ -1229,6 +1231,28 @@ private fun SettingsScreen(
                         onCheckedChange = { enabled ->
                             screenAware = enabled
                             screenAwarePrefs.edit().putBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, enabled).apply()
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    KayaIconBadge(Icons.Outlined.TouchApp, listOf(Color(0xFFFFB86B), Color(0xFFFF6B8A)), size = 38.dp, iconSize = 18.dp)
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Screen Agent actions", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Kaya ko screen par click, scroll aur type karne ki permission. Sensitive fields aur payments blocked rahenge.",
+                            color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
+                        )
+                    }
+                    Switch(
+                        checked = screenAgent,
+                        onCheckedChange = { enabled ->
+                            screenAgent = enabled
+                            screenAwarePrefs.edit().putBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, enabled).apply()
                         },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )

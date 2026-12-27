@@ -112,7 +112,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     /** Taps the first visible control whose text or content description matches. */
     fun clickByText(text: String): Boolean {
-        if (!screenAwarenessAllowed()) return false
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val root = rootInActiveWindow ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val matches = root.findAccessibilityNodeInfosByText(text).orEmpty()
@@ -122,6 +122,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
     fun clickFirstYouTubeVideo(): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val root = rootInActiveWindow ?: return false
         val pkg = root.packageName?.toString().orEmpty()
         if ("youtube" !in pkg.lowercase()) return false
@@ -181,6 +182,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     /** Smoothly scrolls the active screen down or up. */
     fun scrollScreen(down: Boolean): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val w = resources.displayMetrics.widthPixels.toFloat()
         val h = resources.displayMetrics.heightPixels.toFloat()
         val startY = if (down) h * 0.72f else h * 0.28f
@@ -196,7 +198,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     }
 
     fun typeText(text: String): Boolean {
-        if (!screenAwarenessAllowed()) return false
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (field.isPassword || looksSensitive(text) || isSensitivePackage(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
         val args = Bundle().apply {
@@ -206,6 +208,8 @@ class KayAiAccessibilityService : AccessibilityService() {
             if (it) showTouchMarker(field)
         }
     }
+
+    fun isScreenAgentReady(): Boolean = screenAwarenessAllowed() && automationAllowed()
 
     private fun showTouchMarker(node: AccessibilityNodeInfo) {
         val bounds = Rect()
@@ -244,6 +248,10 @@ class KayAiAccessibilityService : AccessibilityService() {
         getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
             .getBoolean(KEY_SCREEN_AWARE, false)
 
+    private fun automationAllowed(): Boolean =
+        getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+            .getBoolean(KEY_SCREEN_AGENT, false)
+
     private fun isSensitivePackage(pkg: String): Boolean {
         val lower = pkg.lowercase()
         return listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator").any { it in lower }
@@ -263,5 +271,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         @Volatile var instance: KayAiAccessibilityService? = null
         const val SCREEN_AWARE_PREFS = "kayai_overlay_prefs"
         const val KEY_SCREEN_AWARE = "screen_awareness_enabled"
+        const val KEY_SCREEN_AGENT = "screen_agent_enabled"
     }
 }
