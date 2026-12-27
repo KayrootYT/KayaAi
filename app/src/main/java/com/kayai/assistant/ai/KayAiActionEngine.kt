@@ -73,6 +73,7 @@ object KayAiActionEngine {
         context: Context,
         actions: List<KayAiActionCommand>,
         userRequest: String = "",
+        finishTask: Boolean = true,
     ): List<String> {
         if (actions.isEmpty()) return emptyList()
         val notes = mutableListOf<String>()
@@ -334,7 +335,12 @@ object KayAiActionEngine {
                 completed = false
             }
         }
-        KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)
+        if (finishTask) {
+            KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)
+        } else if (!KayaScreenTaskState.cancelled) {
+            // The bounded agent loop owns final completion; keep it Running between cycles.
+            KayaScreenTaskState.verify(if (completed) "Step complete — checking next screen state" else "Step needs attention")
+        }
         KayaScreenTaskState.persist(context)
         val finalSnapshot = KayaScreenTaskState.snapshot()
         com.kayai.assistant.device.KayaScreenAgentPolicy.record(

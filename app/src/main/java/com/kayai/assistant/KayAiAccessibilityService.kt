@@ -4,6 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -15,6 +21,8 @@ import android.view.accessibility.AccessibilityNodeInfo
  * - Always controlled by the user in Android Accessibility Settings & Kaya Settings.
  */
 class KayAiAccessibilityService : AccessibilityService() {
+    private val cursorHandler = Handler(Looper.getMainLooper())
+    private var actionCursor: View? = null
     @Volatile var currentPackageName: String = ""
         private set
     @Volatile var currentClassName: String = ""
@@ -35,6 +43,9 @@ class KayAiAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        cursorHandler.removeCallbacksAndMessages(null)
+        actionCursor?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
+        actionCursor = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -146,6 +157,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        showActionCursor(x, y)
         return runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
@@ -219,6 +231,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
         if (bounds.isEmpty) return false
+        showActionCursor(bounds.centerX(), bounds.centerY())
         val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         return runCatching {
@@ -279,6 +292,38 @@ class KayAiAccessibilityService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    private fun showActionCursor(x: Int, y: Int) {
+        if (!android.provider.Settings.canDrawOverlays(this)) return
+        cursorHandler.post {
+            val wm = getSystemService(WindowManager::class.java) ?: return@post
+            actionCursor?.let { runCatching { wm.removeView(it) } }
+            val size = (28 * resources.displayMetrics.density).toInt().coerceIn(24, 44)
+            val cursor = View(this).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(190, 111, 231, 255))
+                    setStroke((2 * resources.displayMetrics.density).toInt(), Color.WHITE)
+                }
+                contentDescription = "Kaya is interacting here"
+            }
+            val params = WindowManager.LayoutParams(
+                size, size,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                android.graphics.PixelFormat.TRANSLUCENT,
+            ).apply {
+                this.x = x - size / 2
+                this.y = y - size / 2
+            }
+            runCatching { wm.addView(cursor, params); actionCursor = cursor }
+            cursorHandler.removeCallbacksAndMessages(null)
+            cursorHandler.postDelayed({
+                actionCursor?.let { runCatching { wm.removeView(it) } }
+                actionCursor = null
+            }, 1_000L)
+        }
     }
 
     fun isScreenAgentReady(): Boolean {

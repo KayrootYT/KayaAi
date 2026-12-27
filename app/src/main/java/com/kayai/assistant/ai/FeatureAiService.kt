@@ -109,7 +109,7 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         val agentStartedAt = System.currentTimeMillis()
         var agentCycle = 1
-        var actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput)
+        var actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput, finishTask = false)
         while (
             KayaScreenTaskState.snapshot().status == "Running" &&
             KayaAgentLoop.shouldContinue(agentCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
@@ -126,7 +126,13 @@ object FeatureAiService {
             val replanRaw = generateConversationResponseWithSources(appContext, replanHistory).first
             val replanParsed = KayAiActionEngine.parse(replanRaw)
             if (replanParsed.actions.isEmpty()) break
-            actionNotes = actionNotes + KayAiActionEngine.executeAll(appContext, replanParsed.actions, cleanInput)
+            actionNotes = actionNotes + KayAiActionEngine.executeAll(appContext, replanParsed.actions, cleanInput, finishTask = false)
+        }
+        val loopStatus = KayaScreenTaskState.snapshot()
+        if (loopStatus.status == "Running") {
+            val failed = actionNotes.any { it.contains("fail", ignoreCase = true) || it.contains("nahi mila", ignoreCase = true) }
+            KayaScreenTaskState.finish(!failed)
+            KayaScreenTaskState.persist(appContext)
         }
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
