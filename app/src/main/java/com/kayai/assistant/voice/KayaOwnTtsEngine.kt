@@ -383,12 +383,15 @@ class KayaOwnTtsEngine(context: Context) {
         fun resolveBackend(prefs: SharedPreferences): String {
             // Phase 8 policy: all legacy cloud/server/device TTS selections are migrated
             // to Kaya's on-device engine. AI brain providers remain independent of TTS.
+            val backend = enforcedBackend(prefs.getString(KEY_BACKEND, null))
             prefs.edit()
-                .putString(KEY_BACKEND, VALUE_OWN)
+                .putString(KEY_BACKEND, backend)
                 .putBoolean(KEY_TTS_DEFAULT_OWN_V1, true)
                 .apply()
-            return VALUE_OWN
+            return backend
         }
+
+        fun enforcedBackend(previous: String?): String = VALUE_OWN
         fun isBackendEnabled(prefs: SharedPreferences, backend: String = resolveBackend(prefs)): Boolean =
             prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_OWN)
 

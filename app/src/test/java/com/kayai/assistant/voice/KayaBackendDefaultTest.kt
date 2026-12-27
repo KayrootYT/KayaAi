@@ -36,6 +36,19 @@ class KayaBackendDefaultTest {
     }
 
     @Test
+    fun legacyCloudServerAndPhoneVoiceSelectionsAreForcedToKayaOwn() {
+        listOf(
+            KayaOwnTtsEngine.VALUE_CLOUD,
+            KayaOwnTtsEngine.VALUE_SARVAM,
+            KayaOwnTtsEngine.VALUE_BACKEND,
+            KayaOwnTtsEngine.VALUE_DEVICE,
+            null,
+        ).forEach { previous ->
+            assertEquals(KayaOwnTtsEngine.VALUE_OWN, KayaOwnTtsEngine.enforcedBackend(previous))
+        }
+    }
+
+    @Test
     fun ownIsTheDefaultAndNotCloud() {
         assertTrue(KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = false) != KayaOwnTtsEngine.VALUE_CLOUD)
     }
