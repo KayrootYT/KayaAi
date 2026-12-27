@@ -127,6 +127,7 @@ internal class KayAiAgentRuntime(context: Context) {
                 appendLine("\n" + KayaBrainStatus.describe(body))
             }
             appendLine("\n${KayAiEmotionPolicy.instructions()}")
+            appendLine("\n${KayaTaskTemplates.instructions(query)}")
             appendLine("\n${KayAiActionEngine.instructions()}")
         }.trim()
     }

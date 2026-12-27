@@ -67,6 +67,13 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun shoppingAndTripTemplatesClassifyAndFindMissingFacts() {
+        assertEquals(KayaTaskTemplates.Kind.SHOPPING, KayaTaskTemplates.kind("find a red shoe under 3000 rupees"))
+        assertEquals(KayaTaskTemplates.Kind.TRIP, KayaTaskTemplates.kind("plan Goa trip for 5 days"))
+        assertTrue(KayaTaskTemplates.missingTrip("goa trip").contains("origin") || KayaTaskTemplates.missingTrip("goa trip").contains("dates"))
+    }
+
+    @Test
     fun agentLoopHasHardCycleAndTimeBounds() {
         val start = 1_000L
         assertTrue(KayaAgentLoop.shouldContinue(1, start, start + 1_000L, false))
