@@ -88,7 +88,10 @@ class KayAiAccessibilityService : AccessibilityService() {
                     lower.contains("play", true) || lower.contains("watch", true) || lower.contains("open", true) ||
                     lower.contains("search", true) || lower.contains("send", true) || lower.contains("subscribe", true)
                 if (actions.size < 12 && (isAction || looksAction) && clean.length <= 60) {
-                    actions += clean
+                    val bounds = Rect()
+                    node.getBoundsInScreen(bounds)
+                    val point = if (!bounds.isEmpty) " @${bounds.centerX()},${bounds.centerY()}" else ""
+                    actions += clean + point
                 }
             }
             for (i in 0 until node.childCount) {
@@ -115,9 +118,65 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val root = rootInActiveWindow ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
-        val matches = root.findAccessibilityNodeInfosByText(text).orEmpty()
-        val node = matches.firstOrNull { it.isVisibleToUser } ?: return false
+        val wanted = text.trim()
+        if (wanted.isBlank()) return false
+        val matches = root.findAccessibilityNodeInfosByText(wanted).orEmpty()
+        val node = matches.firstOrNull { it.isVisibleToUser }
+            ?: findVisibleNode(root) { candidate ->
+                val value = listOf(
+                    candidate.text?.toString().orEmpty(),
+                    candidate.contentDescription?.toString().orEmpty()
+                ).firstOrNull { it.isNotBlank() }.orEmpty()
+                value.contains(wanted, ignoreCase = true)
+            }
+            ?: return false
         return clickNodeOrParent(node)
+    }
+
+    /** Clicks a visible content-description/icon label when text lookup is insufficient. */
+    fun clickByDescription(description: String): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val wanted = description.trim()
+        if (wanted.isBlank()) return false
+        val node = findVisibleNode(root) {
+            it.contentDescription?.toString()?.contains(wanted, ignoreCase = true) == true
+        } ?: return false
+        return clickNodeOrParent(node)
+    }
+
+    /** Coordinate fallback used only when Screen Agent is explicitly enabled. */
+    fun tapAt(x: Int, y: Int): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+        if (x !in 0 until w || y !in 0 until h) return false
+        val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        showTouchMarkerAt(x, y)
+        return runCatching {
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        }.getOrDefault(false)
+    }
+
+    private fun findVisibleNode(
+        root: AccessibilityNodeInfo,
+        predicate: (AccessibilityNodeInfo) -> Boolean
+    ): AccessibilityNodeInfo? {
+        var found: AccessibilityNodeInfo? = null
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || found != null || depth > 16 || !node.isVisibleToUser) return
+            if (!node.isPassword && predicate(node)) {
+                found = node
+                return
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return found
     }
 
     /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
@@ -215,6 +274,11 @@ class KayAiAccessibilityService : AccessibilityService() {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
         if (bounds.isEmpty || !Settings.canDrawOverlays(this)) return
+        showTouchMarkerAt(bounds.centerX(), bounds.centerY())
+    }
+
+    private fun showTouchMarkerAt(px: Int, py: Int) {
+        if (!Settings.canDrawOverlays(this)) return
         markerHandler.post {
             val wm = getSystemService(WindowManager::class.java) ?: return@post
             touchMarker?.let { runCatching { wm.removeView(it) } }
@@ -232,8 +296,8 @@ class KayAiAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                 android.graphics.PixelFormat.TRANSLUCENT
             ).apply {
-                x = bounds.centerX() - size / 2
-                y = bounds.centerY() - size / 2
+                x = px - size / 2
+                y = py - size / 2
             }
             runCatching { wm.addView(dot, params); touchMarker = dot }
             markerHandler.removeCallbacksAndMessages(null)

@@ -34,7 +34,9 @@ object KayAiActionEngine {
         - Prepare WhatsApp message (always asks user confirmation before sending): [[KAYA_ACTION:SEND_WHATSAPP:Ravi|Main 10 min mein aa raha hoon]]
         - Prepare SMS (always asks user confirmation before sending): [[KAYA_ACTION:SEND_SMS:Mummy|Main theek hoon]]
         - Play/search song or video on YouTube: [[KAYA_ACTION:YOUTUBE_PLAY:Arijit Singh]]
-        - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
+         - Tap any visible button/video on current screen: [[KAYA_ACTION:CLICK_TEXT:Play]]
+         - Tap an icon by accessibility label: [[KAYA_ACTION:CLICK_DESCRIPTION:More options]]
+         - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Type text into focused input field on screen: [[KAYA_ACTION:TYPE_TEXT:Hello]]
         - Flashlight: [[KAYA_ACTION:TORCH:ON]] or [[KAYA_ACTION:TORCH:OFF]]
@@ -131,6 +133,28 @@ object KayAiActionEngine {
                             notes += "Screen par '${action.payload}' control nahi mila."
                         }
                     }
+                    "CLICK_DESCRIPTION" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc == null) notes += "Screen tap ke liye Accessibility ON karo."
+                        else if (!svc.isScreenAgentReady()) notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        else if (svc.clickByDescription(action.payload)) notes += "Icon tapped: ${action.payload}"
+                        else notes += "Screen par '${action.payload}' icon nahi mila."
+                    }
+                    "CLICK_POINT" -> {
+                        val parts = action.payload.split(',', limit = 2).map { it.trim().toIntOrNull() }
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (parts.size != 2 || parts.any { it == null }) {
+                            notes += "Invalid screen coordinate."
+                        } else if (svc == null) {
+                            notes += "Screen tap ke liye Accessibility ON karo."
+                        } else if (!svc.isScreenAgentReady()) {
+                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        } else if (svc.tapAt(parts[0]!!, parts[1]!!)) {
+                            notes += "Screen point tapped."
+                        } else {
+                            notes += "Screen point tap nahi ho paya."
+                        }
+                    }
                     "SCROLL" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         if (svc == null) {
@@ -219,6 +243,8 @@ object KayAiActionEngine {
             "SEND_SMS" -> has("sms", "message", "संदेश")
             "YOUTUBE_PLAY" -> has("youtube", "song", "video", "gaana", "गाना")
             "CLICK_TEXT" -> has("click", "tap", "press", "button", "दबाओ", "क्लिक")
+            "CLICK_DESCRIPTION" -> has("click", "tap", "press", "icon", "दबाओ", "क्लिक")
+            "CLICK_POINT" -> has("click", "tap", "point", "coordinate", "दबाओ", "क्लिक")
             "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
             "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
             "TORCH" -> has("torch", "flashlight", "टॉर्च")
