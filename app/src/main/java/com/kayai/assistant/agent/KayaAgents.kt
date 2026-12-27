@@ -82,7 +82,15 @@ data class KayaTaskPlan(
 sealed interface KayaAgentEvent {
     data class TaskStarted(val task: String) : KayaAgentEvent
     data class StepStarted(val step: KayaAgentStep) : KayaAgentEvent
-    data class Handoff(val from: KayaAgentDef, val to: KayaAgentDef, val what: String) : KayaAgentEvent
+    data class Handoff(
+        val from: KayaAgentDef,
+        val to: KayaAgentDef,
+        val what: String,
+        val sourceStepId: String? = null,
+        val targetStepId: String? = null,
+        val payloadLength: Int = what.length,
+        val verified: Boolean = false,
+    ) : KayaAgentEvent
     data class StepDone(val step: KayaAgentStep, val result: String, val durationMs: Long) : KayaAgentEvent
     data class StepFailed(val step: KayaAgentStep, val error: String) : KayaAgentEvent
     data class TaskDone(val summary: String) : KayaAgentEvent
@@ -279,8 +287,19 @@ object KayaAgentOrchestrator {
                             // Handoffs carry only verified prerequisite results.
                             step.dependsOn.forEach { depId ->
                                 val depStep = plan.steps.first { it.id == depId }
-                                val passed = results[depId]?.take(90).orEmpty()
-                                onEvent(KayaAgentEvent.Handoff(depStep.agent, step.agent, passed))
+                                val payload = results[depId].orEmpty()
+                                val passed = payload.take(90)
+                                onEvent(
+                                    KayaAgentEvent.Handoff(
+                                        from = depStep.agent,
+                                        to = step.agent,
+                                        what = passed,
+                                        sourceStepId = depId,
+                                        targetStepId = step.id,
+                                        payloadLength = payload.length,
+                                        verified = true,
+                                    )
+                                )
                             }
                             onEvent(KayaAgentEvent.StepStarted(step))
                             val startedAt = System.currentTimeMillis()
