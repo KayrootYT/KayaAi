@@ -126,9 +126,6 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
         PhoneAccessRow("Contacts", "Contact names resolve karne ke liye.", hasPermission(Manifest.permission.READ_CONTACTS), "Allow") {
             permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         },
-        PhoneAccessRow("Phone calls", "Call intent/phone action ke liye. Actual call se pehle Android ya Kaya confirmation aa sakta hai.", hasPermission(Manifest.permission.CALL_PHONE), "Allow") {
-            permissionLauncher.launch(Manifest.permission.CALL_PHONE)
-        },
         PhoneAccessRow("SMS", "SMS send flow ke liye; Kaya confirmation ke bina send nahi karegi.", hasPermission(Manifest.permission.SEND_SMS), "Allow") {
             permissionLauncher.launch(Manifest.permission.SEND_SMS)
         },
