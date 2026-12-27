@@ -141,8 +141,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
 
     @Suppress("SetJavaScriptEnabled")
     private fun createBrowserWebView(): WebView {
-        return WebView(this).apply {iner = FrameLayout(this)
-
+        return WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -155,10 +154,11 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     return scheme != "https" && scheme != "http"
                 }
                 override fun onPageFinished(view: WebView, url: String) {
-                    address.setText(url)
+                    val tabId = tabViews.entries.firstOrNull { it.value === view }?.key
+                    if (tabId == activeTabId) address.setText(url)
                     val title = view.title?.take(120)?.ifBlank { url } ?: url
-                    tabTitles[tabViews.entries.firstOrNull { it.value === view }?.key ?: activeTabId] = title
-                    pageStatus.text = title
+                    if (tabId != null) tabTitles[tabId] = title
+                    if (tabId == activeTabId) pageStatus.text = title
                     renderTabStrip()
                 }
             }
@@ -170,7 +170,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     return@DownloadListener
                 }
                 val fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    .replace(Regex("[\\\\\\\\/:*?\\\"<>|]"), "_")
+                    .replace(Regex("[\\\\/:*?\\\"<>|]"), "_")
                     .take(120)
                     .ifBlank { "download" }
                 AlertDialog.Builder(this@KayaBrowserAgentActivity)
@@ -193,8 +193,6 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     }
                     .show()
             })
-        }
-
         }
     }
 
