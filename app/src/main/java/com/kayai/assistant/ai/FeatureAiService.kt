@@ -73,6 +73,12 @@ object FeatureAiService {
         val plan = KayAiAgentPlanner.plan(cleanInput)
 
         val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory)
+        val taskKind = KayaTaskTemplates.kind(cleanInput)
+        if (taskKind != KayaTaskTemplates.Kind.GENERIC) {
+            webSources.take(8).forEach { source ->
+                KayaResultStore.add(appContext, taskKind.name, source.title, source.snippet, source.url)
+            }
+        }
         // Cancellation is cooperative: the HTTP layer disconnects the socket on cancel, and we
         // must never run actions or persist chat turns for an interrupted/stale voice turn.
         coroutineContext.ensureActive()

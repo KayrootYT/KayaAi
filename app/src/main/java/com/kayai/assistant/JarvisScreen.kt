@@ -395,6 +395,19 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             if (reply.isNotBlank()) GlassCard(Modifier.fillMaxWidth(), corner = 20.dp, strong = true) {
                 Text(reply, Modifier.fillMaxWidth().padding(16.dp), color = colors.onSurface, lineHeight = 22.sp)
             }
+            val taskCards = remember(taskTick) { com.kayai.assistant.ai.KayaResultStore.all(context).take(8) }
+            if (taskCards.isNotEmpty()) {
+                Text("Shopping / Trip options", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                taskCards.forEach { card ->
+                    GlassCard(Modifier.fillMaxWidth(), corner = 16.dp) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(card.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (card.subtitle.isNotBlank()) Text(card.subtitle, color = muted, fontSize = 10.sp, maxLines = 3)
+                            Text(card.kind.uppercase(), color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
             if (trace.isNotBlank()) Text(trace, color = muted, fontSize = 12.sp)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
