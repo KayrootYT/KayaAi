@@ -205,6 +205,33 @@ object KayAiActionEngine {
                             notes += "Screen scroll nahi ho payi."
                         }
                     }
+                    "FIND_UI" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val snapshot = svc?.captureUiSnapshot().orEmpty()
+                        if (snapshot.isBlank()) {
+                            completed = false
+                            notes += "Visible UI tree nahi mila. Accessibility permission ya screen awareness check karo."
+                        } else {
+                            KayaScreenTaskState.verify("UI snapshot captured: ${snapshot.lines().size} visible nodes")
+                            notes += snapshot.take(2_800)
+                        }
+                    }
+                    "LONG_PRESS" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val parts = action.payload.split(",").map { it.trim().toIntOrNull() }
+                        val ok = parts.size >= 2 && parts[0] != null && parts[1] != null &&
+                            svc?.longPressAt(parts[0]!!, parts[1]!!) == true
+                        if (ok) notes += "Long press gesture dispatched."
+                        else { completed = false; notes += "Long press nahi hua; coordinates, Accessibility aur app allowlist check karo." }
+                    }
+                    "SWIPE" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val parts = action.payload.split(",").map { it.trim().toLongOrNull() }
+                        val ok = parts.size in 4..5 && parts.take(4).all { it != null } &&
+                            svc?.swipe(parts[0]!!.toInt(), parts[1]!!.toInt(), parts[2]!!.toInt(), parts[3]!!.toInt(), parts.getOrNull(4) ?: 320L) == true
+                        if (ok) notes += "Swipe gesture dispatched."
+                        else { completed = false; notes += "Swipe nahi hua; valid in-screen coordinates aur app allowlist check karo." }
+                    }
                     "WAIT" -> {
                         val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
                             ?.coerceIn(100L, 10_000L) ?: 1000L
