@@ -13,17 +13,31 @@ class KayaScreenAgentPolicyTest {
     }
 
     @Test
-    fun sensitiveAppsRemainBlockedEvenWhenAllowlisted() {
+    fun knownPaymentPackagesAreBlockedEvenWhenAllowlisted() {
         val allowEverything = setOf(
             "com.phonepe.app",
             "com.google.android.apps.nbu.paisa.user",
+            "com.google.android.apps.nipona",
+            "com.google.android.apps.googlepay",
+            "com.paytm.android.app",
             "com.example.wallet",
             "com.whatsapp"
         )
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.phonepe.app", allowEverything))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.google.android.apps.nbu.paisa.user", allowEverything))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.example.wallet", allowEverything))
+        listOf(
+            "com.phonepe.app",
+            "com.google.android.apps.nbu.paisa.user",
+            "com.google.android.apps.nipona",
+            "com.google.android.apps.googlepay",
+            "com.paytm.android.app",
+            "com.example.wallet"
+        ).forEach { packageName ->
+            assertFalse("$packageName must remain blocked", KayaScreenAgentPolicy.canAutomate(packageName, allowEverything))
+        }
         assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", allowEverything))
+    }
+
+    @Test
+    fun financeAppsAreBlockedByVisibleAppLabelToo() {
         assertFalse(
             KayaScreenAgentPolicy.canAutomate(
                 "com.example.finance",
@@ -31,5 +45,11 @@ class KayaScreenAgentPolicyTest {
                 "My Bank Account"
             )
         )
+    }
+
+    @Test
+    fun sensitivePackageMatchingIsCaseInsensitiveAndRejectsBlankNames() {
+        assertTrue(KayaScreenAgentPolicy.isSensitivePackage("COM.GOOGLE.ANDROID.APPS.NBU.PAISA.USER"))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("   ", setOf("   ")))
     }
 }
