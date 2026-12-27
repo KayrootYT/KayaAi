@@ -25,7 +25,7 @@ object KayaTaskTemplates {
     fun kind(request: String): Kind {
         val q = request.lowercase()
         return when {
-            listOf("shop", "shopping", "buy", "product", "order", "खरीद", "shopping").any { it in q } -> Kind.SHOPPING
+            listOf("shop", "shopping", "buy", "purchase", "find", "search", "compare", "product", "order", "खरीद").any { it in q } -> Kind.SHOPPING
             listOf("trip", "travel", "vacation", "hotel", "flight", "itinerary", "यात्रा", "ट्रिप", "टूर").any { it in q } -> Kind.TRIP
             else -> Kind.GENERIC
         }
