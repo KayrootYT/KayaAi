@@ -16,7 +16,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
-import androidx.core.content.ContextCompat
 import android.os.Environment
 import android.graphics.Color
 import android.view.Gravity
@@ -47,7 +46,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(9, 15, 29))
         }
         address = EditText(this).apply {
-            singleLine = true
+            setSingleLine(true)
             hint = "Website URL ya search"
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
@@ -109,7 +108,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         root.addView(address, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         root.addView(controls, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         root.addView(pageStatus, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(webView, LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(webView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         setContentView(root)
     }
