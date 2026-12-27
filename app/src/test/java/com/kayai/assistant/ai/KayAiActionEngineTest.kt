@@ -1,6 +1,7 @@
 package com.kayai.assistant.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,5 +165,22 @@ class KayAiActionEngineTest {
         assertEquals("Delhi to Mumbai flight", result.actions[1].payload)
         assertEquals("CLICK_POINT", result.actions[2].type)
         assertEquals("540,1200", result.actions[2].payload)
+    }
+
+    @Test
+    fun dashboardCanPauseResumeAndStopTask() {
+        KayaScreenTaskState.clear()
+        KayaScreenTaskState.start("Open a public website", 2)
+        KayaScreenTaskState.pause()
+        assertEquals("Paused", KayaScreenTaskState.snapshot().status)
+        assertTrue(KayaScreenTaskState.snapshot().paused)
+
+        KayaScreenTaskState.resume()
+        assertEquals("Running", KayaScreenTaskState.snapshot().status)
+        assertFalse(KayaScreenTaskState.snapshot().paused)
+
+        KayaScreenTaskState.cancel()
+        assertEquals("Stopped", KayaScreenTaskState.snapshot().status)
+        assertTrue(KayaScreenTaskState.cancelled)
     }
 }
