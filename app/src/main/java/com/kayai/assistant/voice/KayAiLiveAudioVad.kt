@@ -173,7 +173,11 @@ class KayAiLiveAudioVad(
             return
         }
         val rms = sqrt(frame.sumOf { it.toDouble() * it.toDouble() } / frame.size.coerceAtLeast(1))
-        onLevel((rms / 5_000.0).coerceIn(0.0, 1.0).toFloat())
+        if (echoGate.isSpeaking()) {
+            onLevel(0f)
+        } else {
+            onLevel((rms / 5_000.0).coerceIn(0.0, 1.0).toFloat())
+        }
         val confidence = KayaSpeechConfidence.analyze(frame).confidence
         val speechLike = confidence >= KayaSpeechConfidence.MIN_CONFIDENCE
         val now = android.os.SystemClock.elapsedRealtime()

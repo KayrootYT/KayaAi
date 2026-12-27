@@ -48,6 +48,15 @@ class KayaEchoGateTest {
     }
 
     @Test
+    fun ownVoiceEchoWithHighConfidenceRemainsIgnored() {
+        val gate = KayaEchoGate()
+        gate.setTtsActive(true, 0L)
+        repeat(40) { index ->
+            assertEquals(KayaEchoGate.Decision.IGNORE, gate.observe(2_000.0, 20L + index * 20L, speechConfidence = 0.72f))
+        }
+    }
+
+    @Test
     fun positiveSpeechRunResetsWhenEchoDrops() {
         val gate = KayaEchoGate(frameMs = 20L, calibrateFromMs = 60L, guardMs = 320L, speechStartFrames = 4)
         gate.setTtsActive(true, 0L)

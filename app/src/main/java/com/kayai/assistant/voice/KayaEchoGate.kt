@@ -17,12 +17,12 @@ import kotlin.math.max
 class KayaEchoGate(
     private val frameMs: Long = 20L,
     private val calibrateFromMs: Long = 60L,
-    private val guardMs: Long = 320L,
-    private val releaseMs: Long = 220L,
-    private val minRms: Double = 520.0,
+    private val guardMs: Long = 800L,
+    private val releaseMs: Long = 900L,
+    private val minRms: Double = 900.0,
     private val echoFloorFactor: Double = 1.9,
     private val loudBargeRms: Double = 3800.0,
-    private val speechStartFrames: Int = 4,
+    private val speechStartFrames: Int = 8,
 ) {
     enum class Decision { IGNORE, TRACK, BARGE_IN }
 
@@ -89,7 +89,7 @@ class KayaEchoGate(
             calibratedFrames = 1
         }
         val threshold = max(minRms, echoFloor * echoFloorFactor)
-        val confidentSpeech = speechConfidence.isFinite() && speechConfidence >= 0.58f
+        val confidentSpeech = speechConfidence.isFinite() && speechConfidence >= 0.68f
         val loudEscape = confidentSpeech && speechConfidence >= 0.70f && rms >= loudBargeRms && rms >= max(minRms, echoFloor * 1.15)
         if (loudEscape) {
             // A clearly loud user voice over TTS must interrupt immediately, not wait for a run.
