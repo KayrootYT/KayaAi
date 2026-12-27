@@ -73,23 +73,8 @@ data class KayaTaskPlan(
     val task: String,
     val steps: List<KayaAgentStep>,
 ) {
-    /** Execution layers: step depth = 1 + max(depth of dependencies). Same layer = parallel. */
-    fun layers(): List<List<KayaAgentStep>> {
-        val byId = steps.associateBy { it.id }
-        val depth = mutableMapOf<String, Int>()
-        fun depthOf(id: String, visiting: MutableSet<String>): Int {
-            depth[id]?.let { return it }
-            if (id in visiting) return 0
-            visiting.add(id)
-            val deps = byId[id]?.dependsOn.orEmpty()
-            val d = if (deps.isEmpty()) 0 else 1 + deps.maxOf { depthOf(it, visiting) }
-            visiting.remove(id)
-            depth[id] = d
-            return d
-        }
-        steps.forEach { depthOf(it.id, mutableSetOf()) }
-        return steps.groupBy { depth[it.id] ?: 0 }.toSortedMap().values.toList()
-    }
+    /** Execution layers are produced only after strict DAG validation. */
+    fun layers(): List<List<KayaAgentStep>> = KayaTaskPlanPolicy.validate(this).requireValid()
 }
 
 sealed interface KayaAgentEvent {
@@ -189,7 +174,7 @@ object KayaAgentOrchestrator {
         return KayaTaskPlan(task = task, steps = steps)
     }
 
-    fun plan(task: String): KayaTaskPlan {
+    private fun buildPlan(task: String): KayaTaskPlan {
         if (isGroupAddress(task)) return groupPlan(task)
         matchedAgents(task).singleOrNull()?.let { return addressedPlan(task, it) }
         val t = task.lowercase(Locale.ROOT)
@@ -245,6 +230,13 @@ object KayaAgentOrchestrator {
             dependsOn = voiceDeps,
         )
         return KayaTaskPlan(task = task, steps = steps)
+    }
+
+    /** Public planning boundary: reject malformed, cyclic or oversized plans before execution. */
+    fun plan(task: String): KayaTaskPlan {
+        val candidate = buildPlan(task)
+        KayaTaskPlanPolicy.validate(candidate).requireValid()
+        return candidate
     }
 
     suspend fun execute(
