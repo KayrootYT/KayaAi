@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.widget.Toast
 import android.provider.Settings
 
 /**
@@ -32,6 +33,7 @@ object KayaDeviceController {
         return runCatching {
             Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
             Settings.System.putInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
+            Toast.makeText(context.applicationContext, "Brightness: $pct%", Toast.LENGTH_SHORT).show()
             "Brightness $pct percent kar di."
         }.getOrElse { "Brightness set nahi ho payi: ${it.message}" }
     }
@@ -85,6 +87,7 @@ object KayaDeviceController {
         val level = (max * pct + 50) / 100
         return runCatching {
             audio.setStreamVolume(androidStream, level, AudioManager.FLAG_SHOW_UI)
+            Toast.makeText(context.applicationContext, "Volume: $pct%", Toast.LENGTH_SHORT).show()
             "${stream.name.lowercase()} volume $pct percent kar diya."
         }.getOrElse { "Volume set nahi ho paya: ${it.message}" }
     }

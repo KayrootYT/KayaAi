@@ -156,6 +156,11 @@ internal object PhoneActionDispatcher {
         listOf("hey kaya ", "ok kaya ", "hi kaya ", "kaya ", "zara ", "jara ", "please ", "bhai ", "yaar ")
             .forEach { prefix -> if (clean.startsWith(prefix)) clean = clean.removePrefix(prefix).trim() }
 
+        // ---- Instant conversational self-check (no network/AI call) ----
+        if (listOf("sun pa rahi ho", "sun rahi ho", "kya sun pa rahi", "can you hear me", "hello kaya", "namaste kaya").any { it in clean }) {
+            return PhoneCommandResult(true, "Haan, main sun rahi hoon. Bolo, kya karna hai?")
+        }
+
         // ---- Payment safety guard (Module 19): never ask for or handle secrets/payments ----
         if (KayaDeviceCommands.isPaymentSecretRequest(clean)) {
             return PhoneCommandResult(
@@ -346,7 +351,7 @@ internal object PhoneActionDispatcher {
 
         // Battery, Time, Date (instant local answers).
         if (
-            listOf("phone temperature", "mobile temperature", "battery temperature",
+            listOf("phone temperature", "mobile temperature", "battery temperature", "temperature kitna", "aaj temperature", "तापमान कितना", "कितना तापमान",
                 "फोन का तापमान", "मोबाइल का तापमान", "बैटरी का तापमान").any { it in clean }
         ) {
             val intent = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -363,7 +368,10 @@ internal object PhoneActionDispatcher {
             val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             return PhoneCommandResult(true, if (pct in 0..100) "Abhi phone mein $pct percent battery hai." else "Battery level check nahi ho paya.")
         }
-        if (clean in setOf("time kya hua", "kitne baje hain", "kitna time hua", "time batao", "what time is it", "टाइम क्या हुआ", "कितने बजे हैं", "समय क्या हुआ")) {
+        if (
+            clean in setOf("time kya hua", "kitne baje hain", "kitna time hua", "time batao", "what time is it", "टाइम क्या हुआ", "कितने बजे हैं", "समय क्या हुआ") ||
+            Regex("(?:abhi|currently)?\\s*(?:time|samay|समय|बजे).*?(?:bata|batao|kitna|kya)").containsMatchIn(clean)
+        ) {
             val now = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
             return PhoneCommandResult(true, "Abhi $now ho rahe hain.")
         }
