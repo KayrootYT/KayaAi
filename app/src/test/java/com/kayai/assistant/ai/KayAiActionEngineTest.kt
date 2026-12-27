@@ -35,6 +35,17 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesBrowserWorkflowActions() {
+        val result = KayAiActionEngine.parse(
+            "Browser khol raha hoon. [[KAYA_ACTION:OPEN_URL:https://www.google.com]] [[KAYA_ACTION:BROWSER_SEARCH:Delhi Mumbai flight]]"
+        )
+        assertEquals(2, result.actions.size)
+        assertEquals("OPEN_URL", result.actions[0].type)
+        assertEquals("https://www.google.com", result.actions[0].payload)
+        assertEquals("BROWSER_SEARCH", result.actions[1].type)
+    }
+
+    @Test
     fun paymentAndSecretTasksRequireConfirmation() {
         assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("place order and pay now"))
         assertEquals(KayaTaskSafety.Risk.CONFIRMATION_REQUIRED, KayaTaskSafety.classify("enter OTP"))

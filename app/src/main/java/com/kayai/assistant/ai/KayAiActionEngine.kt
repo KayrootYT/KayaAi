@@ -28,6 +28,8 @@ object KayAiActionEngine {
     fun instructions(): String = """
         Phone control & self-learning action tags (use ONLY when the user genuinely asks for an action or shares a lasting personal fact/preference):
         - Open any app: [[KAYA_ACTION:OPEN_APP:WhatsApp]]
+        - Open an HTTPS page in the browser: [[KAYA_ACTION:OPEN_URL:https://example.com]]
+        - Search in the browser: [[KAYA_ACTION:BROWSER_SEARCH:flight Delhi Mumbai 25 January]]
         - Set alarm (24h HH:mm): [[KAYA_ACTION:SET_ALARM:07:30:Wake up]]
         - Save reminder (minutes from now): [[KAYA_ACTION:REMINDER:15:Drink water]]
         - Dial/call contact or number: [[KAYA_ACTION:CALL:Mummy]]
@@ -88,6 +90,23 @@ object KayAiActionEngine {
                     "OPEN_APP" -> {
                         val res = PhoneActionDispatcher.execute(context, "open ${action.payload}")
                         if (res.message.isNotBlank()) notes += res.message
+                    }
+                    "OPEN_URL", "BROWSER_SEARCH" -> {
+                        val safeUrl = if (action.type == "BROWSER_SEARCH") {
+                            "https://www.google.com/search?q=" + java.net.URLEncoder.encode(action.payload.take(240), Charsets.UTF_8.name())
+                        } else action.payload.trim()
+                        val uri = runCatching { java.net.URI(safeUrl) }.getOrNull()
+                        val allowed = uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()
+                        if (!allowed) {
+                            notes += "Unsafe URL blocked. Sirf HTTPS URL/browser search allowed hai."
+                            continue
+                        }
+                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(safeUrl))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        val opened = runCatching { context.startActivity(intent); true }.getOrDefault(false)
+                        notes += if (opened) {
+                            "Browser page khol di gayi: ${uri.host}"
+                        } else "Browser page nahi khul payi."
                     }
                     "SET_ALARM" -> {
                         val parts = action.payload.split(":", limit = 3)
@@ -256,6 +275,7 @@ object KayAiActionEngine {
         fun has(vararg words: String) = words.any { it in q }
         return when (action.type) {
             "OPEN_APP" -> has("open", "khol", "launch", "start", "app")
+            "OPEN_URL", "BROWSER_SEARCH" -> has("open", "search", "browse", "browser", "kholo", "खोलो", "खोज")
             "SET_ALARM" -> has("alarm", "अलार्म", "wake", "uth")
             "REMINDER" -> has("remind", "reminder", "याद दिला")
             "CALL" -> has("call", "phone", "dial", "कॉल", "फोन")
