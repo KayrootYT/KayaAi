@@ -261,7 +261,13 @@ class KayAiAccessibilityService : AccessibilityService() {
         val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (field.isPassword) return false
         val args = Bundle()
-        return field.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER, args)
+        if (field.performAction(AccessibilityNodeInfo.ACTION_CLICK, args)) return true
+        var target = field.parent
+        while (target != null) {
+            if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            target = target.parent
+        }
+        return false
     }
 
     fun typeText(text: String): Boolean {
