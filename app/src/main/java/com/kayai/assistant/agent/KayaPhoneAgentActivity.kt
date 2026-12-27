@@ -89,6 +89,7 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var command by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("Hindi ya English mein phone command likho. Message/call jaise actions pe confirmation zaroori hai.") }
+    var confirmationPending by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         result = if (granted) "Permission user ne allow kar di." else "Permission allow nahi hui. Android Settings se kabhi bhi badal sakte ho."
@@ -185,11 +186,20 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
                             val response = runCatching { PhoneActionDispatcher.execute(context, input) }
                                 .getOrElse { com.kayai.assistant.PhoneCommandResult(true, "Command fail hui: ${it.message ?: "unknown error"}") }
                             result = response.message
+                            confirmationPending = com.kayai.assistant.PhoneControl.hasPendingConfirmation()
                             command = ""
                             refresh++
                         }
                     }, enabled = command.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Run phone command") }
                     Text(result, fontSize = 13.sp)
+                    if (confirmationPending) {
+                        Text(
+                            "Confirmation pending • 60 seconds ke andar exact 'haan' se hi SMS/WhatsApp send hoga. 'Nahi' cancel karega; naya command purani approval hata dega.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Text("Confirmation pending ho to 'haan' / 'nahi' isi console mein bhejo. Kaya khud se message ya payment submit nahi karegi.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
