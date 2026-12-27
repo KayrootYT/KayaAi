@@ -6,6 +6,11 @@ object KayaAgentLoop {
     const val MAX_ACTIONS_PER_CYCLE = 12
     const val MAX_TASK_MS = 10 * 60 * 1000L
 
+    fun isInterruptCommand(command: String): Boolean {
+        val q = command.lowercase()
+        return listOf("stop", "ruko", "रुको", "cancel", "band karo", "काट दो", "interrupt").any { it in q }
+    }
+
     fun shouldContinue(cycle: Int, startedAtMs: Long, nowMs: Long, cancelled: Boolean): Boolean {
         if (cancelled) return false
         if (cycle >= MAX_CYCLES) return false

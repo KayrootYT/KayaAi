@@ -1,0 +1,21 @@
+# KayaAI final physical-device test checklist
+
+- Install APK as update, never uninstall existing install.
+- Grant microphone, notifications, overlay and battery-exemption permissions.
+- Enable KayAI Accessibility, Screen Awareness, and per-app Screen Agent allow switches.
+- Test navigation/minimize/screen-off and overlay handoff.
+- Test breathing pauses, wake word and barge-in.
+- Test text mode without TTS and voice mode with TTS.
+- Test phone voice, Gemini TTS, Sarvam TTS and training voice activation/deactivation.
+- Test HTTPS browser open/search on Chrome/Samsung Internet.
+- Test shopping search, result cards and checkout URL blocking.
+- Test trip search, dates/origin/destination/people/budget, itinerary review and booking blocking.
+- Test coordinate tap at 0.5 normalized and physical pixels.
+- Test scroll, text typing and target verification.
+- Stop task by voice (ruko/stop), notification Stop and overlay Exit.
+- Enter CAPTCHA/login/payment/PIN/OTP/CVV page; verify task stops and asks for user action.
+- Verify sensitive package capture and screen actions are blocked.
+- Rotate screen and test screen size/DPI.
+- Force-stop/Android process restart and task restore behavior.
+- Verify OEM battery/background restrictions and foreground notification behavior.
+- Verify payment, send money and final booking require explicit user approval and never enter secrets.

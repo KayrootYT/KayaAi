@@ -174,15 +174,16 @@ object KayAiActionEngine {
                         else notes += "Screen par '${action.payload}' icon nahi mila."
                     }
                     "CLICK_POINT" -> {
-                        val parts = action.payload.split(',', limit = 2).map { it.trim().toIntOrNull() }
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (parts.size != 2 || parts.any { it == null }) {
+                        val metrics = context.resources.displayMetrics
+                        val point = KayaFinalSafety.normalizeCoordinate(action.payload, metrics.widthPixels, metrics.heightPixels)
+                        if (point == null) {
                             notes += "Invalid screen coordinate."
                         } else if (svc == null) {
                             notes += "Screen tap ke liye Accessibility ON karo."
                         } else if (!svc.isScreenAgentReady()) {
                             notes += "Screen Agent OFF hai. Settings mein ise ON karo."
-                        } else if (svc.tapAt(parts[0]!!, parts[1]!!)) {
+                        } else if (svc.tapAt(point.first, point.second)) {
                             notes += "Screen point tapped."
                         } else {
                             notes += "Screen point tap nahi ho paya."
@@ -238,6 +239,12 @@ object KayAiActionEngine {
                     "VERIFY_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         val contextText = svc?.captureScreenContext(4_000).orEmpty()
+                        if (KayaFinalSafety.mustStop(contextText)) {
+                            completed = false
+                            KayaScreenTaskState.requireConfirmation("Sensitive or commitment screen detected. User confirmation/login/CAPTCHA required.")
+                            notes += "Task stopped: login/CAPTCHA/secret/booking/payment screen detected."
+                            continue
+                        }
                         val visible = contextText.contains(action.payload, ignoreCase = true)
                         if (visible) {
                             KayaScreenTaskState.verify("Verified visible text: ${action.payload.take(80)}")

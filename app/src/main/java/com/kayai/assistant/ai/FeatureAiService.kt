@@ -64,6 +64,17 @@ object FeatureAiService {
         val cleanInput = userText.trim()
         require(cleanInput.isNotEmpty()) { "Message cannot be empty." }
         val appContext = context.applicationContext
+        if (KayaAgentLoop.isInterruptCommand(cleanInput)) {
+            KayaScreenTaskState.cancel()
+            KayaScreenTaskState.persist(appContext)
+            if (persistToChatStore) ChatStore(appContext).append(StoredMessage(System.currentTimeMillis(), cleanInput, true, System.currentTimeMillis()))
+            return KayaConversationReply(
+                text = "Current screen task stop kar diya.",
+                style = KayAiSpeechStyle.NEUTRAL,
+                plan = KayAiAgentPlanner.plan(cleanInput),
+                durationMs = 0L,
+            )
+        }
         val chatStore = ChatStore(appContext)
         val priorHistory = chatStore.load().takeLast(20).map { msg ->
             GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))

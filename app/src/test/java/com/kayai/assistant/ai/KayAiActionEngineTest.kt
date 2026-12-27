@@ -67,6 +67,15 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun finalSafetyNormalizesCoordinatesAndStopsSensitiveScreens() {
+        assertEquals(540 to 1200, KayaFinalSafety.normalizeCoordinate("540,1200", 1080, 2400))
+        assertEquals(540 to 1200, KayaFinalSafety.normalizeCoordinate("0.5,0.5", 1080, 2400))
+        assertTrue(KayaFinalSafety.mustStop("Please complete CAPTCHA"))
+        assertTrue(KayaFinalSafety.mustStop("Payment checkout"))
+        assertTrue(!KayaFinalSafety.mustStop("Search results for Delhi hotels"))
+    }
+
+    @Test
     fun resultCardsBlockCheckoutAndRequireHttps() {
         assertTrue(KayaResultStore.isSafePublicResult("https://example.com/product/123"))
         assertTrue(!KayaResultStore.isSafePublicResult("http://example.com/product/123"))
@@ -78,6 +87,13 @@ class KayAiActionEngineTest {
         assertEquals(KayaTaskTemplates.Kind.SHOPPING, KayaTaskTemplates.kind("find a red shoe under 3000 rupees"))
         assertEquals(KayaTaskTemplates.Kind.TRIP, KayaTaskTemplates.kind("plan Goa trip for 5 days"))
         assertTrue(KayaTaskTemplates.missingTrip("goa trip").contains("origin") || KayaTaskTemplates.missingTrip("goa trip").contains("dates"))
+    }
+
+    @Test
+    fun voiceInterruptCommandsStopTheLoop() {
+        assertTrue(KayaAgentLoop.isInterruptCommand("ruko screen task"))
+        assertTrue(KayaAgentLoop.isInterruptCommand("stop this task"))
+        assertTrue(!KayaAgentLoop.isInterruptCommand("continue shopping search"))
     }
 
     @Test
