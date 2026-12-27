@@ -34,6 +34,7 @@ object KayaBankingApps {
         "com.phonepe.app" to (KayaBankingCategory.UPI to "PhonePe"),
         "com.paytm.android.app" to (KayaBankingCategory.UPI to "Paytm"),
         "com.google.android.apps.nipona" to (KayaBankingCategory.UPI to "Google Pay"),
+        "com.google.android.apps.nbu.paisa.user" to (KayaBankingCategory.UPI to "Google Pay"),
         "com.google.android.apps.googlepay" to (KayaBankingCategory.UPI to "Google Pay"),
         "com.amazon.mShop.android.shopping" to (KayaBankingCategory.WALLET to "Amazon (Pay)"),
         "in.amazon.mShop.android.shopping" to (KayaBankingCategory.WALLET to "Amazon (Pay)"),
