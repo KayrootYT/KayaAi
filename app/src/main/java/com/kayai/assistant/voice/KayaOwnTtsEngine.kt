@@ -381,15 +381,13 @@ class KayaOwnTtsEngine(context: Context) {
          * is only used when the user explicitly selects it in Voice Studio.
          */
         fun resolveBackend(prefs: SharedPreferences): String {
-            val alreadyMigrated = prefs.getBoolean(KEY_TTS_DEFAULT_OWN_V1, false)
-            val resolved = migratedDefault(prefs.getString(KEY_BACKEND, null), alreadyMigrated)
-            if (!alreadyMigrated) {
-                prefs.edit()
-                    .putString(KEY_BACKEND, resolved)
-                    .putBoolean(KEY_TTS_DEFAULT_OWN_V1, true)
-                    .apply()
-            }
-            return resolved
+            // Phase 8 policy: all legacy cloud/server/device TTS selections are migrated
+            // to Kaya's on-device engine. AI brain providers remain independent of TTS.
+            prefs.edit()
+                .putString(KEY_BACKEND, VALUE_OWN)
+                .putBoolean(KEY_TTS_DEFAULT_OWN_V1, true)
+                .apply()
+            return VALUE_OWN
         }
         fun isBackendEnabled(prefs: SharedPreferences, backend: String = resolveBackend(prefs)): Boolean =
             prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_OWN)
