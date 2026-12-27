@@ -4,10 +4,11 @@ package com.kayai.assistant
 internal object PhoneConfirmationPolicy {
     enum class Reply { CONFIRM, CANCEL, OTHER, EXPIRED }
 
+    // Sending requires an unambiguous affirmative reply; acknowledgements such as
+    // "ok" / "theek hai" and imperatives such as "bhejo" are deliberately not approval.
     private val confirmations = setOf(
-        "haan", "ha", "haa", "yes", "yup", "sure", "bhejo", "bhej do", "bhej de",
-        "kar do", "kardo", "theek hai", "thik hai", "ok", "okay", "bilkul",
-        "हाँ", "हां", "हा", "बिल्कुल", "ठीक है", "भेजो", "भेज दो", "भेज दे", "कर दो"
+        "haan", "ha", "haa", "yes", "yup", "sure", "bilkul",
+        "हाँ", "हां", "हा", "बिल्कुल"
     )
     private val cancellations = setOf(
         "nahi", "na", "no", "nope", "cancel", "ruko", "mat bhejo", "rehne do",
