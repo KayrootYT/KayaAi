@@ -50,7 +50,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                 }
                 val status = result.getInt(result.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    val bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES))
+                    val bytes = result.getLong(result.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     val localUri = result.getString(result.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))
                     pageStatus.text = if (bytes > 0L && !localUri.isNullOrBlank()) {
                         "Download verified: $fileName ($bytes bytes)"
