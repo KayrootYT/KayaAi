@@ -4,14 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
-import android.view.View
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
@@ -22,8 +15,6 @@ import android.view.accessibility.AccessibilityNodeInfo
  * - Always controlled by the user in Android Accessibility Settings & Kaya Settings.
  */
 class KayAiAccessibilityService : AccessibilityService() {
-    private val markerHandler = Handler(Looper.getMainLooper())
-    private var touchMarker: View? = null
     @Volatile var currentPackageName: String = ""
         private set
     @Volatile var currentClassName: String = ""
@@ -44,7 +35,6 @@ class KayAiAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        markerHandler.post { touchMarker?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }; touchMarker = null }
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -156,7 +146,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
-        showTouchMarkerAt(x, y)
         return runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
@@ -224,7 +213,6 @@ class KayAiAccessibilityService : AccessibilityService() {
             hops++
         }
         if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
-            showTouchMarker(node)
             return true
         }
         // Fallback: tap center of node bounds with a quick gesture.
@@ -234,7 +222,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         return runCatching {
-            showTouchMarker(node)
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
     }
@@ -265,9 +252,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args).also {
-            if (it) showTouchMarker(field)
-        }
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
     }
 
     fun isScreenAgentReady(): Boolean {
@@ -276,44 +261,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (pkg.isBlank()) return true
         if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitivePackage(pkg)) return false
         return pkg.isBlank() || com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, pkg)
-    }
-
-    private fun showTouchMarker(node: AccessibilityNodeInfo) {
-        val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        if (bounds.isEmpty || !Settings.canDrawOverlays(this)) return
-        showTouchMarkerAt(bounds.centerX(), bounds.centerY())
-    }
-
-    private fun showTouchMarkerAt(px: Int, py: Int) {
-        if (!Settings.canDrawOverlays(this)) return
-        markerHandler.post {
-            val wm = getSystemService(WindowManager::class.java) ?: return@post
-            touchMarker?.let { runCatching { wm.removeView(it) } }
-            val dot = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(220, 255, 55, 75))
-                    setStroke(3, Color.WHITE)
-                }
-                contentDescription = "Kaya touched screen here"
-            }
-            val size = (22 * resources.displayMetrics.density).toInt().coerceAtLeast(16)
-            val params = WindowManager.LayoutParams(
-                size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                android.graphics.PixelFormat.TRANSLUCENT
-            ).apply {
-                x = px - size / 2
-                y = py - size / 2
-            }
-            runCatching { wm.addView(dot, params); touchMarker = dot }
-            markerHandler.removeCallbacksAndMessages(null)
-            markerHandler.postDelayed({
-                touchMarker?.let { runCatching { wm.removeView(it) } }
-                touchMarker = null
-            }, 700L)
-        }
     }
 
     private fun screenAwarenessAllowed(): Boolean =

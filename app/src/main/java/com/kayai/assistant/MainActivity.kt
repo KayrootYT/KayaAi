@@ -314,7 +314,7 @@ private fun KayAiApp() {
 @Composable
 private fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 4.dp)) {
         GlassCard(Modifier.fillMaxWidth(), corner = 32.dp, strong = true) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
@@ -340,7 +340,7 @@ private fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Uni
                                 ) else Modifier
                             )
                             .clickable { onSelect(item) }
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                            .padding(horizontal = 3.dp, vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
