@@ -1207,10 +1207,22 @@ private fun SettingsScreen(
             if (result.resultCode != android.app.Activity.RESULT_OK) {
                 Toast.makeText(context, "Screen sharing cancelled.", Toast.LENGTH_SHORT).show()
             } else {
-                val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
-                val projection = manager.getMediaProjection(result.resultCode, result.data ?: return@rememberLauncherForActivityResult)
-                com.kayai.assistant.device.KayaScreenCapture.setProjection(projection)
-                Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
+                val resultData = result.data ?: return@rememberLauncherForActivityResult
+                val serviceIntent = android.content.Intent(
+                    context,
+                    com.kayai.assistant.device.KayaScreenCaptureService::class.java
+                ).apply {
+                    action = com.kayai.assistant.device.KayaScreenCaptureService.ACTION_START
+                    putExtra(com.kayai.assistant.device.KayaScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(com.kayai.assistant.device.KayaScreenCaptureService.EXTRA_RESULT_DATA, resultData)
+                }
+                runCatching {
+                    context.startForegroundService(serviceIntent)
+                }.onSuccess {
+                    Toast.makeText(context, "Screen sharing allowed for this session.", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "Screen sharing could not start: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                }
             }
         }
         val hasA11y = remember {
