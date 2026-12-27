@@ -275,8 +275,7 @@ object KayaAgentOrchestrator {
                     // Visible pacing: agents walk into the Meeting Room and sit down first.
                     delay(3_000L)
                 }
-                val jobs = layer.map { step ->
-                    async(Dispatchers.IO) {
+                val completed = KayaAgentParallelRunner.run(layer) { step ->
                         // A worker must never run on fabricated/failed prerequisite output.
                         val blockedBy = KayaAgentExecutionPolicy.failedDependencies(step, results)
                         if (blockedBy.isNotEmpty()) {
@@ -340,9 +339,8 @@ object KayaAgentOrchestrator {
                                 step.id to completedResult
                             }
                         }
-                    }
                 }
-                jobs.awaitAll().forEach { (id, result) -> results[id] = result }
+                completed.forEach { (id, result) -> results[id] = result }
                 if (meetingStep != null) {
                     // Visible pacing: discussion stays on screen before anyone leaves.
                     delay(5_000L)
@@ -770,6 +768,8 @@ object KayaAgentOrchestrator {
                 results[step.id] = result
                 onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
                 result
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val msg = e.message?.take(180) ?: e.javaClass.simpleName
                 results[step.id] = "Kaam nahi ho paya: $msg"
