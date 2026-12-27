@@ -86,5 +86,5 @@ object KayaTaskHistory {
         .replace(Regex("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", RegexOption.IGNORE_CASE), "[email]")
         .replace(Regex("(?<!\\d)(?:\\+?91[- ]?)?[6-9]\\d{9}(?!\\d)"), "[phone]")
         .replace(Regex("\\b\\d{6}\\b"), "[code]")
-        .replace(Regex("(?i)(api[_ -]?key|token|password|otp)\\s*[:=]\\s*[^\\s,;]+"), "$1=[redacted]")
+        .replace(Regex("(?i)(api[_ -]?key|token|password|otp)\\s*[:=]\\s*[^\\s,;]+"), "\\$1=[redacted]")
 }
