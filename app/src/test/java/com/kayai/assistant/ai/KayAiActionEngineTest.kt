@@ -33,4 +33,18 @@ class KayAiActionEngineTest {
         assertEquals("Done", result.text)
         assertTrue(result.actions.isEmpty())
     }
+
+    @Test
+    fun parsesScreenAgentTargetingActions() {
+        val result = KayAiActionEngine.parse(
+            "Screen handle ho rahi hai. [[KAYA_ACTION:CLICK_DESCRIPTION:Search]] [[KAYA_ACTION:TYPE_TEXT:Delhi to Mumbai flight]] [[KAYA_ACTION:CLICK_POINT:540,1200]]"
+        )
+        assertEquals(3, result.actions.size)
+        assertEquals("CLICK_DESCRIPTION", result.actions[0].type)
+        assertEquals("Search", result.actions[0].payload)
+        assertEquals("TYPE_TEXT", result.actions[1].type)
+        assertEquals("Delhi to Mumbai flight", result.actions[1].payload)
+        assertEquals("CLICK_POINT", result.actions[2].type)
+        assertEquals("540,1200", result.actions[2].payload)
+    }
 }
