@@ -123,21 +123,20 @@ internal object PhoneControl {
             .trim()
         val p = pending
         if (p != null) {
-            val said = input.lowercase().trim().trimEnd('.', '!', '?', '।')
-            if (System.currentTimeMillis() - p.at > 60_000) pending = null
-            else if (said in setOf(
-                    "haan", "ha", "haa", "yes", "yup", "sure", "bhejo", "bhej do", "bhej de",
-                    "kar do", "kardo", "theek hai", "thik hai", "ok", "okay", "bilkul",
-                    "हाँ", "हां", "हा", "बिल्कुल", "ठीक है", "भेजो", "भेज दो", "भेज दे", "कर दो"
-                )) {
-                pending = null
-                return p.run()
-            } else if (said in setOf(
-                    "nahi", "na", "no", "nope", "cancel", "ruko", "mat bhejo", "rehne do",
-                    "नहीं", "ना", "मत भेजो", "रुको", "कैंसल", "रहने दो"
-                )) {
-                pending = null
-                return "Theek hai, cancel kar diya."
+            when (PhoneConfirmationPolicy.classify(input, p.at, System.currentTimeMillis())) {
+                PhoneConfirmationPolicy.Reply.CONFIRM -> {
+                    pending = null
+                    return p.run()
+                }
+                PhoneConfirmationPolicy.Reply.CANCEL -> {
+                    pending = null
+                    return "Theek hai, cancel kar diya."
+                }
+                PhoneConfirmationPolicy.Reply.EXPIRED -> pending = null
+                PhoneConfirmationPolicy.Reply.OTHER -> {
+                    // A new command must never inherit approval for an older message/call.
+                    pending = null
+                }
             }
         }
         when (input.lowercase().trim().trimEnd('.', '!', '?', '।')) {
