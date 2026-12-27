@@ -1691,13 +1691,13 @@ private fun OnlineAiModelsTab() {
                         voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
                         status = "Phone voice selected — internet/API key ki zaroorat nahi."
                     })
-                    GlassPill(label = "Kaya Offline (Under Training)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        if (!hasTrainedVoice) {
-                            status = "Apna (inbuilt) TTS Under Training hai - neural voice train nahi hui hai, isliye ye abhi DISABLED hai. Pehle Voice Studio mein apni awaaz train karo; tab tak Google Cloud (Default) chalega."
+                    GlassPill(label = "Kaya Training Voice (Separate)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
+                        selectedTts = KayaOwnTtsEngine.VALUE_OWN
+                        voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
+                        status = if (hasTrainedVoice) {
+                            "Training Voice selected — trained neural profile active hai."
                         } else {
-                            selectedTts = KayaOwnTtsEngine.VALUE_OWN
-                            voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_BACKEND, selectedTts).apply()
-                            status = "Kaya Offline TTS selected - trained neural voice active hai."
+                            "Training Voice selected — base voice abhi chalegi; training complete hone par isi mode mein trained voice use hogi."
                         }
                     })
                     GlassPill(label = "Google Gemini Cloud TTS", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
