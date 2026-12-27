@@ -22,28 +22,35 @@ object KayaScreenAgentPolicy {
     fun isSensitivePackage(packageName: String): Boolean =
         sensitiveTerms.any { it in packageName.lowercase() }
 
+    fun isSensitiveApp(packageName: String, appLabel: String = ""): Boolean =
+        isSensitivePackage(packageName) || KayaBankingApps.classify(packageName, appLabel) != null
+
+    private fun appLabel(context: Context, packageName: String): String = runCatching {
+        val info = context.packageManager.getApplicationInfo(packageName, 0)
+        context.packageManager.getApplicationLabel(info).toString()
+    }.getOrDefault("")
+
     fun setAllowed(context: Context, packageName: String, allowed: Boolean) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val set = prefs.getStringSet(ALLOW, emptySet()).orEmpty().toMutableSet()
-        if (allowed && !isSensitivePackage(packageName)) set.add(packageName.take(180))
+        if (allowed && !isSensitiveApp(packageName, appLabel(app, packageName))) set.add(packageName.take(180))
         else set.remove(packageName.take(180))
         prefs.edit().putStringSet(ALLOW, set).apply()
     }
 
+    fun allowedPackages(context: Context): Set<String> =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(ALLOW, emptySet()).orEmpty().toSet()
+
     /** Pure policy check shared by runtime enforcement and unit tests. */
-    fun canAutomate(packageName: String, allowedPackages: Set<String>): Boolean =
+    fun canAutomate(packageName: String, allowedPackages: Set<String>, appLabel: String = ""): Boolean =
         packageName.isNotBlank() &&
-            !isSensitivePackage(packageName) &&
+            !isSensitiveApp(packageName, appLabel) &&
             packageName in allowedPackages
 
-    fun isAllowed(context: Context, packageName: String): Boolean {
-        val allowed = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getStringSet(ALLOW, emptySet())
-            .orEmpty()
-        return canAutomate(packageName, allowed)
-    }
+    fun isAllowed(context: Context, packageName: String): Boolean =
+        canAutomate(packageName, allowedPackages(context), appLabel(context, packageName))
 
     fun record(context: Context, task: String, status: String, step: String) {
         val app = context.applicationContext
