@@ -761,6 +761,15 @@ object KayaAgentOrchestrator {
         val results = mutableMapOf<String, String>()
 
         suspend fun runWorker(step: KayaAgentStep): String {
+            val blockedBy = KayaAgentExecutionPolicy.failedDependencies(step, results)
+            if (blockedBy.isNotEmpty()) {
+                val reason = "Pichhle agent ka step fail hua: ${blockedBy.joinToString(", ")}"
+                val failure = KayaAgentExecutionPolicy.failureResult(reason)
+                results[step.id] = failure
+                onEvent(KayaAgentEvent.StepFailed(step, reason))
+                return failure
+            }
+
             onEvent(KayaAgentEvent.StepStarted(step))
             val startedAt = System.currentTimeMillis()
             return try {
@@ -772,9 +781,10 @@ object KayaAgentOrchestrator {
                 throw e
             } catch (e: Exception) {
                 val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                results[step.id] = "Kaam nahi ho paya: $msg"
+                val failure = KayaAgentExecutionPolicy.failureResult(msg)
+                results[step.id] = failure
                 onEvent(KayaAgentEvent.StepFailed(step, msg))
-                msg
+                failure
             }
         }
 
