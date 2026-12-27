@@ -7,6 +7,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,5 +39,32 @@ class KayaAgentParallelRunnerTest {
         withTimeout(2_000L) { allStarted.await() }
         job.cancelAndJoin()
         assertEquals(2, cancelledCount.get())
+    }
+
+    @Test
+    fun workerFailureCancelsItsRunningSibling() = runBlocking {
+        val siblingStarted = CompletableDeferred<Unit>()
+        val siblingCancelled = CompletableDeferred<Unit>()
+
+        try {
+            KayaAgentParallelRunner.run(listOf(1, 2)) { worker ->
+                if (worker == 1) {
+                    siblingStarted.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        siblingCancelled.complete(Unit)
+                    }
+                } else {
+                    withTimeout(2_000L) { siblingStarted.await() }
+                    throw IllegalStateException("worker failed")
+                }
+            }
+            fail("Expected worker failure to escape the parallel layer")
+        } catch (error: IllegalStateException) {
+            assertEquals("worker failed", error.message)
+        }
+
+        withTimeout(2_000L) { siblingCancelled.await() }
     }
 }
