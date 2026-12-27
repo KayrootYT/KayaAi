@@ -75,6 +75,15 @@ object FeatureAiService {
         val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory)
         val taskKind = KayaTaskTemplates.kind(cleanInput)
         if (taskKind != KayaTaskTemplates.Kind.GENERIC) {
+            val reviewLines = webSources.take(6).map { source ->
+                source.title.take(140) + if (source.snippet.isNotBlank()) " — " + source.snippet.take(180) else ""
+            }
+            KayaReviewStore.save(
+                appContext,
+                taskKind.name,
+                if (taskKind == KayaTaskTemplates.Kind.TRIP) "Trip plan review" else "Shopping comparison",
+                reviewLines.ifEmpty { listOf("Details reviewed. Final booking/order requires explicit confirmation.") }
+            )
             webSources.take(8).forEach { source ->
                 if (KayaResultStore.isSafePublicResult(source.url)) {
                     KayaResultStore.add(appContext, taskKind.name, source.title, source.snippet, source.url)

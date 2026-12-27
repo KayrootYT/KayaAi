@@ -395,6 +395,22 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             if (reply.isNotBlank()) GlassCard(Modifier.fillMaxWidth(), corner = 20.dp, strong = true) {
                 Text(reply, Modifier.fillMaxWidth().padding(16.dp), color = colors.onSurface, lineHeight = 22.sp)
             }
+            val taskReview = remember(taskTick) { com.kayai.assistant.ai.KayaReviewStore.latest(context) }
+            if (taskReview != null) {
+                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("${taskReview.kind} review", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(taskReview.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        taskReview.lines.forEach { line -> Text("• $line", color = muted, fontSize = 11.sp) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { com.kayai.assistant.ai.KayaReviewStore.clear(context); taskTick++ }, Modifier.weight(1f)) { Text("Clear") }
+                            Button(onClick = { com.kayai.assistant.ai.KayaReviewStore.approve(context); taskTick++ }, Modifier.weight(1f), enabled = !taskReview.approved) {
+                                Text(if (taskReview.approved) "Reviewed" else "Approve review")
+                            }
+                        }
+                    }
+                }
+            }
             val taskCards = remember(taskTick) { com.kayai.assistant.ai.KayaResultStore.all(context).take(8) }
             if (taskCards.isNotEmpty()) {
                 Text("Shopping / Trip options", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
