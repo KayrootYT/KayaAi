@@ -51,6 +51,10 @@ import com.kayai.assistant.device.KayaInstalledAppsScanner
 import com.kayai.assistant.device.KayaScreenAgentPolicy
 import com.kayai.assistant.normalizeThemeMode
 import com.kayai.assistant.notifications.NotificationEventStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import com.kayai.assistant.notifications.NotificationEventStore
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -139,6 +143,8 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
     val filteredApps = remember(apps, query) {
         apps.filter { query.isBlank() || it.label.contains(query, true) || it.packageName.contains(query, true) }.take(120)
     }
+    val recentNotifications = remember(refresh) { NotificationEventStore.all(context).take(20) }
+    val notificationTime = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -189,6 +195,30 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit) {
                     }, enabled = command.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Run phone command") }
                     Text(result, fontSize = 13.sp)
                     Text("Confirmation pending ho to 'haan' / 'nahi' isi console mein bhejo. Kaya khud se message ya payment submit nahi karegi.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Recent notification activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        OutlinedButton(onClick = {
+                            NotificationEventStore.clear(context)
+                            refresh++
+                        }, enabled = recentNotifications.isNotEmpty()) { Text("Clear") }
+                    }
+                    Text("Privacy: Kaya sirf app name, category aur time dikhati hai. Notification ka message, OTP ya image store nahi hota.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (recentNotifications.isEmpty()) {
+                        Text("Abhi koi notification metadata nahi hai. Notification Access enable karke baad mein Refresh karo.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        recentNotifications.forEach { event ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Text(event.appLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("${event.category} • ${notificationTime.format(Date(event.postedAt))}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    OutlinedButton(onClick = { refresh++ }, modifier = Modifier.fillMaxWidth()) { Text("Refresh notifications") }
                 }
             }
 
