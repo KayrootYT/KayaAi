@@ -28,7 +28,7 @@ class KayaScreenCaptureService : Service() {
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val resultData = intent?.let { readResultData(it) }
-        if (resultCode != RESULT_OK || resultData == null) {
+        if (resultCode != android.app.Activity.RESULT_OK || resultData == null) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
