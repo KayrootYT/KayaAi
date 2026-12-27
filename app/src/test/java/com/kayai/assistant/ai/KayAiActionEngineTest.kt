@@ -183,4 +183,17 @@ class KayAiActionEngineTest {
         assertEquals("Stopped", KayaScreenTaskState.snapshot().status)
         assertTrue(KayaScreenTaskState.cancelled)
     }
+
+    @Test
+    fun parsesComputerUseUiAndGestureActions() {
+        val result = KayAiActionEngine.parse(
+            "Screen inspect karo. [[KAYA_ACTION:FIND_UI:visible controls]] [[KAYA_ACTION:LONG_PRESS:540,1200]] [[KAYA_ACTION:SWIPE:540,1500,540,500,350]]"
+        )
+        assertEquals(3, result.actions.size)
+        assertEquals("FIND_UI", result.actions[0].type)
+        assertEquals("LONG_PRESS", result.actions[1].type)
+        assertEquals("540,1200", result.actions[1].payload)
+        assertEquals("SWIPE", result.actions[2].type)
+        assertEquals("540,1500,540,500,350", result.actions[2].payload)
+    }
 }
