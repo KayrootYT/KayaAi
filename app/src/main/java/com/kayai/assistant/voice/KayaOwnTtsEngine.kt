@@ -369,31 +369,34 @@ class KayaOwnTtsEngine(context: Context) {
         const val KEY_BASE_PITCH = "tts_base_pitch"
         const val KEY_BACKEND = "tts_backend"
         const val KEY_BACKEND_ENABLED = "tts_backend_enabled"
-        private const val KEY_TTS_DEFAULT_OWN_V1 = "tts_default_own_v1"
+        private const val KEY_TTS_RESTORE_PREVIOUS_V1 = "tts_restore_previous_v1"
 
-        /** Pure one-time migration rule: Kaya Own is the fresh-install and migration default. */
-        fun migratedDefault(current: String?, alreadyMigrated: Boolean): String =
-            if (!alreadyMigrated) VALUE_OWN else current ?: VALUE_OWN
-
-        /**
-         * Resolves the TTS backend, applying the one-time Google-Cloud default
-         * migration once. Kaya's own voice is under training/development, so it
-         * is only used when the user explicitly selects it in Voice Studio.
-         */
-        fun resolveBackend(prefs: SharedPreferences): String {
-            // Phase 8 policy: all legacy cloud/server/device TTS selections are migrated
-            // to Kaya's on-device engine. AI brain providers remain independent of TTS.
-            val backend = enforcedBackend(prefs.getString(KEY_BACKEND, null))
-            prefs.edit()
-                .putString(KEY_BACKEND, backend)
-                .putBoolean(KEY_TTS_DEFAULT_OWN_V1, true)
-                .apply()
-            return backend
+        /** Restore the pre-Shruti installed voice when an earlier rollout forced Kaya Own. */
+        fun migratedDefault(current: String?, alreadyMigrated: Boolean): String {
+            if (alreadyMigrated) return current ?: VALUE_DEVICE
+            return when (current) {
+                null, VALUE_OWN -> VALUE_DEVICE
+                else -> current
+            }
         }
 
-        fun enforcedBackend(previous: String?): String = VALUE_OWN
+        /** Keep the previously selected backend; never force a newly introduced TTS engine. */
+        fun resolveBackend(prefs: SharedPreferences): String {
+            val migrated = prefs.getBoolean(KEY_TTS_RESTORE_PREVIOUS_V1, false)
+            val current = prefs.getString(KEY_BACKEND, null)
+            val resolved = migratedDefault(current, migrated)
+            if (!migrated) {
+                prefs.edit()
+                    .putString(KEY_BACKEND, resolved)
+                    .putBoolean(KEY_TTS_RESTORE_PREVIOUS_V1, true)
+                    .putBoolean(KEY_BACKEND_ENABLED, true)
+                    .apply()
+            }
+            return resolved
+        }
+
         fun isBackendEnabled(prefs: SharedPreferences, backend: String = resolveBackend(prefs)): Boolean =
-            prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_OWN)
+            prefs.getBoolean(KEY_BACKEND_ENABLED, backend == VALUE_DEVICE)
 
         fun setBackendEnabled(prefs: SharedPreferences, enabled: Boolean) {
             prefs.edit().putBoolean(KEY_BACKEND_ENABLED, enabled).apply()

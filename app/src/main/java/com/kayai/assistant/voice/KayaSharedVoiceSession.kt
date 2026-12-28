@@ -561,6 +561,14 @@ class KayaSharedVoiceSession(
                     onState(KayaVoiceState.IDLE)
                     return@launch
                 }
+                val voicePrefs = app.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+                val selectedBackend = KayaOwnTtsEngine.resolveBackend(voicePrefs)
+                if (!KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedBackend)) {
+                    runCatching { vad?.setProcessing(false) }
+                    core.finishSpeaking(turn)
+                    onState(KayaVoiceState.IDLE)
+                    return@launch
+                }
                 onState(KayaVoiceState.SPEAKING)
                 runCatching { vad?.setTtsActive(true) }
                 val started = tts.speak(
@@ -571,18 +579,30 @@ class KayaSharedVoiceSession(
                     failed = { message ->
                         main.post {
                             if (active && !released && core.isCurrent(turn)) {
-                                // Keep the selected engine authoritative. Never silently
-                                // switch to Android's unrelated system voice on failure.
+                                // Restore the previously working installed voice if the
+                                // selected engine fails; do not switch to the Shruti model.
                                 tts.stop()
-                                runCatching { vad?.setTtsActive(false) }
-                                failSession("Kaya voice output fail hua: $message")
+                                scope.launch {
+                                    val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
+                                    main.post {
+                                        if (!active || released || !core.isCurrent(turn)) return@post
+                                        runCatching { vad?.setTtsActive(false) }
+                                        if (fallbackSpoken) onTtsFinished(turn)
+                                        else failSession("Purani installed voice bhi start nahi hui: $message")
+                                    }
+                                }
                             }
                         }
                     }
                 )
                 if (!started) {
                     runCatching { vad?.setTtsActive(false) }
-                    failSession("Kaya Own TTS start nahi hua. Voice Studio mein engine status check karo.")
+                    scope.launch {
+                        val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
+                        if (!active || released || !core.isCurrent(turn)) return@launch
+                        if (fallbackSpoken) onTtsFinished(turn)
+                        else failSession("Purani installed voice start nahi hui.")
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

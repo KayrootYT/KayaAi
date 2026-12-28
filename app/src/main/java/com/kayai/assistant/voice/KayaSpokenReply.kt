@@ -17,7 +17,10 @@ object KayaSpokenReply {
     suspend fun speak(context: Context, text: String): Boolean {
         val clean = text.trim().take(1_500)
         if (clean.isBlank()) return false
-        if (KayaOwnTtsEngine.isCloudQuotaCooling(context)) return false
+        val voicePrefs = context.applicationContext.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+        val selectedBackend = KayaOwnTtsEngine.resolveBackend(voicePrefs)
+        if (!KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedBackend)) return false
+        if (KayaOwnTtsEngine.isCloudQuotaCooling(context)) return speakDeviceOnly(context, clean)
         val engine = KayaOwnTtsEngine(context)
         val spoken = try {
             withTimeoutOrNull(60_000L) {
@@ -46,7 +49,9 @@ object KayaSpokenReply {
         } finally {
             engine.release()
         }
-        return spoken
+        // Restore the old installed Android voice as the safety fallback. This
+        // deliberately does not download, select, or invoke the Shruti model.
+        return spoken || speakDeviceOnly(context, clean)
     }
 
     /** Uses only Android's installed speech engine; never calls Gemini. */
