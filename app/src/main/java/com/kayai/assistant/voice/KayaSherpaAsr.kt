@@ -2,6 +2,7 @@ package com.kayai.assistant.voice
 
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
@@ -68,12 +69,31 @@ class KayaSherpaAsr private constructor(
                 n.endsWith(".onnx") && !n.contains("encoder") && !n.contains("decoder") && !n.contains("joiner")
             }
             val configs = mutableListOf<OfflineModelConfig>()
+            val moonshinePreprocessor = File(modelDir, "preprocess.onnx")
+            val moonshineEncoder = File(modelDir, "encode.onnx")
+            val moonshineUncachedDecoder = File(modelDir, "uncached_decode.onnx")
+            val moonshineCachedDecoder = File(modelDir, "cached_decode.onnx")
+            val isMoonshinePack = moonshinePreprocessor.isFile &&
+                moonshineEncoder.isFile &&
+                moonshineUncachedDecoder.isFile &&
+                moonshineCachedDecoder.isFile &&
+                File(modelDir, "tokens.txt").isFile
+            if (isMoonshinePack) {
+                configs += base().apply {
+                    moonshine = OfflineMoonshineModelConfig(
+                        preprocessor = moonshinePreprocessor.absolutePath,
+                        encoder = moonshineEncoder.absolutePath,
+                        uncachedDecoder = moonshineUncachedDecoder.absolutePath,
+                        cachedDecoder = moonshineCachedDecoder.absolutePath,
+                    )
+                }
+            }
             fun base() = OfflineModelConfig().apply {
                 this.tokens = tokens
                 numThreads = 2
                 provider = "cpu"
             }
-            if (encoder != null && decoder != null) {
+            if (!isMoonshinePack && encoder != null && decoder != null) {
                 // HuggingFace sherpa Whisper exports are an encoder+decoder pair
                 // with NO joiner file; transducer (zipformer) models have all three.
                 val whisperPair = joiner == null || encoder.contains("whisper", ignoreCase = true)
@@ -89,7 +109,7 @@ class KayaSherpaAsr private constructor(
                     }
                 }
             }
-            if (single != null) {
+            if (!isMoonshinePack && single != null) {
                 val name = single.name.lowercase()
                 when {
                     "paraformer" in name -> configs += base().apply {
