@@ -196,4 +196,12 @@ class KayAiActionEngineTest {
         assertEquals("SWIPE", result.actions[2].type)
         assertEquals("540,1500,540,500,350", result.actions[2].payload)
     }
+
+    @Test
+    fun recognizesHindiAndHinglishStopPhrasesWithoutSubstringFalsePositives() {
+        listOf("ruko zara", "ruk jao", "band kar do", "कृपया रुक जाओ", "बंद करो", "cancel kar do")
+            .forEach { assertTrue("Expected stop phrase: $it", KayaAgentLoop.isInterruptCommand(it)) }
+        assertFalse(KayaAgentLoop.isInterruptCommand("nonstop music chalao"))
+        assertFalse(KayaAgentLoop.isInterruptCommand("continue shopping search"))
+    }
 }
