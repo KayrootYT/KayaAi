@@ -142,6 +142,7 @@ private fun KeyPage(onDone: () -> Unit) {
     val context = LocalContext.current
     val secrets = remember { SecureSecretStore(context) }
     var key by remember { mutableStateOf("") }
+    var saveError by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Ab mera dimaag jodte hain: Google Gemini. Uski ek muft chaabi chahiye.", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
         listOf("Neeche \"Free key lo\" dabao. Google AI Studio khulega.", "Apne Google account se sign in karo.",
@@ -163,7 +164,13 @@ private fun KeyPage(onDone: () -> Unit) {
             key = clip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
         }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) { Icon(Icons.Outlined.VpnKey, null); Spacer(Modifier.width(8.dp)); Text("Paste karo") }
         Text("Key free hai. Ye encrypted rehti hai aur sirf tumhare phone me use hoti hai.", color = Mist, fontSize = 13.sp)
-        Button(onClick = { secrets.put("gemini.api_key", key.trim()); onDone() }, Modifier.fillMaxWidth().height(52.dp),
+        saveError?.let { Text(it, color = Color(0xFFFF8E9B), fontSize = 13.sp) }
+        Button(onClick = {
+            val cleanKey = key.trim()
+            runCatching { secrets.put("gemini.api_key", cleanKey) }
+                .onSuccess { saveError = null; onDone() }
+                .onFailure { saveError = "Key save nahi hui: ${it.message ?: "storage error"}. Dobara try karo." }
+        }, Modifier.fillMaxWidth().height(52.dp),
             enabled = key.trim().length > 20, shape = RoundedCornerShape(26.dp)) { Text("Save karke aage badho") }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             TextButton(onClick = onDone) { Text("Maine key pehle hi daal di hai", color = Mist, fontSize = 13.sp) }
@@ -210,13 +217,19 @@ private fun SpecialAccessPage() {
     val accessibility = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
         ?.contains(context.packageName + "/", ignoreCase = true) == true
     fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    fun openBatterySettings() {
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { context.startActivity(direct) }.isSuccess
+        if (!ok) open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+    }
     val pkg = Uri.parse("package:${context.packageName}")
     key(tick) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Aakhri kadam. Ye switch on karoge, to main tumhare phone pe khud kaam kar paungi.", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            Text("Battery zaroori hai — isi se screen off hone par wo chup nahi hoti. Baaki optional hain par unse wo kahin zyada kaam ki ho jaati hai.", color = Mist, fontSize = 14.sp)
-            PermRow("Battery — optimisation band", "Zaroori hai. Iske bina phone background me KayAI ko band kar deta hai. Tap karo, phir Allow chuno.",
-                Icons.Outlined.BatteryChargingFull, battery) { open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)) }
+            Text("Battery optimisation band rakhna zaroori hai — isi se screen off hone par KayAI chup nahi hoti. Baaki optional hain par unse wo kahin zyada kaam ki ho jaati hai.", color = Mist, fontSize = 14.sp)
+            PermRow("Battery — optimisation band", "Zaroori hai. Tap karo; Allow dialog na aaye to list mein KayAI dhundo aur 'Unrestricted' chuno.",
+                Icons.Outlined.BatteryChargingFull, battery) { openBatterySettings() }
             PermRow("Dusre apps ke upar dikhna", "Taaki uska orb tum jo bhi kar rahe ho uske upar tair sake.", Icons.Outlined.Layers, overlay) {
                 open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
             }

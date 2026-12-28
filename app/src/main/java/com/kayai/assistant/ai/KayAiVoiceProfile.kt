@@ -8,7 +8,7 @@ import android.content.Context
  */
 object KayAiVoiceProfile {
     private const val PREFS = "kayai_voice_studio"
-    private const val DEFAULT_PERSONALITY =
+    const val DEFAULT_PERSONALITY =
         "Pyaari, chulbuli, thodi shararti aur natural raho. Kabhi-kabhi halki masti karo, lekin serious ya sensitive baaton par samajhdaar, respectful aur shaant raho. User ki baat dhyan se suno; overacting ya forced jokes mat karo."
 
     fun instructions(context: Context): String {

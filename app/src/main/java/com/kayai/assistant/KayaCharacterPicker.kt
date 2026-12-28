@@ -57,8 +57,9 @@ internal fun KayaCharacterPicker() {
         ) {
             KayaAvatarCharacter.entries.forEach { character ->
                 val isSelected = selected == character
+                val motionEnabled = LocalKayaMotionEnabled.current
                 val scale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.06f else 1f,
+                    targetValue = if (isSelected && motionEnabled) 1.06f else 1f,
                     label = "character-scale",
                 )
                 Column(

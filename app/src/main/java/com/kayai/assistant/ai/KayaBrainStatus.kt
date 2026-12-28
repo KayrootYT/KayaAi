@@ -32,15 +32,31 @@ object KayaBrainStatus {
         val app = context.applicationContext
         val modelStore = KayaModelStore(app)
         val activeModel = runCatching { modelStore.listModels().firstOrNull { it.isActive } }.getOrNull()
-        val hearing = if (activeModel != null) {
-            "Kaya own STT model active (${activeModel.id}), trained ${activeModel.trainingSteps} steps"
-        } else "Koi trained model active nahi — live awaaz sunne ke liye Training Center se train karke Activate karo"
+        val sttBackend = runCatching { com.kayai.assistant.voice.KayaSttBackend.read(app) }.getOrDefault(com.kayai.assistant.voice.KayaSttBackend.CLOUD)
+        val sttLabel = when (sttBackend) {
+            com.kayai.assistant.voice.KayaSttBackend.OWN -> if (activeModel != null) {
+                "Kaya Offline trained model active (${activeModel.id}), ${activeModel.trainingSteps} steps"
+            } else "Kaya Offline selected hai lekin koi trained + active model nahi"
+            com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "Gemini Transcribe Live (cloud streaming; internet + Gemini key)"
+            com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "Whisper Tiny Offline (on-device Voice Model)"
+            com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "Kaya API server STT (health par asr_ready hona chahiye)"
+            else -> "Speech-to-text backend selected"
+        }
+        val hearing = sttLabel
         val ownVoice = runCatching { KayaNeuralVoiceStore(app).describe() }
             .getOrDefault("Apni offline TTS awaaz (default profile)")
-        val ttsPrefs = app.getSharedPreferences("kayai_voice_studio", Context.MODE_PRIVATE)
-        val voice = if (ttsPrefs.getString("tts_backend", "own") == "cloud") {
-            "Neural cloud Gemini awaaz (${ttsPrefs.getString("tts_cloud_voice", "Kore")}) — internet par chalti hai; $ownVoice"
-        } else ownVoice
+        val ttsPrefs = app.getSharedPreferences(com.kayai.assistant.voice.KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+        val ttsBackend = runCatching { com.kayai.assistant.voice.KayaOwnTtsEngine.resolveBackend(ttsPrefs) }
+            .getOrDefault(com.kayai.assistant.voice.KayaOwnTtsEngine.VALUE_DEVICE)
+        val ttsEnabled = runCatching { com.kayai.assistant.voice.KayaOwnTtsEngine.isBackendEnabled(ttsPrefs, ttsBackend) }.getOrDefault(false)
+        val engineLabel = when (ttsBackend) {
+            com.kayai.assistant.voice.KayaOwnTtsEngine.VALUE_CLOUD -> "Google Cloud Gemini TTS (${ttsPrefs.getString(com.kayai.assistant.voice.KayaOwnTtsEngine.KEY_CLOUD_VOICE, "Kore")}) — internet par chalti hai"
+            com.kayai.assistant.voice.KayaOwnTtsEngine.VALUE_SARVAM -> "Sarvam AI TTS — internet par chalti hai"
+            com.kayai.assistant.voice.KayaOwnTtsEngine.VALUE_BACKEND -> "Kaya API server TTS — internet par chalti hai"
+            com.kayai.assistant.voice.KayaOwnTtsEngine.VALUE_OWN -> "Kaya Own experimental voice — offline; $ownVoice"
+            else -> "Phone Voice (Android installed speech engine); $ownVoice"
+        }
+        val voice = if (ttsEnabled) engineLabel else "Voice output OFF hai (selected: $engineLabel)"
         val chatCount = runCatching { ChatStore(app).load().size }.getOrDefault(0)
         val memoryCount = runCatching { MemoryStore(app).all().size }.getOrDefault(0)
         val memory = "$chatCount chat messages, $memoryCount saved yaadein (dono local save hain)"
@@ -48,8 +64,8 @@ object KayaBrainStatus {
         val skills = "$skillCount saved skills + phone actions (call, SMS, alarm, camera, apps)"
         val screenAware = runCatching {
             app.getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
-                .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, true)
-        }.getOrDefault(true)
+                .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false)
+        }.getOrDefault(false)
         val vision = if (screenAware) "Screen-aware aankhein ON (accessibility se screen context milta hai)" else "Screen-aware aankhein OFF"
         val web = "Internet web search ready hai (research/latest/news par auto-search, sources jawab ke saath aate hain)"
         val orb = if (MayaOverlayService.isRunning) "Floating orb ON hai — app kholte hi banda ho jayega" else "Floating orb OFF hai"

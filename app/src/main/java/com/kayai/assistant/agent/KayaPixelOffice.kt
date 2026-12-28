@@ -414,11 +414,12 @@ internal fun KayaPixelOffice(
             if (selectedId == agent.id) {
                 val pulse = 0.55f + 0.35f * abs(sin(phaseNow * 6.283f))
                 if (inMeeting) {
+                    val seatX = if (index < 8) MEET_TOP_X[index] else MEET_BOT_X[index - 8]
                     val seatTop = meetingSeatTop(index)
                     drawRoundRect(
                         Color.White.copy(alpha = pulse),
-                        Offset((cx - deskHalf - 6f) * px, (seatTop - 26f) * px),
-                        Size((deskHalf + 6f) * 2f * px, 62f * px),
+                        Offset((seatX - 16f) * px, (seatTop - 26f) * px),
+                        Size(32f * px, 62f * px),
                         CornerRadius(8f * px),
                         style = Stroke(1.6f * px),
                     )

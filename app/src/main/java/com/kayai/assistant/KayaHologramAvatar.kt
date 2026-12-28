@@ -49,37 +49,44 @@ internal fun KayaHologramAvatar(
     emotion: KayAiEmotion = KayAiEmotion.NEUTRAL,
     male: Boolean = false,
 ) {
+    val motionEnabled = LocalKayaMotionEnabled.current
     val motion = rememberInfiniteTransition(label = "kaya-portrait-motion")
-    val breathe by motion.animateFloat(
+    val breatheRaw by motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 1050 else 2100), RepeatMode.Reverse),
         label = "breathe"
     )
-    val sway by motion.animateFloat(
+    val swayRaw by motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(3100), RepeatMode.Reverse),
         label = "sway"
     )
-    val spin by motion.animateFloat(
+    val spinRaw by motion.animateFloat(
         0f, 360f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 5400 else 15000, easing = LinearEasing), RepeatMode.Restart),
         label = "spin"
     )
-    val blink by motion.animateFloat(
+    val blinkRaw by motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
         label = "blink"
     )
-    val gaze by motion.animateFloat(
+    val gazeRaw by motion.animateFloat(
         -1f, 1f,
         infiniteRepeatable(tween(3800), RepeatMode.Reverse),
         label = "gaze"
     )
-    val mouthAnim by motion.animateFloat(
+    val mouthRaw by motion.animateFloat(
         0.22f, 1f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 165 else 1100), RepeatMode.Reverse),
         label = "mouth"
     )
+    val breathe = if (motionEnabled) breatheRaw else 0.5f
+    val sway = if (motionEnabled) swayRaw else 0.5f
+    val spin = if (motionEnabled) spinRaw else 0f
+    val blink = if (motionEnabled) blinkRaw else 1f
+    val gaze = if (motionEnabled) gazeRaw else 0f
+    val mouthAnim = if (motionEnabled) mouthRaw else 0.5f
 
     Canvas(modifier.fillMaxSize()) {
         val w = size.width

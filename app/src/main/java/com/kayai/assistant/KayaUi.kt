@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -229,6 +230,7 @@ internal fun KayaChip(
     val palette = rememberGlassPalette()
     Row(
         modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(
                 if (selected) Brush.horizontalGradient(
@@ -237,7 +239,7 @@ internal fun KayaChip(
             )
             .border(1.dp, if (selected) colors.primary.copy(alpha = 0.65f) else palette.border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -351,7 +353,8 @@ internal fun KayaFeatureTile(
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 subtitle,

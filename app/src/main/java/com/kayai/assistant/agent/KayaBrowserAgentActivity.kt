@@ -50,6 +50,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     private lateinit var address: EditText
     private lateinit var pageStatus: TextView
     private lateinit var extractedText: TextView
+    private lateinit var extractedScroll: ScrollView
     private val pendingDownloads = mutableMapOf<Long, String>()
     private var lastDownloadedUri: Uri? = null
     private var lastDownloadedName: String? = null
@@ -100,7 +101,16 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         )
         downloadReceiverRegistered = true
         val initial = intent.getStringExtra(EXTRA_URL)
-        if (!initial.isNullOrBlank()) navigate(initial)
+        val savedUrls = savedInstanceState?.getStringArrayList(KEY_URLS)
+        if (!initial.isNullOrBlank()) {
+            navigate(initial)
+        } else if (!savedUrls.isNullOrEmpty()) {
+            restoreTabs(
+                savedUrls,
+                savedInstanceState.getStringArrayList(KEY_TITLES),
+                savedInstanceState.getInt(KEY_ACTIVE_INDEX, 0),
+            )
+        }
     }
 
     private val bgPage = Color.rgb(9, 15, 29)
@@ -131,6 +141,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(12), dp(8), dp(12), dp(8))
+            minimumHeight = dp(48)
             background = rounded(bgColor, 10, Color.rgb(38, 56, 88))
             isClickable = true
             isFocusable = true
@@ -205,6 +216,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         addChip("Read page") { extractPageText() }
         addChip("Extract file") { extractDownloadedDocument() }
         addChip("Fill form") { showFormFillDialog() }
+        addChip("Close") { finish() }
         val controlsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(controls)
@@ -220,11 +232,14 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         extractedText = TextView(this).apply {
             setTextColor(textMain)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            background = rounded(bgPanel, 10, Color.rgb(38, 56, 88))
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            maxLines = 6
-            ellipsize = TextUtils.TruncateAt.END
+        }
+        extractedScroll = ScrollView(this).apply {
+            background = rounded(bgPanel, 10, Color.rgb(38, 56, 88))
             visibility = android.view.View.GONE
+            addView(extractedText, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
         }
         browserContainer = FrameLayout(this).apply {
             background = rounded(bgPanel, 14, Color.rgb(38, 56, 88))
@@ -245,7 +260,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             topMargin = dp(4)
             bottomMargin = dp(8)
         })
-        root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(extractedScroll, LinearLayout.LayoutParams.MATCH_PARENT, dp(150))
         renderTabStrip()
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -315,7 +330,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     .ifBlank { "download" }
                 AlertDialog.Builder(this@KayaBrowserAgentActivity)
                     .setTitle("Download file?")
-                    .setMessage("File: $fileName\\nType: ${mimeType ?: "unknown"}\\n\\nDownload only if you trust this website.")
+                    .setMessage("File: $fileName\nType: ${mimeType ?: "unknown"}\n\nDownload only if you trust this website.")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Download") { _, _ ->
                         runCatching {
@@ -515,8 +530,8 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { extracted ->
-                    extractedText.visibility = android.view.View.VISIBLE
                     extractedText.text = "Extracted: $name • ${extracted.length} characters\n\n$extracted"
+                    extractedScroll.visibility = android.view.View.VISIBLE
                     pageStatus.text = "Document extraction verified: ${extracted.length} characters."
                 }.onFailure { error ->
                     pageStatus.text = "Document extraction failed: ${error.message?.take(180) ?: "unknown error"}"
@@ -532,9 +547,38 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             val decoded = runCatching {
                 org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
             }.getOrDefault("")
-            extractedText.visibility = android.view.View.VISIBLE
             extractedText.text = decoded.ifBlank { "Page text available nahi hai." }.take(12_000)
+            extractedScroll.visibility = android.view.View.VISIBLE
         }
+    }
+
+    private fun restoreTabs(urls: ArrayList<String>, titles: ArrayList<String>?, activeIndex: Int) {
+        val firstUrl = urls.firstOrNull().orEmpty()
+        if (firstUrl.isNotBlank()) webView.loadUrl(firstUrl) else loadStartPage(webView)
+        tabTitles[activeTabId] = titles?.getOrNull(0)?.takeIf { it.isNotBlank() }
+            ?: if (firstUrl.isNotBlank()) firstUrl.take(40) else "New tab"
+        val ids = mutableListOf(activeTabId)
+        for (i in 1 until urls.size.coerceAtMost(8)) {
+            val id = nextTabId++
+            val view = createBrowserWebView()
+            tabViews[id] = view
+            val url = urls[i]
+            tabTitles[id] = titles?.getOrNull(i)?.takeIf { it.isNotBlank() }
+                ?: if (url.isNotBlank()) url.take(40) else "New tab"
+            browserContainer.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            if (url.isNotBlank()) view.loadUrl(url) else loadStartPage(view)
+            ids.add(id)
+        }
+        val targetId = ids.getOrNull(activeIndex.coerceIn(0, ids.lastIndex)) ?: activeTabId
+        activateTab(targetId)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val ids = tabViews.keys.toList()
+        outState.putStringArrayList(KEY_URLS, ArrayList(ids.map { tabViews[it]?.url.orEmpty() }))
+        outState.putStringArrayList(KEY_TITLES, ArrayList(ids.map { tabTitles[it] ?: "New tab" }))
+        outState.putInt(KEY_ACTIVE_INDEX, ids.indexOf(activeTabId).coerceAtLeast(0))
     }
 
     override fun onBackPressed() {
@@ -555,6 +599,9 @@ class KayaBrowserAgentActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_URL = "kaya.browser.extra.URL"
+        private const val KEY_URLS = "kaya.browser.state.URLS"
+        private const val KEY_TITLES = "kaya.browser.state.TITLES"
+        private const val KEY_ACTIVE_INDEX = "kaya.browser.state.ACTIVE_INDEX"
         private const val DEFAULT_HOME = "https://www.google.com/"
     }
 }

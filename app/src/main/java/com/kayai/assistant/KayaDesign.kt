@@ -89,7 +89,7 @@ internal val KayaOrbGradient = listOf(Color(0xFF79ECFF), Color(0xFF4B8BFF), Colo
 internal val KayaLotusGradient = listOf(Color(0xFF7FF0FF), Color(0xFF8FA8FF), Color(0xFFC17BFF), Color(0xFFE08CFF))
 internal val KayaSuccess = Color(0xFF4BE3A4)
 
-internal val LocalKayaThemeMode = staticCompositionLocalOf { "transparent" }
+internal val LocalKayaThemeMode = staticCompositionLocalOf { "dark" }
 internal val LocalKayaBlurEnabled = staticCompositionLocalOf { true }
 internal val LocalKayaMotionEnabled = staticCompositionLocalOf { true }
 

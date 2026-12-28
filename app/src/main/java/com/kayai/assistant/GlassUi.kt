@@ -200,7 +200,7 @@ internal fun GlassPill(
             .background(bg)
             .border(1.dp, if (active) accent.copy(alpha = 0.62f) else palette.border, shape)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 13.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
         Text(

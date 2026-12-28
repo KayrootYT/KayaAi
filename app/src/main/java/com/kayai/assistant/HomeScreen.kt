@@ -258,7 +258,7 @@ internal fun HomeScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // ---- Feature tiles (2 columns) ----
+        // ---- Feature tiles (2 columns, 3 balanced rows) ----
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KayaFeatureTile(
                 title = "Voice Studio",
@@ -276,6 +276,9 @@ internal fun HomeScreen(
                 onClick = { onOpenVoiceStudio("dataset") },
                 modifier = Modifier.weight(1f)
             )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KayaFeatureTile(
                 title = "Training Center",
                 subtitle = "Apna model train karo",
@@ -379,7 +382,7 @@ internal fun HomeScreen(
         ) {
             QuickGlassAction("WhatsApp", Icons.AutoMirrored.Outlined.Chat) { askChat("Open WhatsApp") }
             QuickGlassAction("YouTube", Icons.Outlined.PlayArrow) { askChat("Open YouTube") }
-            QuickGlassAction("Alarm", Icons.Outlined.Alarm) { question = "Subah 7 baje ka alarm laga do" }
+            QuickGlassAction("Alarm", Icons.Outlined.Alarm) { askChat("Subah 7 baje ka alarm laga do") }
              QuickGlassAction("Digest", Icons.Outlined.AutoAwesome) {
                  scope.launch {
                      brief = withContext(Dispatchers.IO) {
@@ -448,6 +451,7 @@ internal fun HomeScreen(
                     modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                     singleLine = true,
                     textStyle = TextStyle(color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
                     decorationBox = { inner ->
@@ -457,6 +461,7 @@ internal fun HomeScreen(
                 )
                 FilledIconButton(
                     onClick = { send() },
+                    enabled = question.isNotBlank(),
                     shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = colors.primary, contentColor = colors.onPrimary)
                 ) {

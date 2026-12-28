@@ -104,6 +104,15 @@ object KayaLiveRecognitionRouter {
             require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
             require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
             text
+        } else if (KayaSttBackend.read(context) == KayaSttBackend.KAYA_API) {
+            val client = com.kayai.assistant.ai.KayaVoiceApiClient(context)
+            val health = kotlinx.coroutines.runBlocking { client.health() }
+            require(health.optBoolean("asr_ready", false)) { "Kaya API connected hai, lekin server par ASR model load nahi hai." }
+            val text = kotlinx.coroutines.runBlocking {
+                client.transcribe(wavFile.readBytes(), "audio/wav", "hi-IN", "live-utterance.wav")
+            }.trim()
+            require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
+            text
         } else if (KayaSttBackend.isCloud(context)) {
             val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
                 ?.takeIf { it.isNotBlank() }

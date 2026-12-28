@@ -3,6 +3,7 @@ package com.kayai.assistant.agent
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +25,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -92,6 +95,7 @@ class KayaAgentRoomActivity : ComponentActivity() {
             getSharedPreferences("kayai_appearance", MODE_PRIVATE).getString("mode", "dark")
         )
         val initialTask = intent.getStringExtra(EXTRA_TASK)?.trim().takeUnless { it.isNullOrBlank() }
+        intent.removeExtra(EXTRA_TASK)
         setContent {
             KayaTheme(mode = mode) {
                 KayaAgentRoomScreen(initialTask = initialTask)
@@ -275,7 +279,7 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
     LaunchedEffect(Unit) {
         terminalLines += KayaTerminalLine(
             kayaTimeNow(), "boot",
-            "# KayaAI AgentOS terminal attached - 10 agents online (Manager, Trainer, Planner + specialists)",
+            "# KayaAI AgentOS terminal attached - ${KayaAgents.ALL.size} agents online (Manager, Trainer, Planner + specialists)",
         )
         terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ agentos status --all")
         terminalLines += KayaTerminalLine(
@@ -326,6 +330,8 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
                     onEvent = { event -> eventChannel.trySend(event) },
                     isActive = { freeMode },
                 )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                // Screen closed or free mode turned off.
             } finally {
                 if (!freeMode) running = false
             }
@@ -407,7 +413,7 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
     }
     val launchTask: (String) -> Unit = { raw ->
         val task = raw.trim()
-        if (task.isNotBlank() && !running) {
+        if (task.isNotBlank() && !running && !freeMode) {
             events.clear()
             running = true
             scope.launch {
@@ -425,8 +431,22 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
         }
     }
 
+    BackHandler(enabled = true) {
+        if (freeMode) {
+            freeMode = false
+            running = false
+            terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode off")
+        } else {
+            (context as? android.app.Activity)?.finish()
+        }
+    }
+
     Surface(Modifier.fillMaxSize(), color = colors.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { (context as? android.app.Activity)?.finish() }) { Text("‹ Back") }
+                Text("KAYA • AGENT ROOM", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
             Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
                 "Live KayaAI Room \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
@@ -538,15 +558,20 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
                 Text("Free Mode \u2014 agents free ghumenge", fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Switch(
                     checked = freeMode,
+                    enabled = freeMode || !running,
                     onCheckedChange = { on ->
                         if (on) {
-                            events.clear()
-                            running = true
-                            terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode on -- agents free hain, office mein ghumte hue dekho")
+                            if (!running) {
+                                events.clear()
+                                running = true
+                                terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode on -- agents free hain, office mein ghumte hue dekho")
+                                freeMode = true
+                            }
                         } else {
                             terminalLines += KayaTerminalLine(kayaTimeNow(), "cmd", "$ free-mode off")
+                            freeMode = false
+                            running = false
                         }
-                        freeMode = on
                     },
                 )
             }

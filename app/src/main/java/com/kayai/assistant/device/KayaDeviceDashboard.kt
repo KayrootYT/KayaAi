@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +55,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kayai.assistant.KayaTheme
 import com.kayai.assistant.normalizeThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -101,33 +107,48 @@ internal fun KayaDeviceDashboardScreen() {
     var appQuery by remember { mutableStateOf("") }
     var appFilter by remember { mutableStateOf("all") }
     var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     suspend fun reload() {
         loading = true
-        snapshot = withContext(Dispatchers.IO) {
-            runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = true) }.getOrNull()
+        try {
+            val snapshotResult = withContext(Dispatchers.IO) {
+                runCatching { KayaDeviceAwareness.snapshot(context, measureCpu = true) }
+            }
+            snapshot = snapshotResult.getOrNull()
+            if (snapshot == null) {
+                status = "Device info load nahi hui: ${snapshotResult.exceptionOrNull()?.message ?: "unknown error"}"
+            }
+            val loadedApps = withContext(Dispatchers.IO) {
+                runCatching { KayaInstalledAppsScanner.scan(context) }.getOrDefault(emptyList())
+            }
+            apps = loadedApps
+            bankingApps = loadedApps.filter { KayaBankingApps.classify(it.packageName, it.label) != null }
+            recentUsage = withContext(Dispatchers.IO) {
+                runCatching { KayaDeviceAwareness.recentUsage(context) }.getOrDefault(emptyList())
+            }
+        } finally {
+            loading = false
         }
-        val loadedApps = withContext(Dispatchers.IO) {
-            runCatching { KayaInstalledAppsScanner.scan(context) }.getOrDefault(emptyList())
-        }
-        apps = loadedApps
-        bankingApps = loadedApps.filter { KayaBankingApps.classify(it.packageName, it.label) != null }
-        recentUsage = withContext(Dispatchers.IO) {
-            runCatching { KayaDeviceAwareness.recentUsage(context) }.getOrDefault(emptyList())
-        }
-        loading = false
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { reload() }
+    }
+    BackHandler(enabled = true) { (context as? android.app.Activity)?.finish() }
 
     val issues = remember(snapshot) { snapshot?.let { KayaDeviceDiagnostics.analyze(it) } ?: emptyList() }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { (context as? android.app.Activity)?.finish() }) { Text("‹ Back") }
+                Text("KAYA • DEVICE HEALTH", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Device Health", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -137,8 +158,7 @@ internal fun KayaDeviceDashboardScreen() {
                         fontSize = 12.sp,
                     )
                 }
-                val dashboardScope = androidx.compose.runtime.rememberCoroutineScope()
-                Button(onClick = { status = null; dashboardScope.launch { reload() } }, enabled = !loading) {
+                Button(onClick = { status = null; scope.launch { reload() } }, enabled = !loading) {
                     Text(if (loading) "Refreshing…" else "Refresh")
                 }
             }
@@ -146,14 +166,14 @@ internal fun KayaDeviceDashboardScreen() {
 
             val snap = snapshot
             if (snap == null) {
-                Text("Device ki jaankari load ho rahi hai…", color = colors.onSurfaceVariant)
+                Text(if (loading) "Device ki jaankari load ho rahi hai…" else "Device ki jaankari load nahi hui — Refresh dabao.", color = colors.onSurfaceVariant)
             } else {
                 DashboardCard("Device Overview") {
                     MetricRow("Model", listOfNotNull(snap.manufacturer, snap.model).joinToString(" "))
                     MetricRow("Android", snap.androidVersion ?: "—")
                     MetricRow("Processor", listOfNotNull(snap.cpuArch, snap.cpuCores?.let { "$it cores" }).joinToString(" • "))
-                    MetricRow("CPU usage", snap.cpuUsagePercent?.let { "${"%.0f".format(it)}%" } ?: "Available nahi (refresh par measure hota hai)")
-                    MetricRow("Load average", snap.loadAverage?.let { "%.2f".format(it) } ?: (snap.unavailable["load_average"] ?: "—"))
+                    MetricRow("CPU usage", snap.cpuUsagePercent?.let { "${"%.0f".format(Locale.US, it)}%" } ?: "Available nahi (refresh par measure hota hai)")
+                    MetricRow("Load average", snap.loadAverage?.let { "%.2f".format(Locale.US, it) } ?: (snap.unavailable["load_average"] ?: "—"))
                     MetricRow("Thermal", snap.thermalStatus ?: (snap.unavailable["thermal"] ?: "—"))
                 }
                 DashboardCard("RAM / Memory") {
@@ -390,9 +410,7 @@ internal fun KayaDeviceDashboardScreen() {
 
 @Composable
 private fun PermissionRow(context: Context, label: String, permission: String) {
-    val granted = remember(permission) {
-        ContextCompatCheck(context, permission)
-    }
+    val granted = ContextCompatCheck(context, permission)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, fontSize = 13.sp)
         Text(if (granted) "Allowed" else "Not allowed", fontSize = 13.sp, color = if (granted) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error)

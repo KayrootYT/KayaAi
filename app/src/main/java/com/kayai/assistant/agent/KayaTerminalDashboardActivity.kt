@@ -2,12 +2,15 @@ package com.kayai.assistant.agent
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +51,7 @@ class KayaTerminalDashboardActivity : ComponentActivity() {
         val initialTask = intent.getStringExtra(KayaAgentRoomActivity.EXTRA_TASK)
             ?.trim()
             ?.takeUnless { it.isNullOrBlank() }
+        intent.removeExtra(KayaAgentRoomActivity.EXTRA_TASK)
         setContent {
             KayaTheme(mode = mode) {
                 KayaTerminalDashboardScreen(initialTask = initialTask)
@@ -70,7 +74,7 @@ private fun KayaTerminalDashboardScreen(initialTask: String? = null) {
     LaunchedEffect(Unit) {
         terminalLines += KayaTerminalLine(
             kayaTerminalTimeNow(), "boot",
-            "# KayaAI AgentOS terminal attached - 16 agents online",
+            "# KayaAI AgentOS terminal attached - ${KayaAgents.ALL.size} agents online",
         )
         terminalLines += KayaTerminalLine(kayaTerminalTimeNow(), "cmd", "$ agentos status --all")
         for (event in eventChannel) {
@@ -81,11 +85,15 @@ private fun KayaTerminalDashboardScreen(initialTask: String? = null) {
 
     LaunchedEffect(freeMode) {
         if (freeMode) {
-            KayaAgentOrchestrator.runFreeSession(
-                context = context.applicationContext,
-                onEvent = { event -> eventChannel.trySend(event) },
-                isActive = { freeMode },
-            )
+            try {
+                KayaAgentOrchestrator.runFreeSession(
+                    context = context.applicationContext,
+                    onEvent = { event -> eventChannel.trySend(event) },
+                    isActive = { freeMode },
+                )
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                // Screen closed or free mode turned off.
+            }
         }
     }
 
@@ -108,7 +116,7 @@ private fun KayaTerminalDashboardScreen(initialTask: String? = null) {
 
     val launchTask: (String) -> Unit = { raw ->
         val task = raw.trim()
-        if (task.isNotBlank() && !running) {
+        if (task.isNotBlank() && !running && !freeMode) {
             events.clear()
             running = true
             scope.launch {
@@ -145,11 +153,17 @@ private fun KayaTerminalDashboardScreen(initialTask: String? = null) {
         else -> "koi agent kaam par nahi hai"
     }
 
+    BackHandler(enabled = true) { (context as? android.app.Activity)?.finish() }
+
     Surface(Modifier.fillMaxSize(), color = colors.background) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { (context as? android.app.Activity)?.finish() }) { Text("‹ Back") }
+                Text("KAYA • TERMINAL", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
             Text(
                 "Kaya Terminal Dashboard",
                 style = MaterialTheme.typography.headlineSmall,
@@ -162,13 +176,15 @@ private fun KayaTerminalDashboardScreen(initialTask: String? = null) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
+                    if (running) return@OutlinedButton
                     val on = !freeMode
                     terminalLines += KayaTerminalLine(
                         kayaTerminalTimeNow(), "cmd",
                         if (on) "$ free-mode on -- agents free hain" else "$ free-mode off",
                     )
                     freeMode = on
-                }) {
+                    if (!on) running = false
+                }, enabled = !running) {
                     Text(if (freeMode) "Free Mode: ON" else "Free Mode: OFF")
                 }
             }

@@ -3,6 +3,7 @@ package com.kayai.assistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
@@ -144,10 +145,19 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         // when navigation/backgrounding occurs; do not kill it on focus loss.
     }
 
+    var pendingPreset by remember { mutableStateOf<Pair<String, String>?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            session.start()
+            val preset = pendingPreset
+            pendingPreset = null
+            if (preset != null) {
+                val ok = session.submitManual(preset.second, preset.first)
+                if (!ok) errorText = "Preset start nahi hua."
+            } else {
+                session.start()
+            }
         } else {
+            pendingPreset = null
             errorText = "Microphone permission chahiye."
         }
     }
@@ -164,12 +174,15 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
 
     fun startOverlay() {
         if (!android.provider.Settings.canDrawOverlays(context)) {
-            context.startActivity(
-                Intent(
-                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    android.net.Uri.parse("package:" + context.packageName)
+            errorText = "Floating overlay permission do, phir 'Home screen mode' dobara dabao."
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + context.packageName)
+                    )
                 )
-            )
+            }
             return
         }
         session.stop()
@@ -186,6 +199,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
 
     fun runPreset(label: String, prompt: String) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingPreset = label to prompt
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
@@ -255,12 +269,15 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     val palette = rememberGlassPalette()
     val muted = colors.onSurfaceVariant
 
+    BackHandler { onClose() }
     Column(
-        Modifier.fillMaxSize().padding(20.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            TextButton(onClick = onClose) { Text("‹ Back", color = colors.primary) }
             Text("Kaya", color = colors.onBackground, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = accent.copy(alpha = 0.16f),
@@ -306,7 +323,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             }
         }
         Box(
-            Modifier.padding(vertical = 4.dp).size(250.dp)
+            Modifier.padding(vertical = 4.dp).size(200.dp)
                 .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
             contentAlignment = Alignment.Center
         ) {
@@ -376,7 +393,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         val transcriptScroll = rememberScrollState()
         LaunchedEffect(reply, heard) { transcriptScroll.scrollTo(transcriptScroll.maxValue) }
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp).verticalScroll(transcriptScroll),
+            Modifier.fillMaxWidth().heightIn(min = 60.dp, max = 240.dp).padding(vertical = 8.dp).verticalScroll(transcriptScroll),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (heard.isNotBlank()) Text(heard, color = muted)
@@ -450,17 +467,25 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = {
                 overlayPermissions.launch(
-                    arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_CONTACTS) +
+                    arrayOf(Manifest.permission.RECORD_AUDIO) +
                         if (android.os.Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
                 )
             }) { Text("Home screen mode", color = colors.primary) }
-            TextButton(onClick = {
-                session.stop()
-                context.stopService(Intent(context, MayaOverlayService::class.java))
-            }) { Text("Stop overlay", color = muted) }
+            TextButton(
+                onClick = {
+                    session.stop()
+                    runCatching {
+                        context.startService(
+                            Intent(context, MayaOverlayService::class.java).setAction(MayaOverlayService.STOP)
+                        )
+                    }
+                    context.stopService(Intent(context, MayaOverlayService::class.java))
+                },
+                enabled = MayaOverlayService.isRunning,
+            ) { Text(if (MayaOverlayService.isRunning) "Stop overlay" else "Overlay OFF", color = if (MayaOverlayService.isRunning) colors.primary else muted) }
         }
     }
     // Keep an explicit coroutine hook so a rapid close/cancel does not leave pending work.

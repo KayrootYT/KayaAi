@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,6 +85,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +104,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kayai.assistant.ai.AiProvider
 import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.ai.FeatureAiService
@@ -192,10 +195,10 @@ private fun KayAiApp() {
     var themeMode by remember { mutableStateOf(normalizeThemeMode(appearancePrefs.getString(THEME_KEY, "dark"))) }
     var blurEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(BLUR_KEY, true)) }
     var motionEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(MOTION_KEY, true)) }
-    var pendingPrompt by remember { mutableStateOf<String?>(null) }
-    var destination by remember { mutableStateOf(Destination.HOME) }
-    var voiceStudioTab by remember { mutableStateOf("overview") }
-    var liveVoiceOpen by remember { mutableStateOf(false) }
+    var pendingPrompt by rememberSaveable { mutableStateOf<String?>(null) }
+    var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
+    var voiceStudioTab by rememberSaveable { mutableStateOf("overview") }
+    var liveVoiceOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
     LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 
@@ -208,7 +211,7 @@ private fun KayAiApp() {
             .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
         val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasOverlay = android.provider.Settings.canDrawOverlays(context)
-        if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !MayaOverlayService.isRunning) {
+        if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !liveVoiceOpen && !MayaOverlayService.isRunning) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, MayaOverlayService::class.java))
             }
@@ -274,7 +277,6 @@ private fun KayAiApp() {
                             Destination.MEMORY -> MemoryScreen(MemoryStore(context))
                             Destination.SETTINGS -> SettingsScreen(
                                 secrets = secrets,
-                                onProviderChanged = {},
                                 themeMode = themeMode,
                                 onThemeChanged = { selected ->
                                     val normalized = normalizeThemeMode(selected)
@@ -489,7 +491,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 TextButton(
                     onClick = { store.clear(); messages.clear(); error = null },
                     enabled = !busy && messages.isNotEmpty()
-                ) { Text("Clear", color = colors.primary, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Clear", fontWeight = FontWeight.SemiBold) }
             }
         )
         if (messages.isEmpty()) {
@@ -618,7 +620,7 @@ private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmo
     ) {
         if (!message.fromUser) {
             KayaHologramAvatar(
-                male = false,
+                male = remember(clipboardContext) { KayaAvatarCharacterPref.read(clipboardContext) == KayaAvatarCharacter.MALE },
                 state = KayaVoiceState.IDLE,
                 level = 0f,
                 accent = Color(0xFFC59BFF),
@@ -641,21 +643,17 @@ private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmo
         Box(
             Modifier
                 .fillMaxWidth(0.84f)
+                .clip(shape)
+                .background(fill)
+                .border(1.dp, Color.White.copy(alpha = if (message.fromUser) 0.30f else 0.20f), shape)
                 .combinedClickable(
-                    onClick = {
-                        val cm = clipboardContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("KayaAI message", message.text))
-                        Toast.makeText(clipboardContext, "Message copy ho gaya", Toast.LENGTH_SHORT).show()
-                    },
+                    onClick = { },
                     onLongClick = {
                         val cm = clipboardContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("KayaAI message", message.text))
                         Toast.makeText(clipboardContext, "Message copy ho gaya", Toast.LENGTH_SHORT).show()
                     }
                 )
-                .clip(shape)
-                .background(fill)
-                .border(1.dp, Color.White.copy(alpha = if (message.fromUser) 0.30f else 0.20f), shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Text(
@@ -855,7 +853,6 @@ private fun MemoryScreen(store: MemoryStore) {
 @Composable
 private fun SettingsScreen(
     secrets: SecureSecretStore,
-    onProviderChanged: (Boolean) -> Unit,
     themeMode: String,
     onThemeChanged: (String) -> Unit,
     blurEnabled: Boolean = true,
@@ -867,8 +864,13 @@ private fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    var appearanceOpen by remember { mutableStateOf(false) }
-    var voiceModelOpen by remember { mutableStateOf(false) }
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    var voiceModelOpen by rememberSaveable { mutableStateOf(false) }
+    var privacyOpen by remember { mutableStateOf(false) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumeTick++ }
+    val voiceStudioPrefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
+    var voiceLanguage by remember(resumeTick) { mutableStateOf(voiceStudioPrefs.getString("language", "hinglish") ?: "hinglish") }
     var key by remember { mutableStateOf("") }
     var providerId by remember {
         mutableStateOf(
@@ -908,8 +910,10 @@ private fun SettingsScreen(
     }
     val overlayPrefs = remember { context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE) }
     var autoOverlay by remember { mutableStateOf(overlayPrefs.getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)) }
-    val hasOverlayPermission = android.provider.Settings.canDrawOverlays(context)
-    val hasMicPermission = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val hasOverlayPermission = remember(resumeTick) { android.provider.Settings.canDrawOverlays(context) }
+    val hasMicPermission = remember(resumeTick) {
+        ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
     val wakePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val audioGranted = grants[android.Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -927,11 +931,13 @@ private fun SettingsScreen(
     }
 
     if (voiceModelOpen) {
+        BackHandler { voiceModelOpen = false }
         KayaVoiceModelScreen(onBack = { voiceModelOpen = false })
         return
     }
 
     if (appearanceOpen) {
+        BackHandler { appearanceOpen = false }
         AppearanceModeScreen(
             themeMode = themeMode,
             pendingBlur = blurEnabled,
@@ -945,6 +951,26 @@ private fun SettingsScreen(
             onBack = { appearanceOpen = false }
         )
         return
+    }
+
+    if (privacyOpen) {
+        AlertDialog(
+            onDismissRequest = { privacyOpen = false },
+            title = { Text("Privacy & Security") },
+            text = {
+                Text(
+                    "• API keys Android Keystore se encrypted hokar sirf is device par rehti hain.\n" +
+                        "• Chat history, memory notes aur voice samples local app storage mein rehte hain.\n" +
+                        "• Wake-word aur overlay microphone sirf permission milne par, visible notification ke saath chalte hain.\n" +
+                        "• Screen preview sensitive/banking apps par privacy shield se hide rehta hai.\n" +
+                        "• Web search sirf aapke research/latest info poochhne par use hota hai.",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp
+                )
+            },
+            confirmButton = { TextButton(onClick = { privacyOpen = false }) { Text("Done") } }
+        )
     }
 
     Column(
@@ -993,13 +1019,21 @@ private fun SettingsScreen(
                 val modeLabel = when (normalizeThemeMode(themeMode)) {
                     "light" -> "Light"
                     "dark" -> "Dark"
-                    else -> "Transparent"
+                    "amoled" -> "AMOLED"
+                    else -> "Dark"
+                }
+                val languageLabel = when (voiceLanguage) {
+                    "hindi" -> "Hindi"
+                    "desi_hindi" -> "Desi Hindi"
+                    "khadi_boli" -> "Khadi Boli"
+                    "english" -> "English"
+                    else -> "Hinglish"
                 }
                 KayaSettingRow(
                     icon = Icons.Outlined.Palette,
                     iconColors = listOf(Color(0xFF5FD7FF), Color(0xFF4C8DFF)),
                     title = "Appearance Mode",
-                    subtitle = "Light, Dark ya Transparent glass theme",
+                    subtitle = "Light, Dark ya AMOLED theme",
                     trailingText = modeLabel,
                     onClick = { appearanceOpen = true }
                 )
@@ -1021,8 +1055,9 @@ private fun SettingsScreen(
                     icon = Icons.Outlined.Language,
                     iconColors = listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)),
                     title = "Conversation Language",
-                    subtitle = "Device language: ${Locale.getDefault().displayLanguage} (Hindi • Hinglish • English supported)",
-                    trailingText = "Auto"
+                    subtitle = "Voice reply language: $languageLabel (Hindi • Hinglish • English)",
+                    trailingText = languageLabel,
+                    onClick = { onOpenVoiceStudio("personality") }
                 )
                 KayaSettingRow(
                     icon = Icons.Outlined.Memory,
@@ -1036,7 +1071,8 @@ private fun SettingsScreen(
                     iconColors = listOf(Color(0xFF7F8CFF), Color(0xFF4C6BFF)),
                     title = "Privacy & Security",
                     subtitle = "API key Android Keystore se encrypted, data local",
-                    trailingText = if (saved) "Key saved" else "No key"
+                    trailingText = if (saved) "Key saved" else "No key",
+                    onClick = { privacyOpen = true }
                 )
             }
         }
@@ -1112,7 +1148,6 @@ private fun SettingsScreen(
                                 .putString("model_id.${provider.id}", modelId.ifBlank { provider.defaultModel })
                                 .apply()
                             providerId = provider.id
-                            onProviderChanged(secrets.contains(secretName))
                             status = "Text brain saved. Voice is setting alag hai; Voice Studio > Online AI Models mein STT/TTS test karein."
                         }
                     )
@@ -1162,7 +1197,7 @@ private fun SettingsScreen(
                         onClick = {
                             runCatching { secrets.put(secretName, key.trim()) }
                                 .onSuccess {
-                                    saved = true; onProviderChanged(secrets.contains(secretName)); key = ""
+                                    saved = true; key = ""
                                     status = "API key encrypted and saved on this device."
                                 }
                                 .onFailure { status = it.message ?: "Could not save API key." }
@@ -1200,13 +1235,15 @@ private fun SettingsScreen(
                 }
                 if (saved) TextButton(onClick = {
                     runCatching { secrets.remove(secretName) }
-                        .onSuccess { saved = false; onProviderChanged(false); status = "Saved API key removed from this device." }
+                        .onSuccess { saved = false; status = "Saved API key removed from this device." }
                         .onFailure { status = it.message ?: "Could not remove API key." }
                 }) { Text("Remove saved key", color = colors.error) }
                 status?.let {
                     Text(
                         it,
-                        color = if (it.startsWith("Connection successful") || it.startsWith("API key encrypted")) colors.tertiary else colors.error,
+                        color = if (it.startsWith("Connection successful") || it.startsWith("API key encrypted") ||
+                            it.startsWith("Text brain saved") || it.startsWith("Saved API key removed")
+                        ) colors.tertiary else colors.error,
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -1216,7 +1253,7 @@ private fun SettingsScreen(
         // ---- Voice & Assistant ----
         KayaSectionHeader("Voice & Assistant", "Overlay, screen awareness aur wake word")
         val screenAwarePrefs = remember { context.getSharedPreferences(KayAiAccessibilityService.SCREEN_AWARE_PREFS, android.content.Context.MODE_PRIVATE) }
-        var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, true)) }
+        var screenAware by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, false)) }
         var screenAgent by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, false)) }
         var showScreenAppPicker by remember { mutableStateOf(false) }
         var screenAppSearch by remember { mutableStateOf("") }
@@ -1255,7 +1292,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        val hasA11y = remember {
+        val hasA11y = remember(resumeTick) {
             android.provider.Settings.Secure.getString(
                 context.contentResolver,
                 android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -1422,10 +1459,17 @@ private fun SettingsScreen(
                 Text("Screen Agent task history", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("All non-sensitive apps", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Har normal app me tap, scroll, type aur navigation allowed hai.", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                        Text(
+                            if (screenAgent) "Screen Agent ON" else "Screen Agent OFF",
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (screenAgent) "Allowed apps: ${allowedScreenApps.size}. Banking, UPI aur sensitive apps hamesha blocked."
+                            else "Upar Screen Agent actions switch ON karo.",
+                            color = colors.onSurfaceVariant, fontSize = 10.sp
+                        )
                     }
-                    KayaStatusDot("ON", colors.tertiary)
+                    KayaStatusDot(if (screenAgent) "ON" else "OFF", if (screenAgent) colors.tertiary else colors.onSurfaceVariant)
                 }
                 if (taskHistory.isEmpty()) {
                     Text("No completed screen tasks yet.", color = colors.onSurfaceVariant, fontSize = 11.sp)
@@ -1512,8 +1556,8 @@ private fun SettingsScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KayaGradientButton(
-                        text = "Start",
-                        enabled = true,
+                        text = if (wakeEnabled) "Listening ON" else "Start",
+                        enabled = !wakeEnabled,
                         onClick = {
                             val permissions = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
                             if (Build.VERSION.SDK_INT >= 33) permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -1531,7 +1575,12 @@ private fun SettingsScreen(
                                     context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE)
                                         .edit().putBoolean("enabled", true).apply()
                                     wakeStatus = "Wake-word service started."
-                                }.onFailure { wakeStatus = it.message ?: "Could not start voice service." }
+                                }.onFailure {
+                                    wakeEnabled = false
+                                    context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE)
+                                        .edit().putBoolean("enabled", false).apply()
+                                    wakeStatus = it.message ?: "Could not start voice service."
+                                }
                             } else wakePermissionLauncher.launch(missing.toTypedArray())
                         }
                     )
@@ -1712,8 +1761,8 @@ private fun AppearanceModeScreen(
                     KayaIconBadge(Icons.Outlined.Layers, listOf(Color(0xFF5FD7FF), Color(0xFF7C6BFF)), size = 36.dp, iconSize = 17.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Enable Blur Effect", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Glass cards zyada frosted aur translucent dikhenge", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Glass Glow Boost", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Glass cards zyada bright aur translucent dikhenge", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
                     Switch(
                         checked = blur,

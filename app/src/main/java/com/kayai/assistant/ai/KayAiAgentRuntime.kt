@@ -101,7 +101,7 @@ internal class KayAiAgentRuntime(context: Context) {
         val styleHints = runCatching { LocalVoiceLearningStore(appContext).speakingStyleHints() }.getOrDefault("")
         val screenAwareEnabled = appContext
             .getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
-            .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, true)
+            .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false)
         val screenContext = if (screenAwareEnabled) {
             runCatching { com.kayai.assistant.KayAiAccessibilityService.instance?.captureScreenContext() }.getOrNull().orEmpty()
         } else ""

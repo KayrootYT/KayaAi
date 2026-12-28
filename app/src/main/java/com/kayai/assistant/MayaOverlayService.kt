@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import java.util.Locale
 
 /**
  * Floating animated Kaya orb + edge glow + live status caption + background "Hey Kaya" listener.
@@ -51,6 +52,8 @@ class MayaOverlayService : Service() {
     private var lastTapUpAtMs = 0L
     private var lastReplyPreview = ""
     private var lastReplyEmotion = KayAiEmotion.NEUTRAL
+    private var overlayState = OverlayState.IDLE
+    private var lastNotificationKey = ""
     private val hideCaption = Runnable { captionView?.visibility = View.GONE }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -64,7 +67,10 @@ class MayaOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == APPROVE_TASK) {
-            KayaScreenTaskState.approveConfirmation()
+            if (KayaScreenTaskState.snapshot().needsConfirmation) {
+                KayaScreenTaskState.approveConfirmation()
+            }
+            refreshNotification(force = true)
             return START_STICKY
         }
         if (intent?.action == STOP) {
@@ -90,25 +96,7 @@ class MayaOverlayService : Service() {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(NotificationChannel(channel, "Kaya background overlay", NotificationManager.IMPORTANCE_LOW))
         }
-        val stop = PendingIntent.getService(this, 2, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
-        val approve = PendingIntent.getService(this, 4, Intent(this, javaClass).setAction(APPROVE_TASK), PendingIntent.FLAG_IMMUTABLE)
-        val openApp = PendingIntent.getActivity(
-            this, 3, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val task = KayaScreenTaskState.snapshot()
-        val taskText = if (task.task.isNotBlank()) {
-            "${task.status}: ${task.task.take(55)}"
-        } else "\"Hey Kaya\" bolo ya orb tap karo"
-        val note = NotificationCompat.Builder(this, channel)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Kaya sun rahi hai")
-            .setContentText(taskText)
-            .setContentIntent(openApp)
-            .addAction(0, "Stop", stop)
-            .addAction(0, "Approve", approve)
-            .setOngoing(true)
-            .build()
+        val note = buildOverlayNotification("Kaya sun rahi hai", "\"Hey Kaya\" bolo ya orb tap karo", showApprove = false)
 
         runCatching {
             if (Build.VERSION.SDK_INT >= 30) startForeground(7, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -117,6 +105,7 @@ class MayaOverlayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        lastNotificationKey = ""
 
         if (runCatching { showOverlay() }.isFailure) {
             stopSelf()
@@ -210,7 +199,7 @@ class MayaOverlayService : Service() {
             speech = result.text,
             style = result.style,
             displayText = result.text,
-            trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s",
+            trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(Locale.US, seconds)}s",
         )
     }
 
@@ -231,7 +220,74 @@ class MayaOverlayService : Service() {
         KayAiEmotion.NEUTRAL -> Color.parseColor("#6FE7FF")
     }
 
+    private fun buildOverlayNotification(title: String, text: String, showApprove: Boolean): android.app.Notification {
+        val stop = PendingIntent.getService(this, 2, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val approve = PendingIntent.getService(this, 4, Intent(this, javaClass).setAction(APPROVE_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val openApp = PendingIntent.getActivity(
+            this, 3, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val builder = NotificationCompat.Builder(this, "maya_overlay")
+            .setSmallIcon(R.drawable.ic_kaya_notify)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp)
+            .addAction(0, "Stop", stop)
+            .setOngoing(true)
+        if (showApprove) builder.addAction(0, "Approve", approve)
+        return builder.build()
+    }
+
+    private fun refreshNotification(force: Boolean = false) {
+        val task = KayaScreenTaskState.snapshot()
+        val activeTask = task.task.isNotBlank() && task.status != "Idle" && task.status != "Complete" && task.status != "Stopped"
+        val title = when {
+            task.needsConfirmation -> "Kaya — confirmation chahiye"
+            activeTask -> "Kaya — ${task.status}"
+            overlayState == OverlayState.LISTENING -> "Kaya sun rahi hai"
+            overlayState == OverlayState.THINKING -> "Kaya soch rahi hai"
+            overlayState == OverlayState.SPEAKING -> "Kaya bol rahi hai"
+            overlayState == OverlayState.INTERRUPTED -> "Kaya ruki hai — bolo"
+            overlayState == OverlayState.ERROR -> "Kaya voice error"
+            else -> "Kaya background mein hai"
+        }
+        val text = when {
+            task.needsConfirmation && task.verification.isNotBlank() -> "Approve dabao: ${task.verification.take(80)}"
+            activeTask -> "${task.status}: ${task.task.take(60)}" + if (task.step.isNotBlank()) " • ${task.step.take(30)}" else ""
+            else -> lastReplyPreview.take(60).ifBlank { "\"Hey Kaya\" bolo ya orb tap karo" }
+        }
+        val key = "$title|$text|${task.needsConfirmation}"
+        if (!force && key == lastNotificationKey) return
+        lastNotificationKey = key
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.notify(7, buildOverlayNotification(title, text, task.needsConfirmation))
+        }
+    }
+
+    private fun fitOverlayOnScreen() {
+        val row = container ?: return
+        val p = orbParams ?: return
+        val d = resources.displayMetrics.density
+        val margin = (10 * d).toInt()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val w = row.width.coerceAtLeast(row.measuredWidth)
+        val h = row.height.coerceAtLeast(row.measuredHeight)
+        var changed = false
+        if (w > 0 && p.x + w > screenW - margin) {
+            p.x = (screenW - w - margin).coerceAtLeast(0)
+            changed = true
+        }
+        if (p.x < 0) { p.x = margin; changed = true }
+        if (h > 0 && p.y + h > screenH - margin) {
+            p.y = (screenH - h - margin).coerceAtLeast((24 * d).toInt())
+            changed = true
+        }
+        if (changed) runCatching { wm.updateViewLayout(row, p) }
+    }
+
     private fun setVisualState(state: OverlayState, caption: String?, accentColor: Int? = null) {
+        overlayState = state
         val color = accentColor ?: when (state) {
             OverlayState.IDLE -> Color.parseColor("#6FE7FF")
             OverlayState.LISTENING -> Color.parseColor("#4CE1FF")
@@ -249,6 +305,7 @@ class MayaOverlayService : Service() {
             main.removeCallbacks(hideCaption)
             main.postDelayed(hideCaption, 1800L)
         }
+        refreshNotification()
     }
 
     private fun showCaption(text: String, keepOpen: Boolean) {
@@ -256,6 +313,7 @@ class MayaOverlayService : Service() {
             this.text = text.take(90)
             visibility = View.VISIBLE
         }
+        container?.post { fitOverlayOnScreen() }
         main.removeCallbacks(hideCaption)
         if (!keepOpen) main.postDelayed(hideCaption, 3000L)
     }
@@ -321,7 +379,10 @@ class MayaOverlayService : Service() {
         glow = null
 
         val orbSize = (62 * d).toInt()
-        val orb = KayaOrbView(this).apply {
+        val maleAvatar = runCatching {
+            KayaAvatarCharacterPref.read(this) == KayaAvatarCharacter.MALE
+        }.getOrDefault(false)
+        val orb = KayaOrbView(this, maleAvatar).apply {
             layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
         }
         val caption = TextView(this).apply {
@@ -375,7 +436,7 @@ class MayaOverlayService : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             runCatching { startActivity(intent) }
         }
-        val dashboardOption = optionView("Dashboard", Color.argb(225, 47, 150, 125)) {
+        val dashboardOption = optionView("Agent Terminal", Color.argb(225, 47, 150, 125)) {
             val intent = Intent(this@MayaOverlayService, com.kayai.assistant.agent.KayaTerminalDashboardActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { startActivity(intent) }
@@ -478,6 +539,7 @@ class MayaOverlayService : Service() {
                             val action = Runnable {
                                 pendingTapAction = null
                                 actions.visibility = if (actions.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                                row.post { fitOverlayOnScreen() }
                             }
                             pendingTapAction = action
                             main.postDelayed(action, 300L)
@@ -487,8 +549,9 @@ class MayaOverlayService : Service() {
                     } else {
                         // Smooth snap to nearest screen edge so Kaya never blocks the center.
                         val screenW = resources.displayMetrics.widthPixels
+                        val rowWidth = row.width.coerceAtLeast(orbSize)
                         val targetX = if (p.x + orbSize / 2 < screenW / 2) (10 * d).toInt()
-                        else (screenW - orbSize - (10 * d).toInt()).coerceAtLeast(0)
+                        else (screenW - rowWidth - (10 * d).toInt()).coerceAtLeast(0)
                         ValueAnimator.ofInt(p.x, targetX).apply {
                             duration = 220L
                             interpolator = DecelerateInterpolator()
@@ -508,17 +571,30 @@ class MayaOverlayService : Service() {
         val taskCaptionUpdater = object : Runnable {
             override fun run() {
                 val task = KayaScreenTaskState.snapshot()
-                if (task.task.isNotBlank() && task.status != "Idle" && task.status != "Complete" && task.status != "Stopped") {
-                    showCaption("${task.status}: ${task.task.take(45)}", keepOpen = true)
+                val activeTask = task.task.isNotBlank() && task.status != "Idle" && task.status != "Complete" && task.status != "Stopped"
+                if (activeTask) {
+                    val text = if (task.needsConfirmation && task.verification.isNotBlank()) {
+                        "Approve dabao: ${task.verification.take(45)}"
+                    } else "${task.status}: ${task.task.take(45)}"
+                    if (task.needsConfirmation) {
+                        showCaption(text, keepOpen = true)
+                        actions.visibility = View.VISIBLE
+                        row.post { fitOverlayOnScreen() }
+                    } else if (captionView?.text?.toString() != text) {
+                        showCaption(text, keepOpen = true)
+                    }
                 }
+                refreshNotification()
                 main.postDelayed(this, 1_000L)
             }
         }
-        main.post(taskCaptionUpdater)
         container = row
         orbView = orb
         captionView = caption
         orbParams = p
+        row.post { fitOverlayOnScreen() }
+        main.post(taskCaptionUpdater)
+        refreshNotification()
     }
 
     override fun onDestroy() {
@@ -536,12 +612,13 @@ class MayaOverlayService : Service() {
         captionView = null
         glow = null
         stopTarget = null
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
     }
 
     private enum class OverlayState { IDLE, LISTENING, THINKING, SPEAKING, INTERRUPTED, ERROR }
 
-    private class KayaOrbView(context: android.content.Context) : View(context) {
+    private class KayaOrbView(context: android.content.Context, private val male: Boolean = false) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -603,25 +680,27 @@ class MayaOverlayService : Service() {
             val headH = coreR * 1.02f
             val headTop = cy - headH * 0.58f
             paint.shader = null
-            paint.color = Color.rgb(30, 22, 43)
-            canvas.drawOval(cx - headW * 0.62f, headTop - headH * 0.10f,
+            paint.color = if (male) Color.rgb(28, 24, 34) else Color.rgb(30, 22, 43)
+            canvas.drawOval(cx - headW * 0.62f, headTop - (if (male) headH * 0.04f else headH * 0.10f),
                 cx + headW * 0.62f, cy + headH * 0.82f, paint)
-            paint.color = Color.rgb(255, 218, 202)
+            paint.color = if (male) Color.rgb(226, 184, 156) else Color.rgb(255, 218, 202)
             canvas.drawOval(cx - headW * 0.43f, headTop, cx + headW * 0.43f,
                 headTop + headH, paint)
-            paint.color = Color.rgb(39, 27, 49)
-            canvas.drawOval(cx - headW * 0.48f, headTop - headH * 0.12f,
-                cx + headW * 0.48f, headTop + headH * 0.30f, paint)
-            // Side locks frame the cheeks.
-            canvas.drawRoundRect(cx - headW * 0.54f, headTop + headH * 0.10f,
-                cx - headW * 0.36f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
-            canvas.drawRoundRect(cx + headW * 0.36f, headTop + headH * 0.10f,
-                cx + headW * 0.54f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
+            paint.color = if (male) Color.rgb(34, 27, 38) else Color.rgb(39, 27, 49)
+            canvas.drawOval(cx - headW * 0.46f, headTop - headH * 0.10f,
+                cx + headW * 0.46f, headTop + headH * (if (male) 0.22f else 0.30f), paint)
+            if (!male) {
+                // Side locks frame the cheeks for Kaya; Kabir gets a short cropped cut.
+                canvas.drawRoundRect(cx - headW * 0.54f, headTop + headH * 0.10f,
+                    cx - headW * 0.36f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
+                canvas.drawRoundRect(cx + headW * 0.36f, headTop + headH * 0.10f,
+                    cx + headW * 0.54f, headTop + headH * 0.88f, headW * 0.12f, headW * 0.12f, paint)
+            }
             paint.color = Color.rgb(63, 38, 43)
             val eyeY = headTop + headH * 0.48f
             canvas.drawCircle(cx - headW * 0.18f, eyeY, headW * 0.045f, paint)
             canvas.drawCircle(cx + headW * 0.18f, eyeY, headW * 0.045f, paint)
-            paint.color = Color.rgb(190, 77, 103)
+            paint.color = if (male) Color.rgb(150, 96, 92) else Color.rgb(190, 77, 103)
             canvas.drawRoundRect(cx - headW * 0.10f, headTop + headH * 0.70f,
                 cx + headW * 0.10f, headTop + headH * 0.75f, headW * 0.05f, headW * 0.05f, paint)
 

@@ -96,8 +96,12 @@ internal object LocalSkills {
         PhoneControl.run(context, text)?.let { return it }
         newSkill.matchEntire(text)?.let {
             val (name, prompt) = it.destructured
-            skills(context).edit().putString(name.lowercase(), prompt).apply()
-            return "Skill save ho gaya. Chalane ke liye boliye: skill $name"
+            return runCatching {
+                saveSkill(context, name, prompt)
+                "Skill save ho gaya. Chalane ke liye boliye: skill ${name.trim().lowercase()}"
+            }.getOrElse { error ->
+                "Skill save nahi hua: ${error.message ?: "invalid skill"}"
+            }
         }
         daily.matchEntire(text)?.let {
             val hour = it.groupValues[1].toInt()
@@ -142,6 +146,6 @@ internal object LocalSkills {
         val items = (0 until traces.length()).map { traces.getJSONObject(it) }
         val ok = items.count { it.optBoolean("success") }
         val seconds = items.map { it.optLong("duration_ms") }.average() / 1000
-        return "Pichli ${items.size} AI requests: $ok successful, average ${"%.1f".format(seconds)} second."
+        return "Pichli ${items.size} AI requests: $ok successful, average ${"%.1f".format(java.util.Locale.US, seconds)} second."
     }
 }

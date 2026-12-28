@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -61,6 +63,13 @@ internal fun KayaVoiceModelScreen(onBack: () -> Unit) {
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    KayaIconBadge(
+                        icon = Icons.Outlined.Memory,
+                        colors = listOf(colors.primary, colors.secondary),
+                        size = 40.dp,
+                        iconSize = 19.dp
+                    )
+                    Spacer(Modifier.size(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             KayaWhisperModelSpec.MODEL_NAME,

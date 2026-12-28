@@ -31,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Layers
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -103,9 +106,9 @@ private enum class StudioTab(val key: String, val title: String, val icon: Image
     DASHBOARD("overview", "Overview", Icons.Outlined.Dashboard),
     LIVE("live", "Live Voice", Icons.Outlined.GraphicEq),
     TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
-    DATASET("dataset", "My Dataset", Icons.Outlined.Layers),
+    DATASET("dataset", "My Dataset", Icons.Outlined.Folder),
     TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
-    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Layers),
+    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Cloud),
     MODELS("models", "Kaya Models", Icons.Outlined.Memory),
     PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
     STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
@@ -135,6 +138,7 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
 
     val store = remember { LocalVoiceLearningStore(context) }
     val modelStore = remember { KayaModelStore(context) }
+    val scope = rememberCoroutineScope()
 
     var activeTab by remember(initialTab) {
         mutableStateOf(StudioTab.entries.firstOrNull { it.key == initialTab } ?: StudioTab.DASHBOARD)
@@ -143,18 +147,17 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
     var models by remember { mutableStateOf<List<KayaModelStore.ModelInfo>>(emptyList()) }
 
     fun refreshAll() {
-        samples = store.listSamples()
-        models = modelStore.listModels()
+        scope.launch {
+            val (s, m) = withContext(Dispatchers.IO) { store.listSamples() to modelStore.listModels() }
+            samples = s
+            models = m
+        }
     }
 
-    LaunchedEffect(Unit) {
-        val (s, m) = withContext(Dispatchers.IO) { store.listSamples() to modelStore.listModels() }
-        samples = s
-        models = m
-    }
+    LaunchedEffect(Unit) { refreshAll() }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Frosted-glass Studio header + 8-section chip selector
+        // Frosted-glass Studio header + 9-section chip selector
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -235,10 +238,10 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
                 labeledCount = samples.count { it.transcript.isNotBlank() },
                 onModelsUpdated = { refreshAll() },
                 onOpenTraining = { activeTab = StudioTab.TRAIN },
-                onOpenDataset = { activeTab = StudioTab.TRAINING_DATA }
+                onOpenDataset = { activeTab = StudioTab.DATASET }
             )
             StudioTab.ONLINE_MODELS -> OnlineAiModelsTab()
-            StudioTab.PERSONALITY -> VoicePersonalityTab(store = store)
+            StudioTab.PERSONALITY -> VoicePersonalityTab(store = store, labeledCount = samples.count { it.transcript.isNotBlank() })
             StudioTab.STORAGE -> VoiceStorageSettingsTab(
                 store = store,
                 modelStore = modelStore,
@@ -368,7 +371,7 @@ private fun VoiceDashboardTab(
                     Column(Modifier.weight(1f)) {
                         Text("Your Progress", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(
-                            "$labeled labeled • $trainedModels trained • ${"%.1f".format(totalSizeMb)} MB",
+                            "$labeled labeled • $trainedModels trained • ${"%.1f".format(Locale.US, totalSizeMb)} MB",
                             color = colors.onSurfaceVariant,
                             fontSize = 11.sp
                         )
@@ -476,39 +479,66 @@ private fun LiveVoiceTab(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Live Voice Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Engine: Default Gemini Transcribe Live (gemini-transcribe-live-1) hai — real-time WebSocket streaming STT (16 kHz PCM, interim + final transcript). Kaya ka apna offline model abhi UNDER TRAINING hai (development mein), isliye default active nahi hai. Apna model trained + verified ho jaye to Offline select karke use hoga. Android SpeechRecognizer live voice mein use nahi hota; cloud key/internet na ho to clear error dikhega, chhupa hua fallback nahi.",
+                "Engine: aap yahan jo STT backend chunte ho wahi live VAD test mein use hota hai — Gemini Transcribe Live (cloud streaming), Whisper Tiny (on-device), trained Kaya Offline model, ya Kaya API server. Android SpeechRecognizer use nahi hota; koi chhupa hua fallback nahi hai.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
             Text("Sunne wala model (STT) chuno:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val offlineLabel = if (hasTrainedModel) "Kaya Offline (Ready)" else "Kaya Offline (Not trained)"
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 GlassPill(
-                    label = "Apna Model (Under Training)",
+                    label = offlineLabel,
                     accent = colors.primary,
                     active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.OWN,
                     onClick = {
                         if (!hasTrainedModel) {
-                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo; tab tak Gemini Transcribe Live (Default) chalega."
+                            status = "Kaya Offline model trained + active nahi hai. Pehle Training Center mein train karke My Models mein Activate karo."
                         } else {
                             sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
                             com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
+                            status = "Kaya Offline (trained model) select ho gaya."
                         }
                     }
                 )
                 GlassPill(
-                    label = "Gemini Transcribe Live (Default)",
+                    label = "Whisper Offline (Voice Model)",
+                    accent = colors.tertiary,
+                    active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.WHISPER,
+                    onClick = {
+                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.WHISPER
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
+                        val manager = com.kayai.assistant.voice.KayaWhisperModelManager.get(context)
+                        status = when (manager.state.value) {
+                            is com.kayai.assistant.voice.VoiceModelState.Active -> "Whisper Offline ready hai — on-device recognition."
+                            is com.kayai.assistant.voice.VoiceModelState.Downloaded -> "Whisper Offline downloaded hai — Settings > Voice Model mein Apply dabao."
+                            else -> "Whisper Offline selected — pehle Settings > Voice Model se download + Apply karo."
+                        }
+                    }
+                )
+                GlassPill(
+                    label = "Gemini Transcribe Live (Cloud)",
                     accent = colors.primary,
                     active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD,
                     onClick = {
                         sttBackend = com.kayai.assistant.voice.KayaSttBackend.CLOUD
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
-                        status = "Gemini Transcribe Live select ho gaya — internet + Gemini key lagegi. Ab mic test karo ya Jarvis par mic chalao."
+                        status = "Gemini Transcribe Live select ho gaya — internet + Gemini key lagegi."
+                    }
+                )
+                GlassPill(
+                    label = "Kaya API (Server)",
+                    accent = colors.secondary,
+                    active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.KAYA_API,
+                    onClick = {
+                        sttBackend = com.kayai.assistant.voice.KayaSttBackend.KAYA_API
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_API)
+                        status = "Kaya API STT select hua — Online AI Models mein server URL/token aur ASR readiness check karo."
                     }
                 )
             }
             if (sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD) {
                 Text(
-                    "Cloud sunna Gemini Transcribe Live 1 se hoga — live WebSocket streaming 16 kHz audio, interim + final transcript (internet + tumhari key, Google charge karega). Fail hone par batch Gemini STT fallback try hota hai. Apna model train ho jaye to Offline par wapas aa sakte ho.",
+                    "Cloud sunna Gemini Transcribe Live se hoga — 16 kHz audio, internet + Gemini key (Google charge karega). Fail hone par batch Gemini STT fallback try hota hai.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -581,6 +611,7 @@ private fun LanguageTrainingTab(
     val linkImporter = remember { KayaLinkImporter(context) }
     var linkUrl by remember { mutableStateOf("") }
     var linkBusy by remember { mutableStateOf(false) }
+    var linkChecking by remember { mutableStateOf(false) }
     var linkFraction by remember { mutableFloatStateOf(0f) }
     var linkInfoText by remember { mutableStateOf<String?>(null) }
     val linkCancel = remember { AtomicBoolean(false) }
@@ -648,7 +679,7 @@ private fun LanguageTrainingTab(
             }
             Button(
                 onClick = { mediaPicker.launch(arrayOf("audio/*", "video/*")) },
-                enabled = !working && !recording && speakerId.isNotBlank(),
+                enabled = !working && !recording && !linkBusy && !linkChecking && speakerId.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp)
             ) {
@@ -664,13 +695,15 @@ private fun LanguageTrainingTab(
                                 .onFailure { status = it.message }
                         } else micPerm.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                    enabled = !recording && !working && speakerId.isNotBlank(),
+                    enabled = !recording && !working && !linkBusy && !linkChecking && speakerId.isNotBlank(),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Record Mic") }
                 Button(
                     onClick = {
                         working = true
+                        recording = false
+                        status = "Recording save & import ho rahi hai…"
                         scope.launch {
                             val res = withContext(Dispatchers.IO) {
                                 runCatching {
@@ -678,7 +711,7 @@ private fun LanguageTrainingTab(
                                     store.importRecordedWav(wav, transcript, speakerId, lang)
                                 }
                             }
-                            working = false; recording = false
+                            working = false
                             res.onSuccess {
                                 transcript = ""
                                 onSamplesUpdated()
@@ -686,14 +719,14 @@ private fun LanguageTrainingTab(
                             }.onFailure { status = it.message ?: "Save fail hua." }
                         }
                     },
-                    enabled = recording,
+                    enabled = recording && !working,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(16.dp)
                 ) { Text("Stop & Save") }
             }
             if (recording) {
                 Text(
-                    "Recording… ${recordingElapsedSec / 60}:${"%02d".format(recordingElapsedSec % 60)} (max 5 min) — bolte raho, training mein auto-split hoga. Khatam karke Stop & Save dabao.",
+                    "Recording… ${recordingElapsedSec / 60}:${"%02d".format(recordingElapsedSec % 60)} — bolte raho, khatam karke Stop & Save dabao. Training lambi recording ko chunks mein auto-split karegi.",
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -733,9 +766,11 @@ private fun LanguageTrainingTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
+                            linkChecking = true
                             scope.launch {
                                 linkInfoText = "Link check ho raha hai…"
                                 val res = withContext(Dispatchers.IO) { runCatching { linkImporter.inspect(linkUrl) } }
+                                linkChecking = false
                                 res.onSuccess { info ->
                                     linkInfoText = "Type: ${info.kind.name}" +
                                         (info.title?.let { " \u2022 $it" } ?: "") +
@@ -744,10 +779,10 @@ private fun LanguageTrainingTab(
                                 }.onFailure { err -> linkInfoText = err.message }
                             }
                         },
-                        enabled = linkUrl.isNotBlank() && !working && !recording,
+                        enabled = linkUrl.isNotBlank() && !working && !recording && !linkChecking && !linkBusy,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp)
-                    ) { Text("Link Check") }
+                    ) { Text(if (linkChecking) "Checking…" else "Link Check") }
                     Button(
                         onClick = {
                             linkBusy = true
@@ -783,7 +818,7 @@ private fun LanguageTrainingTab(
                                 }.onFailure { err -> status = err.message ?: "Link import fail hua." }
                             }
                         },
-                        enabled = linkUrl.isNotBlank() && speakerId.isNotBlank() && !working && !recording,
+                        enabled = linkUrl.isNotBlank() && speakerId.isNotBlank() && !working && !recording && !linkChecking && !linkBusy,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp)
                     ) { Text("Download + Import") }
@@ -803,6 +838,7 @@ private fun DatasetManagerTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<LocalVoiceLearningStore.Sample?>(null) }
+    var pendingDelete by remember { mutableStateOf<LocalVoiceLearningStore.Sample?>(null) }
     var showAllSamples by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -826,12 +862,10 @@ private fun DatasetManagerTab(
                                 maxLines = 2
                             )
                         }
-                        TextButton(onClick = { editing = item }) { Text("Edit") }
-                        TextButton(onClick = {
-                            runCatching { store.deleteSample(item.name) }
-                                .onSuccess { onSamplesUpdated(); status = "Sample deleted." }
-                                .onFailure { status = it.message }
-                        }) { Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { editing = item }, enabled = !working) { Text("Edit") }
+                        TextButton(onClick = { pendingDelete = item }, enabled = !working) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -860,6 +894,13 @@ private fun DatasetManagerTab(
                 Spacer(Modifier.size(8.dp))
                 Text(if (working) "Exporting…" else "Export Dataset ZIP & Vocabulary")
             }
+            if (samples.none { it.transcript.isNotBlank() }) {
+                Text(
+                    "Export ke liye kam se kam ek labeled transcript wala sample chahiye. Khaali transcript wale samples ko Edit karke exact words likho.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             OutlinedButton(
                 onClick = {
                     if (!KayaVoiceTrainingExporter.openFolder(context)) {
@@ -882,10 +923,35 @@ private fun DatasetManagerTab(
             sample = sample,
             onDismiss = { editing = null },
             onSave = { text ->
-                runCatching { store.updateSampleTranscript(sample.name, text) }
-                    .onSuccess { editing = null; onSamplesUpdated(); status = "Transcript updated." }
-                    .onFailure { status = it.message }
+                working = true
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) { runCatching { store.updateSampleTranscript(sample.name, text) } }
+                    working = false
+                    res.onSuccess { editing = null; onSamplesUpdated(); status = "Transcript updated." }
+                        .onFailure { status = it.message }
+                }
             }
+        )
+    }
+
+    pendingDelete?.let { sample ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Sample delete karein?") },
+            text = { Text("${sample.name} aur uski recording hamesha ke liye delete ho jayegi.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    working = true
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { runCatching { store.deleteSample(sample.name) } }
+                        working = false
+                        res.onSuccess { onSamplesUpdated(); status = "Sample deleted." }
+                            .onFailure { status = it.message }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
         )
     }
 }
@@ -905,6 +971,7 @@ private fun TrainingCenterTab(
     var training by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<KayaCtcTrainer.Progress?>(null) }
     var resultText by remember { mutableStateOf<String?>(null) }
+    var resultIsError by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf<KayaCtcTrainer.Result?>(null) }
     var incomplete by remember { mutableStateOf<KayaModelStore.ModelInfo?>(null) }
     val cancelFlag = remember { AtomicBoolean(false) }
@@ -917,6 +984,7 @@ private fun TrainingCenterTab(
         training = true
         cancelFlag.set(false)
         resultText = null
+        resultIsError = false
         lastResult = null
         progress = null
         scope.launch {
@@ -937,9 +1005,11 @@ private fun TrainingCenterTab(
             incomplete = modelStore.latestIncompleteCheckpoint()
             res.onSuccess { r ->
                 lastResult = r
+                resultIsError = false
                 onTrained()
                 resultText = "Model saved: ${r.modelId} • ${r.stepsCompleted} CTC steps"
             }.onFailure { err ->
+                resultIsError = true
                 resultText = err.message ?: "Training fail hua."
             }
         }
@@ -959,8 +1029,9 @@ private fun TrainingCenterTab(
             )
             Slider(
                 value = epochs.toFloat(),
-                onValueChange = { if (!training) epochs = it.toInt().coerceIn(1, 30) },
-                valueRange = 1f..30f
+                onValueChange = { epochs = it.toInt().coerceIn(1, 30) },
+                valueRange = 1f..30f,
+                enabled = !training
             )
             if (training) {
                 progress?.let { p ->
@@ -971,11 +1042,11 @@ private fun TrainingCenterTab(
                     LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     Text(p.status, style = MaterialTheme.typography.bodySmall)
                     if (p.loss.isFinite()) {
-                        Text("Loss: ${"%.3f".format(p.loss)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Loss: ${"%.3f".format(Locale.US, p.loss)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                     if (p.validationCer.isFinite() && p.testCer.isFinite()) {
                         Text(
-                            "Val CER ${"%.1f".format(p.validationCer * 100)}% • WER ${"%.1f".format(p.validationWer * 100)}%  |  Test CER ${"%.1f".format(p.testCer * 100)}% • WER ${"%.1f".format(p.testWer * 100)}%",
+                            "Val CER ${"%.1f".format(Locale.US, p.validationCer * 100)}% • WER ${"%.1f".format(Locale.US, p.validationWer * 100)}%  |  Test CER ${"%.1f".format(Locale.US, p.testCer * 100)}% • WER ${"%.1f".format(Locale.US, p.testWer * 100)}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1006,6 +1077,13 @@ private fun TrainingCenterTab(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)
                     ) { Text("Resume Checkpoint ${cp.id} (${cp.epochsCompleted}/${cp.totalEpochs} epochs)") }
+                    if (!canTrain) {
+                        Text(
+                            "Resume ke liye bhi kam se kam 2 labeled samples aur 1 speaker chahiye.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
             lastResult?.let { r ->
@@ -1014,13 +1092,13 @@ private fun TrainingCenterTab(
                     style = MaterialTheme.typography.labelSmall
                 )
                 Text(
-                    "Val CER ${"%.1f".format(r.validationCer * 100)}% • WER ${"%.1f".format(r.validationWer * 100)}%  |  Test CER ${"%.1f".format(r.testCer * 100)}% • WER ${"%.1f".format(r.testWer * 100)}%",
+                    "Val CER ${"%.1f".format(Locale.US, r.validationCer * 100)}% • WER ${"%.1f".format(Locale.US, r.validationWer * 100)}%  |  Test CER ${"%.1f".format(Locale.US, r.testCer * 100)}% • WER ${"%.1f".format(Locale.US, r.testWer * 100)}%",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
                 r.languageMetrics.forEach { (lang, m) ->
                     Text(
-                        "${lang.uppercase()}: CER ${"%.1f".format(m.cer * 100)}% • WER ${"%.1f".format(m.wer * 100)}% • ${m.samples} samples",
+                        "${lang.uppercase()}: CER ${"%.1f".format(Locale.US, m.cer * 100)}% • WER ${"%.1f".format(Locale.US, m.wer * 100)}% • ${m.samples} samples",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1040,8 +1118,14 @@ private fun TrainingCenterTab(
                 )
             }
             resultText?.let {
-                Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onOpenModels, shape = RoundedCornerShape(16.dp)) { Text("View in My Models") }
+                Text(
+                    it,
+                    color = if (resultIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (!resultIsError && lastResult != null) {
+                    OutlinedButton(onClick = onOpenModels, shape = RoundedCornerShape(16.dp)) { Text("View in My Models") }
+                }
             }
         }
     }
@@ -1059,6 +1143,7 @@ private fun MyModelsTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+    var pendingDeleteModel by remember { mutableStateOf<KayaModelStore.ModelInfo?>(null) }
     val modelImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -1196,13 +1281,13 @@ private fun MyModelsTab(
                             )
                         }
                         Text(
-                            "Steps: ${m.trainingSteps} • Loss: ${"%.3f".format(m.lastLoss)} • Size: ${formatSize(m.sizeBytes)}",
+                            "Steps: ${m.trainingSteps} • Loss: ${"%.3f".format(Locale.US, m.lastLoss)} • Size: ${formatSize(m.sizeBytes)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (m.isTrained) {
                             Text(
-                                "Val CER ${"%.1f".format(m.validationCer * 100)}% • WER ${"%.1f".format(m.validationWer * 100)}%  |  Test CER ${"%.1f".format(m.testCer * 100)}% • WER ${"%.1f".format(m.testWer * 100)}%",
+                                "Val CER ${"%.1f".format(Locale.US, m.validationCer * 100)}% • WER ${"%.1f".format(Locale.US, m.validationWer * 100)}%  |  Test CER ${"%.1f".format(Locale.US, m.testCer * 100)}% • WER ${"%.1f".format(Locale.US, m.testWer * 100)}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -1213,20 +1298,34 @@ private fun MyModelsTab(
                             )
                             Text(
                                 if (m.meetsQualityGate) "Quality gate PASS — live voice ke liye ready."
-                                else "Quality low hai (${m.qualityRejectionReason ?: "quality gate fail"}) — phir bhi Activate karke test kar sakte ho.",
+                                else "Quality gate FAIL (${m.qualityRejectionReason ?: "quality low"}) — Activate tabhi hoga jab aur behtar labeled samples se dobara train karke gate pass ho.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (m.meetsQualityGate) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.IO) {
+                                            runCatching { modelStore.setActiveModel(if (m.isActive) null else m.id) }
+                                        }
+                                        res.onSuccess {
+                                            onModelsUpdated()
+                                            status = if (m.isActive) "Deactivated." else "${m.id} activated for Live Voice!"
+                                        }.onFailure { status = it.message }
+                                    }
+                                },
+                                enabled = m.isActive || m.meetsQualityGate
+                            ) { Text(if (m.isActive) "Deactivate" else "Activate") }
                             TextButton(onClick = {
-                                runCatching { modelStore.setActiveModel(if (m.isActive) null else m.id) }
-                                    .onSuccess { onModelsUpdated(); status = if (m.isActive) "Deactivated." else "${m.id} activated for Live Voice!" }
-                                    .onFailure { status = it.message }
-                            }) { Text(if (m.isActive) "Deactivate" else "Activate") }
-                            TextButton(onClick = {
-                                val ok = modelStore.verifyIntegrity(m.id)
-                                status = if (ok) "${m.id} SHA-256 verified!" else "${m.id} SHA-256 verification failed!"
+                                scope.launch {
+                                    val ok = withContext(Dispatchers.IO) { modelStore.verifyIntegrity(m.id) }
+                                    status = if (ok) "${m.id} SHA-256 verified!" else "${m.id} SHA-256 verification failed!"
+                                }
                             }) { Text("Verify") }
                             TextButton(onClick = {
                                 scope.launch {
@@ -1235,11 +1334,7 @@ private fun MyModelsTab(
                                         .onFailure { status = it.message }
                                 }
                             }) { Text("Export") }
-                            TextButton(onClick = {
-                                modelStore.deleteModel(m.id)
-                                onModelsUpdated()
-                                status = "${m.id} deleted."
-                            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                            TextButton(onClick = { pendingDeleteModel = m }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -1247,10 +1342,29 @@ private fun MyModelsTab(
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }
+
+    pendingDeleteModel?.let { model ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteModel = null },
+            title = { Text("Model delete karein?") },
+            text = { Text("${model.id} app storage se delete ho jayega. Agar ye active model hai to live voice ke liye dobara train/import karna padega.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteModel = null
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { runCatching { modelStore.deleteModel(model.id) } }
+                        res.onSuccess { onModelsUpdated(); status = "${model.id} deleted." }
+                            .onFailure { status = it.message }
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteModel = null }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable
-private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
+private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: Int = 0) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
     val ttsEngine = remember { KayaOwnTtsEngine(context) }
@@ -1262,7 +1376,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
         mutableStateOf(
             prefs.getString(
                 "personality",
-                "Pyaari, chulbuli aur natural raho. Hindi, desi bolchaal aur Hinglish ko samjho. Serious baaton par shaant aur respectful raho."
+                com.kayai.assistant.ai.KayAiVoiceProfile.DEFAULT_PERSONALITY
             ).orEmpty()
         )
     }
@@ -1274,6 +1388,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
     var status by remember { mutableStateOf<String?>(null) }
     val neuralStore = remember { KayaNeuralVoiceStore(context) }
     var neuralStatus by remember { mutableStateOf<String?>(null) }
+    var neuralTrained by remember { mutableStateOf(false) }
     var neuralBusy by remember { mutableStateOf(false) }
     var neuralProgress by remember { mutableStateOf("") }
     var neuralFraction by remember { mutableFloatStateOf(0f) }
@@ -1287,10 +1402,16 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
         val engine = TextToSpeech(context) { result ->
             if (result == TextToSpeech.SUCCESS) {
                 val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
-                val availability = deviceTts?.setLanguage(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                val availability = engine.setLanguage(locale)
                 deviceTtsReady = availability >= TextToSpeech.LANG_AVAILABLE
-                deviceTts?.setSpeechRate(baseRate)
-                deviceTts?.setPitch(basePitch)
+                engine.setSpeechRate(baseRate)
+                engine.setPitch(basePitch)
+                if (!deviceTtsReady) {
+                    status = "Device voice selected language ke liye installed nahi hai; default voice use ho sakti hai."
+                }
+            } else {
+                deviceTtsReady = false
+                status = "Device voice initialize nahi hui (TTS engine available nahi)."
             }
         }
         deviceTts = engine
@@ -1314,7 +1435,11 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
         }
     }
     LaunchedEffect(Unit) {
-        neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
+        val (desc, trained) = withContext(Dispatchers.IO) {
+            neuralStore.describe() to neuralStore.hasTrainedVoice()
+        }
+        neuralStatus = desc
+        neuralTrained = trained
     }
 
     DisposableEffect(ttsEngine) { onDispose { ttsEngine.release() } }
@@ -1324,17 +1449,18 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
             KayaCharacterPicker()
             Text("Voice Personality & Own TTS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Kaya ka apna offline TTS: sentence punctuation ke hisaab se pauses, speed aur pitch plan hote hain, phir pure-Kotlin formant synthesizer PCM AudioTrack par stream karta hai. Neeche tum apne dataset se neural prosody voice train kar sakte ho — model tumhari pitch, rate aur intonation seekhega. Ye abhi bhi synthetic awaaz hai (human clone nahi); Android system TTS ya online voice use nahi hota.",
+                "Kaya ke teen voice engines hain: Kaya Own (offline formant synthesizer + tumhare dataset se train hone wali neural-prosody voice), Phone Voice (Android ka installed speech engine) aur online voices (Google Cloud / Sarvam / Kaya API). Yahan speed, pitch aur personality set hoti hai; engine aur output ON/OFF Online AI Models tab mein chunte ho. Formant voice synthetic hai (human clone nahi).",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
-            Text("Speed: ${"%.2f".format(baseRate)}x • Pitch: ${"%.2f".format(basePitch)}x", style = MaterialTheme.typography.labelMedium)
+            Text("Speed: ${"%.2f".format(Locale.US, baseRate)}x (0.80x – 1.25x)", style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = baseRate,
                 onValueChange = { baseRate = it },
                 onValueChangeFinished = { prefs.edit().putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate).apply() },
                 valueRange = 0.80f..1.25f
             )
+            Text("Pitch: ${"%.2f".format(Locale.US, basePitch)}x (0.85x – 1.20x)", style = MaterialTheme.typography.labelMedium)
             Slider(
                 value = basePitch,
                 onValueChange = { basePitch = it },
@@ -1342,7 +1468,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 valueRange = 0.85f..1.20f
             )
             Text(
-                "Natural preview device ke installed speech voice se chalega. Kaya Own TTS abhi experimental formant voice hai; dono ko alag test kar sakte ho.",
+                "Test Natural Voice hamesha Phone Voice (installed speech engine) sunata hai. Test Kaya TTS aapke chune hue active voice engine se sunata hai.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -1372,7 +1498,27 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 }, Modifier.weight(1f), enabled = deviceTtsReady, shape = RoundedCornerShape(16.dp)) { Text("Test Natural Voice") }
                 OutlinedButton(onClick = {
                     deviceTts?.stop()
-                    if (ttsBackend == KayaOwnTtsEngine.VALUE_CLOUD) {
+                    val backend = KayaOwnTtsEngine.resolveBackend(prefs)
+                    ttsBackend = backend
+                    val previewText = "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?"
+                    if (!KayaOwnTtsEngine.isBackendEnabled(prefs, backend)) {
+                        status = "Voice output Off hai — Online AI Models tab mein pehle ON karo."
+                    } else if (backend == KayaOwnTtsEngine.VALUE_DEVICE) {
+                        val engine = deviceTts
+                        if (engine == null || !deviceTtsReady) {
+                            status = "Phone Voice abhi load ho rahi hai ya selected language installed nahi hai."
+                        } else {
+                            engine.setSpeechRate(baseRate)
+                            engine.setPitch(basePitch)
+                            val params = KayaVoicePlaybackProfile.resolve(prefs, null, previewText)
+                            val availabilityPreview = engine.setLanguage(Locale.forLanguageTag(params.languageTag))
+                            if (availabilityPreview < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.getDefault())
+                            engine.setSpeechRate(params.rate)
+                            engine.setPitch(params.pitch)
+                            val result = engine.speak(previewText, TextToSpeech.QUEUE_FLUSH, android.os.Bundle(), "kaya-selected-preview")
+                            status = if (result == TextToSpeech.SUCCESS) "Phone Voice preview…" else "Phone Voice preview start nahi hua."
+                        }
+                    } else if (backend == KayaOwnTtsEngine.VALUE_CLOUD) {
                         status = "Cloud voice check ho raha hai…"
                         scope.launch {
                             val probeError = withContext(Dispatchers.IO) {
@@ -1387,24 +1533,31 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                                 status = "Cloud voice error: $probeError"
                             } else {
                                 val ok = ttsEngine.speak(
-                                    "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                                    previewText,
                                     applyProfileOffset = false,
-                                    finished = { status = "Kaya experimental preview done." },
+                                    finished = { status = "Cloud voice preview done." },
                                     failed = { message -> status = message }
                                 )
-                                status = if (ok) "Neural cloud voice speaking…" else "AudioTrack start nahi hua."
+                                status = if (ok) "Cloud voice speaking…" else "AudioTrack start nahi hua."
                             }
                         }
                     } else {
                         val ok = ttsEngine.speak(
-                            "Namaste! Main Kaya hoon. Ab batao, meri awaaz kaisi lag rahi hai?",
+                            previewText,
                             applyProfileOffset = false,
-                            finished = { status = "Kaya experimental preview done." },
-                                    failed = { message -> status = message }
+                            finished = { status = "Voice preview done." },
+                            failed = { message -> status = message }
                         )
-                        status = if (ok) "Kaya experimental voice speaking…" else "Kaya AudioTrack start nahi hua."
+                        status = if (ok) "Selected voice engine speaking…" else "AudioTrack start nahi hua (backend/key check karo)."
                     }
                 }, Modifier.weight(1f), shape = RoundedCornerShape(16.dp)) { Text("Test Kaya TTS") }
+            }
+            if (!deviceTtsReady) {
+                Text(
+                    "Phone Voice load ho rahi hai ya is device par available nahi hai…",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             OutlinedButton(onClick = {
                 deviceTts?.stop()
@@ -1415,8 +1568,8 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     .putFloat(KayaOwnTtsEngine.KEY_BASE_RATE, baseRate)
                     .putFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, basePitch)
                     .apply()
-                status = "Reset to defaults."
-            }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Stop / Reset") }
+                status = "Speed aur pitch default par reset ho gaye."
+            }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Stop & Reset Speed/Pitch") }
             // Provider selection is centralized in Online AI Models.
             Text(
                 "Provider aur routing settings Online AI Models tab mein ek jagah manage hote hain. Yahan sirf voice personality, speed, pitch aur training controls hain.",
@@ -1430,6 +1583,13 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
+            if (labeledCount < 3) {
+                Text(
+                    "Neural voice training ke liye kam se kam 3 labeled samples chahiye (abhi $labeledCount hain).",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             neuralStatus?.let {
                 Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
@@ -1466,13 +1626,15 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                                 KayaNeuralVoiceStore.invalidateCache()
                                 ttsEngine.stop()
                                 res.onSuccess { r ->
+                                    neuralTrained = true
                                     neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
-                                    status = "Neural voice trained! ${(r.profile.medianF0Hz).toInt()} Hz pitch, ${r.samplesUsed} samples, loss ${"%.3f".format(r.finalLoss)}."
+                                    status = "Neural voice trained! ${(r.profile.medianF0Hz).toInt()} Hz pitch, ${r.samplesUsed} samples, loss ${"%.3f".format(Locale.US, r.finalLoss)}."
                                 }.onFailure { err ->
                                     neuralStatus = err.message ?: "Neural training fail hui."
                                 }
                             }
                         },
+                        enabled = labeledCount >= 3,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp)
                     ) { Text("Train Neural Voice") }
@@ -1481,10 +1643,12 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                             scope.launch {
                                 withContext(Dispatchers.IO) { neuralStore.deleteTrainedVoice() }
                                 KayaNeuralVoiceStore.invalidateCache()
+                                neuralTrained = false
                                 neuralStatus = withContext(Dispatchers.IO) { neuralStore.describe() }
                                 status = "Trained neural voice hata di gayi; default profile chalegi."
                             }
                         },
+                        enabled = neuralTrained,
                         shape = RoundedCornerShape(16.dp)
                     ) { Text("Remove") }
                 }
@@ -1504,20 +1668,20 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     voiceModes.forEach { (k, label) -> DropdownMenuItem(text = { Text(label) }, onClick = {
                         mode = k
                         modeMenu = false
-                        prefs.edit().putString("mode", k).apply()
                     }) }
                 }
             }
             Box {
+                val languageOptions = listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto")
+                val languageLabel = languageOptions.firstOrNull { it.first == language }?.second ?: "Hinglish"
                 OutlinedButton(onClick = { languageMenu = true }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                    Text("Reply Language: $language")
+                    Text("Reply Language: $languageLabel")
                 }
                 DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
-                    listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto").forEach { (k, label) ->
+                    languageOptions.forEach { (k, label) ->
                         DropdownMenuItem(text = { Text(label) }, onClick = {
                             language = k
                             languageMenu = false
-                            prefs.edit().putString("language", k).apply()
                         })
                     }
                 }
@@ -1541,11 +1705,18 @@ private fun VoiceStorageSettingsTab(
     onCleared: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var confirmClear by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val sampleBytes = remember(samples) { store.totalStorageBytes() }
     val modelBytes = remember(models) { modelStore.totalStorageBytes() }
-    val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    var hasMic by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasMic = granted
+        status = if (granted) "Microphone permission mil gayi." else "Microphone permission nahi mili."
+    }
 
     GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1554,17 +1725,21 @@ private fun VoiceStorageSettingsTab(
             Text("Corpus Storage: ${formatSize(sampleBytes)} (${samples.size} files)", style = MaterialTheme.typography.bodySmall)
             Text("Kaya Models Storage: ${formatSize(modelBytes)} (${models.size} models)", style = MaterialTheme.typography.bodySmall)
             Text("Microphone Permission: ${if (hasMic) "Allowed" else "Not granted"}", style = MaterialTheme.typography.bodySmall)
+            if (!hasMic) {
+                OutlinedButton(
+                    onClick = { micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Grant Microphone Permission") }
+            }
             OutlinedButton(
                 onClick = {
-                    val removed = context.cacheDir.listFiles()?.count {
-                        it.name.startsWith("kayai-stt-") || it.name.startsWith("kayaai-utterance-") || it.name.startsWith("kaya-")
-                    }?.let { _ ->
-                        var c = 0
-                        context.cacheDir.listFiles()?.forEach { f ->
-                            if ((f.name.startsWith("kayai-stt-") || f.name.startsWith("kayaai-utterance-") || f.name.startsWith("kaya-")) && f.delete()) c++
+                    var removed = 0
+                    context.cacheDir.listFiles()?.forEach { f ->
+                        if (f.isFile && (f.name.startsWith("kayai-stt-") || f.name.startsWith("kayaai-utterance-"))) {
+                            if (runCatching { f.delete() }.getOrDefault(false)) removed++
                         }
-                        c
-                    } ?: 0
+                    }
                     status = "Cleared $removed temporary audio cache files."
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -1584,13 +1759,15 @@ private fun VoiceStorageSettingsTab(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Clear all voice training samples?") },
-            text = { Text("Isse saare recorded/imported samples delete ho jayenge.") },
+            text = { Text("Isse sirf training dataset ke saare recorded/imported samples delete honge. Trained models, neural voice aur Voice Guardian profiles alag rehte hain.") },
             confirmButton = {
                 TextButton(onClick = {
-                    store.clearAll()
                     confirmClear = false
-                    onCleared()
-                    status = "Dataset cleared."
+                    scope.launch {
+                        withContext(Dispatchers.IO) { store.clearAll() }
+                        onCleared()
+                        status = "Dataset cleared."
+                    }
                 }) { Text("Clear", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
@@ -1638,8 +1815,8 @@ internal fun TranscriptDialog(
 }
 
 internal fun formatSize(bytes: Long): String = when {
-    bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
-    bytes >= 1024L -> "%.0f KB".format(bytes / 1024.0)
+    bytes >= 1024L * 1024L -> "%.1f MB".format(Locale.US, bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "%.0f KB".format(Locale.US, bytes / 1024.0)
     else -> "$bytes B"
 }
 
@@ -1651,23 +1828,41 @@ private fun OnlineAiModelsTab() {
     val scope = rememberCoroutineScope()
     val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
     val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
-    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "whisper"; else -> "offline" }) }
+    var selectedStt by remember {
+        mutableStateOf(
+            when (com.kayai.assistant.voice.KayaSttBackend.read(context)) {
+                com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"
+                com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"
+                com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "whisper"
+                else -> "offline"
+            }
+        )
+    }
+    var sttStatus by remember { mutableStateOf<String?>(null) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
     var selectedTts by remember { mutableStateOf(KayaOwnTtsEngine.resolveBackend(voicePrefs)) }
     var ttsEnabled by remember {
         mutableStateOf(KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedTts))
     }
-    var cloudVoiceName by remember { mutableStateOf(voicePrefs.getString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) ?: KayaOwnTtsEngine.DEFAULT_CLOUD_VOICE) }
-    var cloudVoiceMenu by remember { mutableStateOf(false) }
+    var ttsStatus by remember { mutableStateOf<String?>(null) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
-    var sarvamKey by remember { mutableStateOf("") }
-    var hasSarvamKey by remember { mutableStateOf(SecureSecretStore(context).contains("sarvam.api_key")) }
-    val ownSttUsable = remember { runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false) }
-    val hasTrainedVoice = remember { runCatching { com.kayai.assistant.voice.KayaNeuralVoiceStore.loadCached(context) }.getOrNull() != null }
+    val hasSarvamKey = remember { SecureSecretStore(context).contains("sarvam.api_key") }
+    val ownSttUsable = remember {
+        runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false)
+    }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+
+    val offlineSttLabel = if (ownSttUsable) "Kaya Offline (Ready)" else "Kaya Offline (Not trained)"
+    val ttsBackendLabel = when (selectedTts) {
+        KayaOwnTtsEngine.VALUE_DEVICE -> "Phone Voice"
+        KayaOwnTtsEngine.VALUE_CLOUD -> "Google Cloud TTS"
+        KayaOwnTtsEngine.VALUE_SARVAM -> "Sarvam AI TTS"
+        KayaOwnTtsEngine.VALUE_BACKEND -> "Kaya API TTS"
+        else -> "Kaya Own (Experimental)"
+    }
 
     fun selectTtsBackend(backend: String) {
         selectedTts = backend
@@ -1680,24 +1875,26 @@ private fun OnlineAiModelsTab() {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("1. Sunna (STT)", fontWeight = FontWeight.SemiBold)
-                Text("Ye sirf aapki awaaz ko text banata hai. Ye AI Brain model nahi hai. Reliable choices: Gemini Cloud, downloadable Whisper Offline (Settings > Voice Model), ya trained Kaya Offline.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Ye sirf aapki awaaz ko text banata hai. Sahi backend chuno: Gemini Cloud, downloadable Whisper Offline (Settings > Voice Model), trained Kaya Offline model, ya Kaya API server.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    GlassPill(label = "Kaya Offline (Under Training)", accent = colors.primary, active = selectedStt == "offline", onClick = {
+                    GlassPill(label = offlineSttLabel, accent = colors.primary, active = selectedStt == "offline", onClick = {
                         if (!ownSttUsable) {
-                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo."
+                            sttStatus = "Kaya Offline model trained + active nahi hai. Pehle Training Center mein train karke My Models mein Activate karo."
                         } else {
                             selectedStt = "offline"
                             com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
-                            prefs.edit().putString("online_provider", "offline").apply()
-                            status = "Kaya Offline selected - trained model active hai."
+                            sttStatus = "Kaya Offline selected — trained model active hai."
                         }
                     })
                     GlassPill(label = "Whisper Offline (Voice Model)", accent = colors.tertiary, active = selectedStt == "whisper", onClick = {
                         val manager = com.kayai.assistant.voice.KayaWhisperModelManager.get(context)
                         selectedStt = "whisper"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
-                        prefs.edit().putString("online_provider", "whisper").apply()
-                        status = when (manager.state.value) {
+                        sttStatus = when (manager.state.value) {
                             is com.kayai.assistant.voice.VoiceModelState.Active ->
                                 "Whisper Offline (Voice Model) selected — on-device Hindi/Hinglish recognition."
                             is com.kayai.assistant.voice.VoiceModelState.Downloading ->
@@ -1713,14 +1910,42 @@ private fun OnlineAiModelsTab() {
                     GlassPill(label = "Gemini Transcribe Live (Cloud)", accent = colors.primary, active = selectedStt == "gemini", onClick = {
                         selectedStt = "gemini"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
-                        prefs.edit().putString("online_provider", "gemini").apply()
-                        status = if (hasGeminiKey) "Gemini Transcribe Live STT selected. API key saved." else "Gemini Transcribe Live selected, lekin Settings mein API key save karni hai."
+                        sttStatus = if (hasGeminiKey) "Gemini Transcribe Live STT selected. API key saved." else "Gemini Transcribe Live selected, lekin Settings mein API key save karni hai."
                     })
-                    GlassPill(label = "Kaya API (Under Training)", accent = colors.secondary, active = selectedStt == "kaya_api", onClick = {
+                    GlassPill(label = "Kaya API (Server)", accent = colors.secondary, active = selectedStt == "kaya_api", onClick = {
                         selectedStt = "kaya_api"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_API)
-                        prefs.edit().putString("online_provider", "kaya_api").apply()
-                        status = "Kaya API STT selected. Server ASR readiness required."
+                        sttStatus = "Kaya API STT selected. Neeche server URL/token save karke health check karo (asr_ready hona chahiye)."
+                    })
+                }
+                sttStatus?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
+
+                Text("2. Bolna (TTS)", fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Jo engine select karoge wahi voice output use karega. Cloud, Sarvam ya Kaya API fail hone par Phone Voice fallback chalta hai (agar output ON hai). Shruti model install ya use nahi hota.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    GlassPill(label = "Phone Voice (Installed)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
+                        ttsStatus = "Phone Voice (installed speech engine) selected."
+                    })
+                    GlassPill(label = "Google Cloud TTS (Gemini)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
+                        ttsStatus = if (hasGeminiKey) "Google Cloud TTS selected." else "Google Cloud selected; pehle Settings mein Gemini API key save karo."
+                    })
+                    GlassPill(label = "Sarvam AI TTS", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_SARVAM, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_SARVAM)
+                        ttsStatus = if (hasSarvamKey) "Sarvam AI TTS selected — API key saved hai." else "Sarvam AI TTS selected; Sarvam API key save karna baaki hai."
+                    })
+                    GlassPill(label = "Kaya API TTS (Server)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_BACKEND)
+                        ttsStatus = "Kaya API TTS selected — neeche backend connection aur tts_ready check karo."
+                    })
+                    GlassPill(label = "Kaya Own (Experimental)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
+                        ttsStatus = "Kaya Own experimental engine selected."
                     })
                 }
                 Row(
@@ -1729,10 +1954,10 @@ private fun OnlineAiModelsTab() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Selected voice engine", fontWeight = FontWeight.SemiBold)
+                        Text("Voice output: $ttsBackendLabel", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (ttsEnabled) "Active — Kaya isi engine se bolne ki koshish karegi."
-                            else "Inactive — voice output band rahega; koi hidden Phone Voice ya cloud fallback nahi hoga.",
+                            if (ttsEnabled) "ON — Kaya isi engine se bolne ki koshish karegi."
+                            else "OFF — koi engine nahi bolega; pehle ON karo.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1742,68 +1967,49 @@ private fun OnlineAiModelsTab() {
                         onCheckedChange = {
                             ttsEnabled = it
                             KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
-                            status = if (it) "Kaya Own Voice activated." else "Kaya voice output disabled; koi fallback engine active nahi hai."
+                            ttsStatus = if (it) "Voice output ON — $ttsBackendLabel active." else "Voice output OFF."
                         }
                     )
                 }
-                Text("2. Bolna (TTS)", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Purani installed phone voice default hai. Agar selected cloud/server voice fail hoti hai, Kaya automatically isi installed voice par fallback karegi. Shruti model install ya use nahi hota.",
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    GlassPill(label = "Phone Voice (Previous)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
-                        status = "Purani installed phone voice selected."
-                    })
-                    GlassPill(label = "Google Cloud TTS", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
-                        status = if (hasGeminiKey) "Google Cloud TTS selected." else "Google Cloud selected; Gemini API key required."
-                    })
-                    GlassPill(label = "Kaya Own (Experimental)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
-                        status = "Kaya Own experimental engine selected."
-                    })
-                }
-                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Voice Output", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (ttsEnabled) "Voice output enabled; selected engine ke fail hone par installed phone voice fallback rahegi."
-                            else "Voice output disabled.",
-                            color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(if (ttsEnabled) "Voice output enabled" else "Voice output disabled")
-                            Switch(
-                                checked = ttsEnabled,
-                                onCheckedChange = {
-                                    ttsEnabled = it
-                                    KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
-                                    status = if (it) "Voice output activated." else "Voice output disabled."
-                                }
-                            )
-                        }
-                    }
-                }
+                ttsStatus?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
                 KayaTag(
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
                     color = if (hasGeminiKey) colors.tertiary else colors.error
                 )
-                Text("Gemini Transcribe Live sirf speech recognition (STT) ke liye hai — streaming WebSocket (gemini-transcribe-live-1). Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output hamesha Kaya Own TTS se hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "Gemini Transcribe Live sirf speech recognition (STT) ke liye hai — streaming WebSocket (gemini-transcribe-live-1). Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output aapke chune hue TTS engine se hota hai.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Kaya Backend Connection", fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it.take(300) }, modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS API Base URL") }, placeholder = { Text("https://your-domain.example") }, singleLine = true)
-                OutlinedTextField(value = token, onValueChange = { token = it.take(256) }, modifier = Modifier.fillMaxWidth(), label = { Text("Bearer token") }, placeholder = { Text("Token (securely stored on device)") }, singleLine = true)
+                Text(
+                    "Kaya API STT/TTS ke liye HTTPS server URL aur bearer token. Health check batayega ki server par ASR/TTS model ready hai ya nahi.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it.take(300) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("HTTPS API Base URL") },
+                    placeholder = { Text("https://your-domain.example") },
+                    singleLine = true,
+                    enabled = !checking
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it.take(256) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Bearer token") },
+                    placeholder = { Text("Token (securely stored on device)") },
+                    singleLine = true,
+                    enabled = !checking,
+                    visualTransformation = PasswordVisualTransformation()
+                )
                 Button(onClick = {
                     checking = true
                     status = null

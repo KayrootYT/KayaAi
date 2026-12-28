@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -74,6 +76,8 @@ internal fun VoiceGuardianSettings() {
     var roleMenu by remember { mutableStateOf(false) }
     var profiles by remember { mutableStateOf(profileStore.list(selectedModel.id)) }
     var pendingMic by remember { mutableStateOf(0) }
+    var confirmDeleteModel by remember { mutableStateOf(false) }
+    var confirmRemoveProfile by remember { mutableStateOf<GuardianProfile?>(null) }
 
     LaunchedEffect(selectedModel) {
         GuardianAutoSettings.setSelectedModel(context, selectedModel)
@@ -95,8 +99,8 @@ internal fun VoiceGuardianSettings() {
                 val model = selectedModel
                 val selectedRole = role
                 val seconds = model.windowSec
+                busy = true
                 scope.launch {
-                    busy = true
                     resultText = null
                     status = "Recording ${seconds}s… microphone ke paas naturally boliye."
                     val outcome = withContext(Dispatchers.IO) {
@@ -132,8 +136,8 @@ internal fun VoiceGuardianSettings() {
             } else {
                 val model = selectedModel
                 val seconds = model.windowSec
+                busy = true
                 scope.launch {
-                    busy = true
                     status = "Recording ${seconds}s… pehchan ke liye boliye."
                     resultText = null
                     val outcome = withContext(Dispatchers.IO) {
@@ -227,17 +231,25 @@ internal fun VoiceGuardianSettings() {
     fun deleteSelectedModel() {
         if (busy || downloading) return
         val model = selectedModel
+        busy = true
         scope.launch {
-            withContext(Dispatchers.IO) {
+            val failure = withContext(Dispatchers.IO) {
                 runCatching {
                     GuardianRuntime.close()
                     modelStore.delete(model)
-                }
+                    profileStore.clearModel(model.id)
+                }.exceptionOrNull()
             }
-            installed = false
+            busy = false
+            installed = modelStore.isInstalled(model)
+            profiles = profileStore.list(model.id)
             progress = 0f
             resultText = null
-            status = "${model.displayName} model delete ho gaya."
+            status = when {
+                failure != null -> failure.message ?: "Model delete fail hua."
+                !installed -> "${model.displayName} model aur uske enrolled profiles delete ho gaye."
+                else -> "Model files abhi delete nahi hui — dobara try karo."
+            }
         }
     }
 
@@ -248,10 +260,16 @@ internal fun VoiceGuardianSettings() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+        val guardianReady = installed && profiles.isNotEmpty()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Live voice mein automatic pehchaan", fontWeight = FontWeight.Medium)
-                Text("Har live utterance par enrolled voice profile background mein check hogi. Match na mile to normal ASR chalta rahega.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (guardianReady) "Har live utterance par enrolled voice profile check hogi. Match na mile to normal ASR chalta rahega."
+                    else "Effective state: OFF/Inactive — pehle model download karo aur kam se kam ek profile enroll karo, tabhi ye kaam karega.",
+                    color = if (guardianReady) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
             Switch(checked = autoIdentify, onCheckedChange = { enabled ->
                 autoIdentify = enabled
@@ -301,7 +319,11 @@ internal fun VoiceGuardianSettings() {
                     }
                 }
             } else {
-                OutlinedButton(onClick = { deleteSelectedModel() }, enabled = !downloading && !busy) {
+                OutlinedButton(
+                    onClick = { confirmDeleteModel = true },
+                    enabled = !downloading && !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
                     Text("Delete model")
                 }
             }
@@ -360,8 +382,12 @@ internal fun VoiceGuardianSettings() {
             }
 
             if (profiles.isEmpty()) {
+                val otherModelCount = remember(selectedModel, profiles) {
+                    runCatching { profileStore.list().count { it.modelId != selectedModel.id } }.getOrDefault(0)
+                }
                 Text(
-                    "Abhi koi profile enroll nahi hai. Naam likhkar apni awaaz record karein (3s Powerful / 6s Medium).",
+                    if (otherModelCount > 0) "Is model ke liye koi profile enroll nahi hai. Doosre Guardian model mein $otherModelCount profile(s) saved hain — unhe use karne ke liye woh model select karo."
+                    else "Abhi koi profile enroll nahi hai. Naam likhkar apni awaaz record karein (3s Powerful / 6s Medium).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -376,12 +402,10 @@ internal fun VoiceGuardianSettings() {
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        TextButton(onClick = {
-                            if (!busy && !downloading) {
-                                profileStore.delete(profile.id)
-                                profiles = profileStore.list(selectedModel.id)
-                            }
-                        }) { Text("Remove") }
+                        TextButton(
+                            onClick = { if (!busy && !downloading) confirmRemoveProfile = profile },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) { Text("Remove") }
                     }
                 }
             }
@@ -397,6 +421,41 @@ internal fun VoiceGuardianSettings() {
             "Models sirf Hugging Face (KAYROOT/kayavoice) se download hote hain aur SHA-256 verify ke baad phone par rehte hain. Enrollment aur identification sab on-device hai; koi audio cloud par upload nahi hota.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall
+        )
+    }
+
+    if (confirmDeleteModel) {
+        val model = selectedModel
+        AlertDialog(
+            onDismissRequest = { confirmDeleteModel = false },
+            title = { Text("Model delete karein?") },
+            text = { Text("${model.displayName} model download aur uske saare enrolled voice profiles delete ho jayenge. Ye action wapas nahi hoga.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDeleteModel = false
+                    deleteSelectedModel()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteModel = false }) { Text("Cancel") } }
+        )
+    }
+
+    confirmRemoveProfile?.let { profile ->
+        AlertDialog(
+            onDismissRequest = { confirmRemoveProfile = null },
+            title = { Text("Voice profile remove karein?") },
+            text = { Text("'${profile.name}' ke saare enrolled voice samples delete ho jayenge.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemoveProfile = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { profileStore.delete(profile.id) }
+                        profiles = profileStore.list(selectedModel.id)
+                        status = "'${profile.name}' voice profile remove ho gaya."
+                    }
+                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemoveProfile = null }) { Text("Cancel") } }
         )
     }
 }
