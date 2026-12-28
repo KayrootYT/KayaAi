@@ -118,7 +118,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             if (strokeColor != null) setStroke(dp(1), strokeColor)
         }
 
-    private fun chip(label: String, background: Int = bgSurface, textColor: Int = textMain, onTap: () -> Unit): TextView =
+    private fun chip(label: String, bgColor: Int = bgSurface, textColor: Int = textMain, onTap: () -> Unit): TextView =
         TextView(this).apply {
             text = label
             setTextColor(textColor)
@@ -129,7 +129,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
             setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = rounded(background, 10, Color.rgb(38, 56, 88))
+            background = rounded(bgColor, 10, Color.rgb(38, 56, 88))
             isClickable = true
             isFocusable = true
             setOnClickListener { onTap() }
@@ -191,7 +191,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         fun addChip(label: String, action: () -> Unit) {
-            controls.addView(chip(label, action = action), LinearLayout.LayoutParams(
+            controls.addView(chip(label, onTap = action), LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(6) })
         }
@@ -397,7 +397,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             val active = id == activeTabId
             val tab = chip(
                 label = if (active) "• $title" else title,
-                background = if (active) Color.rgb(30, 78, 140) else bgSurface,
+                bgColor = if (active) Color.rgb(30, 78, 140) else bgSurface,
                 textColor = if (active) Color.WHITE else textMuted,
             ) { activateTab(id) }
             tab.maxWidth = dp(150)
