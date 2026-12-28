@@ -192,7 +192,7 @@ object KayaPersonaTracker {
 
     /** True when the provider only acknowledged the request instead of answering it. */
     fun isProgressOnly(text: String): Boolean {
-        val original = text.trim()
+        val original = KayAiEmotionEngine.stripLeadingTag(text.trim())
         return original.isNotEmpty() && original != PROGRESS_FALLBACK &&
             sanitizeProgress(original) == PROGRESS_FALLBACK
     }
