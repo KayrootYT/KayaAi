@@ -336,7 +336,7 @@ internal fun GlassPill(
             )
             .clip(shape)
             .background(bg)
-            .background(palette.topSheen 0.8f else 0.6f))
+            .background(palette.topSheen)
             .border(BorderStroke(1.dp, rim), shape)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(horizontal = 14.dp, vertical = 9.dp),
