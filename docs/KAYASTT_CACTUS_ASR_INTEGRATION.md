@@ -1,44 +1,65 @@
-# KayaSTT Cactus ASR Integration
+# KayaSTT ASR Integration
 
-Status: integration investigation; runtime implementation is gated on validating the exact Hugging Face artifact and Cactus engine compatibility.
+Status: repository file list has now been visually verified. Runtime compatibility is still under investigation; no inference implementation is claimed yet.
 
 ## Product requirements
 
-- Optional backend named **KayaSTT** in Voice Studio; never change the fresh-install default.
+- Optional backend named **KayaSTT** in Voice Studio; do not change the fresh-install default.
 - Hindi, Hinglish/code-switching, and English recognition.
-- Download model weights from Hugging Face on demand; do not bundle weights in the APK.
+- Download model files from Hugging Face on demand; do not bundle weights in the APK.
 - Run inference locally/offline after download.
-- Keep the current Cloud, Kaya API, and locally trained Kaya backends intact.
-- Do not silently fall back to another backend if KayaSTT is selected but unavailable.
+- Keep existing Cloud, Kaya API, and other local ASR backends intact.
+- If KayaSTT is selected but unavailable, show an explicit error; never silently fall back.
 
-## Verified repository metadata supplied for KAYROOT/KayaSTT
+## Repository metadata
 
+User-provided Hugging Face metadata for `KAYROOT/KayaSTT`:
 - License: Apache-2.0
 - Task: automatic-speech-recognition
-- Base model: Cactus-Compute/whistle
-- Runtime tag: cactus-compute
-- Languages/tags: Hindi, English, Hinglish, code-switching, Indian English, on-device, offline
-- Datasets listed: IndicVoices, Vaani transcription, Shrutilipi, NPTEL, Kathbath, Rural Women ASR, Common Voice 17, LibriSpeech, FLEURS, MUCS-Hinglish
+- Base model: `Cactus-Compute/whistle`
+- Runtime tag: `cactus-compute`
+- Language/tags: Hindi, English, Hinglish, code-switching, Indian English, on-device, offline
+- Datasets listed: IndicVoices, Vaani transcription, Shrutilipi, NPTEL, Kathbath, Rural Women ASR, Common Voice 17, FLEURS, MUCS-Hinglish
 
-The reported MUCS-Hinglish score (35.21%) and 0 silent-clip hallucinations are user-provided benchmark claims; they must be reproduced with the model's own evaluation recipe before being presented as independently verified metrics.
+The MUCS-Hinglish score of 35.21% and 0 silent-clip hallucinations are user-reported benchmark claims. They must be checked against the model card/evaluation recipe before being presented as independently verified.
 
-## Runtime findings
+## Visible Hugging Face file listing (screenshot supplied 2026-12-28)
 
-Cactus documents an Android ARM64 native runtime and Kotlin/JNI bindings. Its Android path uses a native library and Kotlin bindings; transcription accepts a 16 kHz mono PCM16 byte buffer. The model is loaded from a local path and inference can then run offline.
+Repository page reports total size **53.3 MB** and shows:
+- `cached_decode.onnx` — 32.2 MB
+- `encode.onnx` — 19.6 MB
+- `preprocess.onnx` — 912 kB
+- `tokens.txt` — 110 kB
+- `uncached_decode.onnx` — 419 kB
+- `README.md` — 28 bytes
+- `LICENCE` — 13.8 kB
+- `.gitattributes` — 1.52 kB
 
-Do not treat the repository as a Sherpa-ONNX or generic ONNX model. Do not add Sherpa model-loader assumptions.
+This visible manifest establishes that the published model artifacts are split ONNX graphs plus a token file. It does **not** establish that the ONNX graphs are directly loadable by Cactus runtime, nor that they follow a specific Sherpa-ONNX model contract.
 
-## Implementation sequence
+## Runtime compatibility gate
 
-1. Read the Hugging Face repository file manifest and identify the exact runnable Cactus artifact (expected format must be confirmed; do not guess a filename), its immutable revision, size, and SHA-256.
-2. Confirm the model archive's engine/runtime compatibility against a pinned Cactus Android runtime release.
-3. Add a downloader that writes to app-private storage, verifies SHA-256, uses a temporary file + atomic rename, supports cancellation/retry/progress, and rejects unexpected size/hash.
-4. Add a Cactus runtime adapter behind a small ASR interface. Initialize once per active session, serialize access to its native handle, and always destroy it on release.
-5. Convert the live 16 kHz PCM16 utterance to the exact buffer format expected by Cactus. Preserve turn IDs and cancellation semantics; never block the main thread.
-6. Add an explicit Voice Studio selection and model download/status UI. Selection remains optional and does not change the default.
-7. Add tests for backend selection/migration, download integrity, corrupt/missing model, native init failure, silence/empty audio, cancellation, lifecycle release, and no silent fallback.
-8. Verify Android Debug APK and unit tests in CI. Then validate WER/latency/RAM/battery and silence hallucinations on the target physical device.
+The model metadata names Cactus Whistle as its base/runtime family, while the visible files are split ONNX graphs. These are two separate facts and must not be conflated.
 
-## Hard gate before runtime code
+Before selecting an Android runtime:
+1. Inspect ONNX graph metadata (IR/opset, input/output names, tensor types/shapes, external data references) for all four graphs.
+2. Inspect the actual 28-byte README and repository commit history/model card for the intended inference pipeline and preprocessing contract.
+3. Determine whether the model is an export supported by a documented Cactus Android API, a Moonshine-compatible ONNX package, or a custom pipeline.
+4. Pin the exact repository commit and retrieve per-file SHA-256 / LFS OIDs from the Hugging Face API.
+5. Run a reference inference using the model owner's intended runtime and compare output on Hindi, English, Hinglish, and silent audio.
 
-The available Hugging Face metadata does not expose the repository's file manifest in the current integration. The exact model filename, immutable revision, and checksum are therefore not yet verified. No guessed URL, checksum, artifact name, or JNI API should be committed as if functional.
+Do not infer runtime compatibility from filenames alone. Do not add Cactus JNI or Sherpa loaders until the contract is verified. Cactus runtime documentation by itself does not prove that these ONNX files are Cactus-native model artifacts.
+
+## Implementation plan after validation
+
+1. Add an app-private downloader for the verified file set with pinned revision, size/hash verification, temp files + atomic rename, progress, cancellation, and retry.
+2. Add the verified runtime adapter behind the existing ASR interface. Initialize lazily, serialize native/session access, and release resources on session end.
+3. Convert the live capture audio to the exact sample rate/channel/sample format required by the model's verified preprocessing contract.
+4. Add explicit Voice Studio selection and model download/status UI. Selection remains optional and never changes the default.
+5. Preserve live session turn IDs, cancellation, interruption, and stale-callback protection.
+6. Add tests for selection/migration, download integrity, corrupted/missing files, init/inference errors, silence/empty audio, cancellation, lifecycle, and no silent fallback.
+7. Verify Android unit tests and Debug APK in CI; then measure WER, latency, RAM, battery, and silent-clip false positives on the target device.
+
+## Current status
+
+The file list is now known, but model graph contracts, immutable revision/checksums, and the intended inference runtime are not verified. Therefore the next correct action is artifact inspection/reference inference, not writing a speculative Android runtime integration.
