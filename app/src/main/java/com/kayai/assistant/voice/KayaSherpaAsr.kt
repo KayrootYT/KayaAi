@@ -69,6 +69,11 @@ class KayaSherpaAsr private constructor(
                 n.endsWith(".onnx") && !n.contains("encoder") && !n.contains("decoder") && !n.contains("joiner")
             }
             val configs = mutableListOf<OfflineModelConfig>()
+            fun base() = OfflineModelConfig().apply {
+                this.tokens = tokens
+                numThreads = 2
+                provider = "cpu"
+            }
             val moonshinePreprocessor = File(modelDir, "preprocess.onnx")
             val moonshineEncoder = File(modelDir, "encode.onnx")
             val moonshineUncachedDecoder = File(modelDir, "uncached_decode.onnx")
@@ -87,11 +92,6 @@ class KayaSherpaAsr private constructor(
                         cachedDecoder = moonshineCachedDecoder.absolutePath,
                     )
                 }
-            }
-            fun base() = OfflineModelConfig().apply {
-                this.tokens = tokens
-                numThreads = 2
-                provider = "cpu"
             }
             if (!isMoonshinePack && encoder != null && decoder != null) {
                 // HuggingFace sherpa Whisper exports are an encoder+decoder pair
