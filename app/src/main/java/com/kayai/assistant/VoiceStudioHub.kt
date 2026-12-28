@@ -475,7 +475,7 @@ private fun LiveVoiceTab(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Live Voice Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                "Engine: Default Google Cloud (Gemini) hai — Kaya ka apna offline model abhi UNDER TRAINING hai (development mein), isliye default active nahi hai. Apna model trained + verified ho jaye to Offline select karke use hoga. Android SpeechRecognizer live voice mein use nahi hota; cloud key/internet na ho to clear error dikhega, chhupa hua fallback nahi.",
+                "Engine: Default Gemini Transcribe Live (gemini-transcribe-live-1) hai — real-time WebSocket streaming STT (16 kHz PCM, interim + final transcript). Kaya ka apna offline model abhi UNDER TRAINING hai (development mein), isliye default active nahi hai. Apna model trained + verified ho jaye to Offline select karke use hoga. Android SpeechRecognizer live voice mein use nahi hota; cloud key/internet na ho to clear error dikhega, chhupa hua fallback nahi.",
                 color = colors.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -487,7 +487,7 @@ private fun LiveVoiceTab(
                     active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.OWN,
                     onClick = {
                         if (!hasTrainedModel) {
-                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo; tab tak Google Cloud (Default) chalega."
+                            status = "Apna model Under Training hai - trained + activate model nahi hai, isliye ye abhi DISABLED hai. Pehle model train karke My Models mein Activate karo; tab tak Gemini Transcribe Live (Default) chalega."
                         } else {
                             sttBackend = com.kayai.assistant.voice.KayaSttBackend.OWN
                             com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
@@ -495,19 +495,19 @@ private fun LiveVoiceTab(
                     }
                 )
                 GlassPill(
-                    label = "Google Cloud (Default)",
+                    label = "Gemini Transcribe Live (Default)",
                     accent = colors.primary,
                     active = sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD,
                     onClick = {
                         sttBackend = com.kayai.assistant.voice.KayaSttBackend.CLOUD
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
-                        status = "Cloud voice select ho gaya — internet + Gemini key lagegi. Ab mic test karo ya Jarvis par mic chalao."
+                        status = "Gemini Transcribe Live select ho gaya — internet + Gemini key lagegi. Ab mic test karo ya Jarvis par mic chalao."
                     }
                 )
             }
             if (sttBackend == com.kayai.assistant.voice.KayaSttBackend.CLOUD) {
                 Text(
-                    "Cloud sunna Gemini se hoga (internet + tumhari key, Google charge karega). Apna model train ho jaye to Offline par wapas aa sakte ho.",
+                    "Cloud sunna Gemini Transcribe Live 1 se hoga — live WebSocket streaming 16 kHz audio, interim + final transcript (internet + tumhari key, Google charge karega). Fail hone par batch Gemini STT fallback try hota hai. Apna model train ho jaye to Offline par wapas aa sakte ho.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -1677,11 +1677,11 @@ private fun OnlineAiModelsTab() {
                             status = "Kaya Offline selected - trained model active hai."
                         }
                     })
-                    GlassPill(label = "Google Gemini Cloud", accent = colors.primary, active = selectedStt == "gemini", onClick = {
+                    GlassPill(label = "Gemini Transcribe Live (Cloud)", accent = colors.primary, active = selectedStt == "gemini", onClick = {
                         selectedStt = "gemini"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
                         prefs.edit().putString("online_provider", "gemini").apply()
-                        status = if (hasGeminiKey) "Gemini STT selected. API key saved." else "Gemini selected, lekin Settings mein API key save karni hai."
+                        status = if (hasGeminiKey) "Gemini Transcribe Live STT selected. API key saved." else "Gemini Transcribe Live selected, lekin Settings mein API key save karni hai."
                     })
                     GlassPill(label = "Kaya API (Under Training)", accent = colors.secondary, active = selectedStt == "kaya_api", onClick = {
                         selectedStt = "kaya_api"
@@ -1763,7 +1763,7 @@ private fun OnlineAiModelsTab() {
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
                     color = if (hasGeminiKey) colors.tertiary else colors.error
                 )
-                Text("Gemini Cloud sirf speech recognition (STT) ke liye hai. Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output hamesha Kaya Own TTS se hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Gemini Transcribe Live sirf speech recognition (STT) ke liye hai — streaming WebSocket (gemini-transcribe-live-1). Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output hamesha Kaya Own TTS se hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {

@@ -66,4 +66,29 @@ class KayaCloudSttTest {
         assertEquals("gemini-2.5-flash", ordered.first())
         assertEquals("gemini-3.5-flash-lite", ordered[1])
     }
+
+    @Test
+    fun speechDefaultUsesGeminiTranscribeLive() {
+        assertEquals("gemini-transcribe-live-1", KayaCloudStt.LIVE_MODEL)
+        assertEquals(KayaCloudStt.LIVE_MODEL, KayaCloudStt.SPEECH_MODEL)
+        assertEquals(KayaGeminiLiveStt.MODEL, KayaCloudStt.LIVE_MODEL)
+        // Batch generateContent default (used by vision/agents) stays a flash model.
+        assertEquals("gemini-3.5-flash-lite", KayaCloudStt.DEFAULT_MODEL)
+    }
+
+    @Test
+    fun livePreferredOrderingPutsTranscribeLiveFirstWhenAvailable() {
+        val available = listOf("models/gemini-transcribe-live-1", "models/gemini-3.5-flash-lite")
+        val ordered = KayaCloudStt.orderSttModels(KayaCloudStt.LIVE_MODEL, available)
+        assertEquals("gemini-transcribe-live-1", ordered.first())
+        assertTrue(ordered.contains("gemini-3.5-flash-lite"))
+    }
+
+    @Test
+    fun liveUnavailableFallsBackToAvailableFlashModels() {
+        val available = listOf("models/gemini-3.5-flash-lite", "models/gemini-3-flash")
+        val ordered = KayaCloudStt.orderSttModels(KayaCloudStt.LIVE_MODEL, available)
+        assertFalse(ordered.contains("gemini-transcribe-live-1"))
+        assertEquals("gemini-3.5-flash-lite", ordered.first())
+    }
 }

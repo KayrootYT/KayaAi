@@ -13,11 +13,20 @@ import java.net.URL
 import kotlin.coroutines.coroutineContext
 
 /**
- * Cloud speech-to-text via Gemini audio input (user's own Gemini API key, internet required).
- * Alternative to Kaya's own offline CTC model when no trained local model is active —
- * explicitly selectable in the UI, never a silent fallback.
+ * Cloud speech-to-text via Gemini (user's own Gemini API key, internet required).
+ *
+ * Live speech (VAD utterances) defaults to **Gemini Transcribe Live 1**
+ * (`gemini-transcribe-live-1`) over the Live API BidiGenerateContent WebSocket, streaming
+ * 16 kHz PCM in 100 ms chunks for low-latency interim/final transcripts. Batch
+ * `generateContent` audio input stays available as an explicit/fallback path for
+ * pre-recorded chunks and for vision/TTS model listing compatibility.
  */
 object KayaCloudStt {
+    /** Dedicated streaming ASR model (WebSocket-only Live API). */
+    const val LIVE_MODEL = KayaGeminiLiveStt.MODEL
+    /** Default speech-to-text model for spoken utterances. */
+    const val SPEECH_MODEL = LIVE_MODEL
+    /** Batch generateContent model used by vision/agents and as the batch fallback. */
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     /** Static preference order, used when the live models list cannot be fetched. */
     val STT_PREFERENCE = listOf(
@@ -73,13 +82,15 @@ object KayaCloudStt {
      * available-models list, then any other available flash models. Pure/testable.
      */
     fun orderSttModels(preferred: String, available: List<String>): List<String> {
+        val cleanPreferred = preferred.removePrefix("models/")
         val avail = available.map { it.removePrefix("models/") }
         val ordered = mutableListOf<String>()
         fun add(name: String) {
             val clean = name.removePrefix("models/")
             if (clean.isNotBlank() && clean !in ordered && (avail.isEmpty() || clean in avail)) ordered.add(clean)
         }
-        add(preferred)
+        add(cleanPreferred)
+        if (cleanPreferred == LIVE_MODEL) add(LIVE_MODEL)
         STT_PREFERENCE.forEach { add(it) }
         avail.filter { it.contains("flash") && !it.contains("tts") && !it.contains("image") }
             .sorted()
@@ -138,8 +149,45 @@ object KayaCloudStt {
         return fetched
     }
 
-    suspend fun transcribePcm(pcm: ShortArray, apiKey: String, model: String = DEFAULT_MODEL): String =
-        transcribeBytes(buildWav(pcm), "audio/wav", apiKey, model)
+    /**
+     * Transcribes a 16 kHz mono PCM16 utterance. Defaults to Gemini Transcribe Live 1
+     * streaming over WebSocket; if the live stream fails or returns empty, falls back to
+     * the batch generateContent path with the flash model and reports the combined error
+     * only when both fail. [onInterim] receives live partial hypotheses.
+     */
+    suspend fun transcribePcm(
+        pcm: ShortArray,
+        apiKey: String,
+        model: String = SPEECH_MODEL,
+        onInterim: (String) -> Unit = {},
+    ): String {
+        if (model.removePrefix("models/") == LIVE_MODEL) {
+            val liveError: Throwable = try {
+                val text = KayaGeminiLiveStt.transcribePcm(
+                    pcm = pcm,
+                    apiKey = apiKey,
+                    onInterim = onInterim,
+                )
+                if (text.isNotBlank()) return text
+                IllegalStateException("Gemini Transcribe Live ne koi speech text return nahi kiya.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                failure
+            }
+            return try {
+                transcribeBytes(buildWav(pcm), "audio/wav", apiKey, DEFAULT_MODEL)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (batchFailure: Throwable) {
+                throw IllegalStateException(
+                    "Gemini Transcribe Live fail hua (${liveError.message?.take(100)}), batch fallback bhi fail: " +
+                        (batchFailure.message?.take(140) ?: "unknown error")
+                )
+            }
+        }
+        return transcribeBytes(buildWav(pcm), "audio/wav", apiKey, model)
+    }
 
     suspend fun transcribeBytes(bytes: ByteArray, mimeType: String, apiKey: String, model: String = DEFAULT_MODEL): String {
         require(apiKey.isNotBlank()) { "Gemini API key saved nahi hai. Settings mein Gemini key daalo." }
@@ -148,7 +196,7 @@ object KayaCloudStt {
         }
         val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
         val available = listAvailableModels(apiKey)
-        val models = orderSttModels(model, available)
+        val models = orderSttModels(model, available).filter { it != LIVE_MODEL }
         var lastError: Throwable? = null
         for (candidate in models) {
             try {

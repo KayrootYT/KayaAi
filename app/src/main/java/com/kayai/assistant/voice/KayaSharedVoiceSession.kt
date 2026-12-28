@@ -448,7 +448,16 @@ class KayaSharedVoiceSession(
                         }
                         cloudKey != null -> {
                             val cloudText = withTimeoutOrNull(CLOUD_STT_TIMEOUT_MS) {
-                                KayaCloudStt.transcribePcm(pcm, cloudKey)
+                                KayaCloudStt.transcribePcm(pcm, cloudKey) { partial ->
+                                    val clean = partial.trim()
+                                    if (clean.isNotEmpty()) {
+                                        main.post {
+                                            if (active && !released && core.isCurrent(turn) &&
+                                                core.state() == KayaVoiceState.LISTENING
+                                            ) onRecognized(clean)
+                                        }
+                                    }
+                                }
                             }?.trim() ?: error("Cloud sunne mein time lag gaya (internet/model check karo).")
                             KayaAcousticModel.Detail(
                                 text = cloudText,
