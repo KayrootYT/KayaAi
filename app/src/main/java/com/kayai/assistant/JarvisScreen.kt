@@ -324,26 +324,6 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 taskTick++
             }
         }
-        val taskStatus = remember(taskTick) { com.kayai.assistant.ai.KayaScreenTaskState.snapshot() }
-        if (taskStatus.status != "Idle") {
-            GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Screen task", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(taskStatus.status, color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (taskStatus.task.isNotBlank()) Text(taskStatus.task, fontSize = 12.sp, maxLines = 2)
-                    if (taskStatus.stepCount > 0) Text("Step ${taskStatus.stepIndex}/${taskStatus.stepCount}: ${taskStatus.step}", color = muted, fontSize = 11.sp)
-                    if (taskStatus.verification.isNotBlank()) Text(taskStatus.verification, color = muted, fontSize = 11.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { com.kayai.assistant.ai.KayaScreenTaskState.cancel() }, Modifier.weight(1f)) { Text("Stop") }
-                        if (taskStatus.needsConfirmation) {
-                            Button(onClick = { com.kayai.assistant.ai.KayaScreenTaskState.approveConfirmation() }, Modifier.weight(1f)) { Text("Approve") }
-                        }
-                    }
-                }
-            }
-        }
         errorText?.let {
             Surface(
                 shape = RoundedCornerShape(16.dp),

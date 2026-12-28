@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -119,6 +120,7 @@ internal fun KayaTerminalDashboard(
     onClear: () -> Unit,
     onSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
+    bodyHeight: Dp = 198.dp,
 ) {
     val transition = rememberInfiniteTransition(label = "terminal-spin")
     val phase by transition.animateFloat(
@@ -187,7 +189,7 @@ internal fun KayaTerminalDashboard(
             HorizontalDivider(color = borderColor)
 
             // streaming lines
-            Box(Modifier.fillMaxWidth().height(198.dp)) {
+            Box(Modifier.fillMaxWidth().height(bodyHeight)) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),

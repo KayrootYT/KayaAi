@@ -44,6 +44,7 @@ class MayaOverlayService : Service() {
     private var orbView: KayaOrbView? = null
     private var captionView: TextView? = null
     private var glow: GlowView? = null
+    private var stopTarget: TextView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var tappedAt = 0L
     private var pendingTapAction: Runnable? = null
@@ -67,10 +68,7 @@ class MayaOverlayService : Service() {
             return START_STICKY
         }
         if (intent?.action == STOP) {
-            KayaScreenTaskState.cancel()
-            getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit()
-                .putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
-            stopSelf()
+            stopOverlay()
             return START_NOT_STICKY
         }
         val prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE)
@@ -262,10 +260,58 @@ class MayaOverlayService : Service() {
         if (!keepOpen) main.postDelayed(hideCaption, 3000L)
     }
 
+    private fun stopOverlay() {
+        KayaScreenTaskState.cancel()
+        KayaScreenTaskState.persist(this)
+        getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit()
+            .putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
+        stopSelf()
+    }
+
+    /** Double tap on the orb: close/open the microphone without closing the overlay. */
+    private fun toggleMic() {
+        val controller = session ?: return
+        if (controller.isActive()) {
+            controller.stop()
+            setVisualState(OverlayState.IDLE, "Mic band — double tap se on karo", null)
+        } else {
+            wakeGate.armFor(15_000L, SystemClock.elapsedRealtime())
+            if (controller.start()) {
+                setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
+            }
+        }
+    }
+
     private fun showOverlay() {
         val d = resources.displayMetrics.density
+        val screenH = resources.displayMetrics.heightPixels
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+
+        // Drag-to-Stop target: bottom-center circle shown while the orb is dragged.
+        stopTarget = TextView(this).apply {
+            text = "Stop"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.argb(205, 190, 35, 55))
+                setStroke((2 * d).toInt(), Color.argb(255, 255, 125, 135))
+            }
+            visibility = View.GONE
+            val exSize = (88 * d).toInt()
+            val ep = WindowManager.LayoutParams(
+                exSize, exSize, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            ep.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ep.y = (58 * d).toInt()
+            runCatching { wm.addView(this, ep) }
+        }
 
         glow = GlowView(this).also {
             val gp = WindowManager.LayoutParams(
@@ -300,54 +346,61 @@ class MayaOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * d).toInt() }
+            ).apply { topMargin = (4 * d).toInt() }
         }
-        val row = LinearLayout(this).apply {
+        // Options stay hidden until the orb is tapped.
+        val actions = LinearLayout(this@MayaOverlayService).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+        }
+        fun optionView(label: String, argb: Int, onPick: () -> Unit): TextView =
+            TextView(this@MayaOverlayService).apply {
+                text = label
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                gravity = Gravity.CENTER
+                setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 14 * d
+                    setColor(argb)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (5 * d).toInt() }
+                setOnClickListener {
+                    actions.visibility = View.GONE
+                    onPick()
+                }
+            }
+        val openAppOption = optionView("KayaAI kholo", Color.argb(225, 42, 112, 232)) {
+            val intent = Intent(this@MayaOverlayService, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            runCatching { startActivity(intent) }
+        }
+        val dashboardOption = optionView("Dashboard", Color.argb(225, 47, 150, 125)) {
+            val intent = Intent(this@MayaOverlayService, com.kayai.assistant.agent.KayaTerminalDashboardActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(intent) }
+        }
+        val stopOption = optionView("Stop", Color.argb(225, 190, 45, 70)) {
+            stopOverlay()
+        }
+        actions.addView(openAppOption)
+        actions.addView(dashboardOption)
+        actions.addView(stopOption)
+        actions.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = (5 * d).toInt() }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
             addView(orb)
             addView(caption)
-            val actions = LinearLayout(this@MayaOverlayService).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                val dashboard = TextView(this@MayaOverlayService).apply {
-                    text = "Dashboard"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    setPadding((10*d).toInt(), (5*d).toInt(), (10*d).toInt(), (5*d).toInt())
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                        cornerRadius = 12*d
-                        setColor(Color.argb(220, 47, 99, 220))
-                    }
-                    setOnClickListener {
-                        val intent = Intent(this@MayaOverlayService, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        runCatching { startActivity(intent) }
-                    }
-                }
-                val stop = TextView(this@MayaOverlayService).apply {
-                    text = "Stop"
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    setPadding((10*d).toInt(), (5*d).toInt(), (10*d).toInt(), (5*d).toInt())
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                        cornerRadius = 12*d
-                        setColor(Color.argb(220, 185, 55, 82))
-                    }
-                    setOnClickListener {
-                        KayaScreenTaskState.cancel()
-                        getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_EXPLICIT_ENABLED, false).apply()
-                        stopSelf()
-                    }
-                }
-                addView(dashboard)
-                addView(stop)
-            }
-            actions.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = (4*d).toInt()
-            }
             addView(actions)
         }
 
@@ -355,66 +408,85 @@ class MayaOverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         p.gravity = Gravity.TOP or Gravity.START
         p.x = (14 * d).toInt()
-        p.y = (resources.displayMetrics.heightPixels * 0.34f).toInt()
+        p.y = (screenH * 0.34f).toInt()
 
+        val stopZoneTop = screenH - (190 * d).toInt()
         var downX = 0f
         var downY = 0f
         var startX = 0
         var startY = 0
-        row.setOnTouchListener { _, e ->
+        var dragging = false
+        var nearStop = false
+        orb.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX; downY = e.rawY
                     startX = p.x; startY = p.y
+                    dragging = false
+                    nearStop = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    p.x = startX + (e.rawX - downX).toInt()
-                    p.y = (startY + (e.rawY - downY).toInt()).coerceIn((40 * d).toInt(), resources.displayMetrics.heightPixels - (120 * d).toInt())
-                    runCatching { wm.updateViewLayout(row, p) }
+                    val dist = abs(e.rawX - downX) + abs(e.rawY - downY)
+                    if (dist > 14f) {
+                        if (!dragging) {
+                            dragging = true
+                            pendingTapAction?.let { main.removeCallbacks(it) }
+                            pendingTapAction = null
+                            lastTapUpAtMs = 0L
+                            actions.visibility = View.GONE
+                            stopTarget?.visibility = View.VISIBLE
+                        }
+                        p.x = startX + (e.rawX - downX).toInt()
+                        p.y = (startY + (e.rawY - downY).toInt()).coerceIn((40 * d).toInt(), screenH - (90 * d).toInt())
+                        runCatching { wm.updateViewLayout(row, p) }
+                        nearStop = e.rawY > stopZoneTop
+                        stopTarget?.apply {
+                            text = if (nearStop) "Chhod do\nStop" else "Stop"
+                            alpha = if (nearStop) 1f else 0.72f
+                        }
+                    }
                 }
-                MotionEvent.ACTION_CANCEL -> Unit
+                MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                    nearStop = false
+                    stopTarget?.visibility = View.GONE
+                }
                 MotionEvent.ACTION_UP -> {
                     val moved = abs(e.rawX - downX) + abs(e.rawY - downY)
+                    val wasNearStop = nearStop
+                    dragging = false
+                    nearStop = false
+                    stopTarget?.visibility = View.GONE
                     if (moved < 20) {
                         val now = SystemClock.elapsedRealtime()
                         val pending = pendingTapAction
-                        if (pending != null && now - lastTapUpAtMs in 1..450L) {
-                            // Double tap: cancel the pending single-tap toggle and stop the mic
-                            // immediately, independent of whether this window stays open.
-                            main.removeCallbacks(pending)
+                        val isDoubleTap = lastTapUpAtMs != 0L && now - lastTapUpAtMs in 1..400L
+                        if (isDoubleTap) {
+                            // Double tap: cancel pending options toggle and close/open the mic.
+                            pending?.let { main.removeCallbacks(it) }
                             pendingTapAction = null
+                            if (pending == null) {
+                                // First tap already opened the options panel; close it.
+                                actions.visibility = View.GONE
+                            }
                             lastTapUpAtMs = 0L
-                            // A tap while listening must not turn the persistent
-                            // background listener off. Use notification Stop or
-                            // drag-to-Exit for an explicit stop.
-                            setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
+                            toggleMic()
                         } else {
                             lastTapUpAtMs = now
                             val action = Runnable {
                                 pendingTapAction = null
-                                tappedAt = SystemClock.elapsedRealtime()
-                                val controller = session
-                                if (controller != null) {
-                                    val result = controller.onMicTap()
-                                    if (result != com.kayai.assistant.voice.KayaMicTapAction.IGNORED) {
-                                        wakeGate.armFor(15_000L, tappedAt)
-                                    }
-                                    if (result == com.kayai.assistant.voice.KayaMicTapAction.START_LISTENING) {
-                                        setVisualState(OverlayState.LISTENING, "Boliye, sun rahi hoon…")
-                                    } else if (result == com.kayai.assistant.voice.KayaMicTapAction.STOP) {
-                                        controller.interruptAndListen()
-                                        setVisualState(OverlayState.LISTENING, "Sun rahi hoon…")
-                                    }
-                                }
+                                actions.visibility = if (actions.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                             }
                             pendingTapAction = action
-                            main.postDelayed(action, 450L)
+                            main.postDelayed(action, 300L)
                         }
+                    } else if (wasNearStop) {
+                        stopOverlay()
                     } else {
                         // Smooth snap to nearest screen edge so Kaya never blocks the center.
                         val screenW = resources.displayMetrics.widthPixels
@@ -439,7 +511,7 @@ class MayaOverlayService : Service() {
         val taskCaptionUpdater = object : Runnable {
             override fun run() {
                 val task = KayaScreenTaskState.snapshot()
-                if (task.task.isNotBlank() && task.status != "Idle") {
+                if (task.task.isNotBlank() && task.status != "Idle" && task.status != "Complete" && task.status != "Stopped") {
                     showCaption("${task.status}: ${task.task.take(45)}", keepOpen = true)
                 }
                 main.postDelayed(this, 1_000L)
@@ -461,10 +533,12 @@ class MayaOverlayService : Service() {
         session = null
         container?.let { runCatching { wm.removeView(it) } }
         glow?.let { runCatching { wm.removeView(it) } }
+        stopTarget?.let { runCatching { wm.removeView(it) } }
         container = null
         orbView = null
         captionView = null
         glow = null
+        stopTarget = null
         super.onDestroy()
     }
 

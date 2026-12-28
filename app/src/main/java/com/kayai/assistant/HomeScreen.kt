@@ -390,6 +390,9 @@ internal fun HomeScreen(
             QuickGlassAction("Agent Room", Icons.Outlined.SmartToy) {
                 context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java))
             }
+            QuickGlassAction("Terminal", Icons.Outlined.Storage) {
+                context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaTerminalDashboardActivity::class.java))
+            }
             QuickGlassAction("Device Health", Icons.Outlined.Tune) {
                 context.startActivity(android.content.Intent(context, com.kayai.assistant.device.KayaDeviceDashboardActivity::class.java))
             }

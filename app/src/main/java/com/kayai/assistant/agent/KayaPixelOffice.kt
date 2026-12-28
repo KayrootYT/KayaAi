@@ -60,15 +60,16 @@ data class KayaWalkAnim(
 private const val OFFICE_W = 340f
 private const val OFFICE_H = 408f
 
-// Agent order matches KayaAgents.ALL: Planner, Research, Device, Vision, Memory, Banking, Apps, Voice, Manager, Trainer, Free1..Free5
-private val SEAT_X = floatArrayOf(57f, 32f, 48f, 170f, 76f, 254f, 112f, 283f, 170f, 283f, 40f, 104f, 168f, 232f, 296f)
-private val SEAT_TOP = floatArrayOf(22f, 108f, 262f, 108f, 108f, 262f, 262f, 108f, 22f, 22f, 336f, 336f, 336f, 336f, 336f)
-private val DESK_HALF = floatArrayOf(30f, 20f, 20f, 30f, 20f, 30f, 20f, 30f, 30f, 30f, 20f, 20f, 20f, 20f, 20f)
-private val AGENT_ROOM = intArrayOf(0, 3, 6, 4, 3, 7, 6, 5, 1, 2, 8, 8, 8, 8, 8)
-private val AGENT_ROW = intArrayOf(0, 1, 2, 1, 1, 2, 2, 1, 0, 0, 3, 3, 3, 3, 3)
-private val ROOM_CENTER_X = floatArrayOf(57f, 57f, 86f, 170f, 57f, 254f, 86f, 283f, 170f, 283f, 170f, 170f, 170f, 170f, 170f)
+// Agent order matches KayaAgents.ALL (16 agents):
+// Planner, Research, Browser, Device, Vision, Memory, Banking, Apps, Voice, Manager, Trainer, Free1..Free5
+private val SEAT_X = floatArrayOf(30f, 32f, 82f, 48f, 170f, 76f, 254f, 112f, 283f, 170f, 283f, 40f, 104f, 168f, 232f, 296f)
+private val SEAT_TOP = floatArrayOf(22f, 108f, 22f, 262f, 108f, 108f, 262f, 262f, 108f, 22f, 22f, 336f, 336f, 336f, 336f, 336f)
+private val DESK_HALF = floatArrayOf(20f, 20f, 20f, 20f, 30f, 20f, 30f, 20f, 30f, 30f, 30f, 20f, 20f, 20f, 20f, 20f)
+private val AGENT_ROOM = intArrayOf(0, 3, 0, 7, 4, 3, 8, 7, 5, 1, 2, 9, 9, 9, 9, 9)
+private val AGENT_ROW = intArrayOf(0, 1, 0, 2, 1, 1, 2, 2, 1, 0, 0, 3, 3, 3, 3, 3)
+private val ROOM_CENTER_X = floatArrayOf(57f, 57f, 57f, 86f, 170f, 57f, 254f, 86f, 283f, 170f, 283f, 170f, 170f, 170f, 170f, 170f)
 private val MEET_TOP_X = floatArrayOf(84f, 116f, 148f, 180f, 212f, 244f, 276f, 308f)
-private val MEET_BOT_X = floatArrayOf(84f, 116f, 148f, 180f, 212f, 244f, 276f)
+private val MEET_BOT_X = floatArrayOf(84f, 116f, 148f, 180f, 212f, 244f, 276f, 308f)
 private const val MEET_TOP_Y = 182f
 private const val MEET_BOT_Y = 232f
 

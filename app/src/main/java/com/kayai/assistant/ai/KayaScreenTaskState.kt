@@ -126,11 +126,21 @@ object KayaScreenTaskState {
     fun restore(context: android.content.Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
         synchronized(this) {
+            val restoredStatus = prefs.getString("status", "Idle").orEmpty()
+            val active = restoredStatus == "Running" ||
+                restoredStatus == "Paused" ||
+                restoredStatus == "Confirmation required"
+            if (!active) {
+                // Completed/stopped/failed tasks are never restored as a stuck card.
+                clearLocked()
+                prefs.edit().clear().commit()
+                return
+            }
             currentTask = prefs.getString("task", "").orEmpty()
             currentStepIndex = prefs.getInt("step_index", 0)
             currentStepCount = prefs.getInt("step_count", 0)
             currentStep = prefs.getString("step", "").orEmpty()
-            currentStatus = prefs.getString("status", "Idle").orEmpty().takeIf { it != "Idle" } ?: "Idle"
+            currentStatus = restoredStatus
             currentNeedsConfirmation = prefs.getBoolean("confirmation", false)
             currentVerification = prefs.getString("verification", "").orEmpty()
             currentPaused = prefs.getBoolean("paused", false)
@@ -139,6 +149,10 @@ object KayaScreenTaskState {
     }
 
     @Synchronized fun clear() {
+        clearLocked()
+    }
+
+    private fun clearLocked() {
         currentTask = ""
         currentStepIndex = 0
         currentStepCount = 0
