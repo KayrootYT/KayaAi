@@ -202,4 +202,25 @@ class KayaVoiceSessionCoreTest {
         assertTrue(KayaAsrGate.isUnclear("", 0f, 0))
         assertFalse(KayaAsrGate.isUnclear("namaste kaya", 0.8f, 200))
     }
+
+    @Test
+    fun spokenStopControlReturnsThinkingTurnToListeningWithoutAnAiReply() {
+        val core = KayaVoiceSessionCore()
+        val first = core.startListening()
+        assertTrue(core.acceptFinalTranscript(first, "open settings"))
+        assertEquals(KayaVoiceState.THINKING, core.state())
+
+        // A user barges in with a spoken control phrase; the old generation is invalidated.
+        core.interrupt()
+        val stopTurn = core.listenAfterInterrupt()
+        assertTrue(core.acceptFinalTranscript(stopTurn, "ruk jao"))
+        assertTrue(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("ruk jao"))
+
+        // The live session's stop-command branch skips the AI responder and resumes capture.
+        core.interrupt()
+        val resumed = core.listenAfterInterrupt()
+        assertEquals(KayaVoiceState.LISTENING, core.state())
+        assertTrue(core.isCurrent(resumed))
+        assertFalse(core.isCurrent(stopTurn))
+    }
 }
