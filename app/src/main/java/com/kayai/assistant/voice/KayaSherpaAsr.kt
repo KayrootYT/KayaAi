@@ -12,6 +12,7 @@ import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Sherpa-ONNX offline ASR (k2-fsa, Apache-2.0 runtime; models carry their own licenses).
@@ -32,7 +33,9 @@ class KayaSherpaAsr private constructor(
     data class Detail(val text: String, val confidence: Float, val frames: Int)
 
     fun transcribePcm(pcm: ShortArray): Detail {
-        if (pcm.isEmpty()) return Detail("", 0f, 0)
+        // Match the upstream Shruti sample's digital-silence gate (abs(sample) < 1e-4
+        // after PCM16 normalization) so silence never reaches Moonshine decoding.
+        if (pcm.isEmpty() || pcm.all { abs(it.toInt()) < 4 }) return Detail("", 0f, 0)
         val samples = FloatArray(pcm.size) { pcm[it] / 32768f }
         val stream = recognizer.createStream()
         try {
