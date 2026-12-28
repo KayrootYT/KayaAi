@@ -1,14 +1,25 @@
 package com.kayai.assistant.ai
 
+import java.util.Locale
+
 /** Bounded replanning loop limits for on-device screen tasks. */
 object KayaAgentLoop {
     const val MAX_CYCLES = 8
     const val MAX_ACTIONS_PER_CYCLE = 12
     const val MAX_TASK_MS = 10 * 60 * 1000L
 
+    /** Recognize explicit stop phrases in English, Hindi, and Hinglish without substring matches. */
     fun isInterruptCommand(command: String): Boolean {
-        val q = command.lowercase()
-        return listOf("stop", "ruko", "रुको", "cancel", "band karo", "काट दो", "interrupt").any { it in q }
+        val q = command.lowercase(Locale.ROOT).trim()
+        val phrases = listOf(
+            "stop", "ruko", "ruk ja", "ruk jao", "रुको", "रुक जाओ", "रुक जा",
+            "cancel", "cancel kar", "cancel karo", "band karo", "band kar do",
+            "बंद करो", "बंद कर दो", "रोक दो", "काट दो", "interrupt"
+        )
+        return phrases.any { phrase ->
+            Regex("(^|[^\\p{L}\\p{N}])" + Regex.escape(phrase) + "([^\\p{L}\\p{N}]|$)")
+                .containsMatchIn(q)
+        }
     }
 
     fun shouldContinue(cycle: Int, startedAtMs: Long, nowMs: Long, cancelled: Boolean): Boolean {
