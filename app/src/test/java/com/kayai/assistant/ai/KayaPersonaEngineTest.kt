@@ -145,6 +145,7 @@ class KayaPersonaEngineTest {
         assertEquals("Abhi iska actual result verify nahi ho paya.", KayaPersonaTracker.sanitizeProgress("Abhi check karke batati hoon, phir batati hoon."))
         assertEquals("Abhi iska actual result verify nahi ho paya.", KayaPersonaTracker.sanitizeProgress("Ruko, abhi batati hoon."))
         assertTrue(KayaPersonaTracker.isProgressOnly("Ruko, abhi batati hoon."))
+        assertTrue(KayaPersonaTracker.isProgressOnly("[neutral:1] Ruko, abhi batati hoon."))
         assertTrue(KayaPersonaTracker.isProgressOnly("Wait, let me check."))
         assertFalse(KayaPersonaTracker.isProgressOnly("Ruko, abhi batati hoon. Haridwar mein 22 degree hai."))
     }
