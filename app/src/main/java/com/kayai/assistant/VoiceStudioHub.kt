@@ -1994,48 +1994,49 @@ private fun OnlineAiModelsTab() {
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
-                OutlinedTextField(
+                KayaTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it.take(300) },
+                    label = "HTTPS API Base URL",
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("HTTPS API Base URL") },
-                    placeholder = { Text("https://your-domain.example") },
                     singleLine = true,
                     enabled = !checking
                 )
-                OutlinedTextField(
+                KayaTextField(
                     value = token,
                     onValueChange = { token = it.take(256) },
+                    label = "Bearer token",
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Bearer token") },
-                    placeholder = { Text("Token (securely stored on device)") },
                     singleLine = true,
                     enabled = !checking,
                     visualTransformation = PasswordVisualTransformation()
                 )
-                Button(onClick = {
-                    checking = true
-                    status = null
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching {
-                                apiClient.configure(baseUrl)
-                                if (token.isNotBlank()) apiClient.saveToken(token)
-                                apiClient.health()
+                KayaGradientButton(
+                    text = if (checking) "Checking…" else "Save & Check Connection",
+                    onClick = {
+                        checking = true
+                        status = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    apiClient.configure(baseUrl)
+                                    if (token.isNotBlank()) apiClient.saveToken(token)
+                                    apiClient.health()
+                                }
                             }
+                            checking = false
+                            result.onSuccess { health ->
+                                prefs.edit().putString("kaya_api_url_draft", baseUrl.trim()).apply()
+                                token = ""
+                                val asrReady = health.optBoolean("asr_ready", false)
+                                val ttsReady = health.optBoolean("tts_ready", false)
+                                status = "Kaya API connected • STT: ${if (asrReady) "Ready" else "Model missing"} • TTS: ${if (ttsReady) "Ready" else "Model missing"}"
+                            }.onFailure { status = it.message ?: "Kaya API connection fail hua." }
                         }
-                        checking = false
-                        result.onSuccess { health ->
-                            prefs.edit().putString("kaya_api_url_draft", baseUrl.trim()).apply()
-                            token = ""
-                            val asrReady = health.optBoolean("asr_ready", false)
-                            val ttsReady = health.optBoolean("tts_ready", false)
-                            status = "Kaya API connected • STT: ${if (asrReady) "Ready" else "Model missing"} • TTS: ${if (ttsReady) "Ready" else "Model missing"}"
-                        }.onFailure { status = it.message ?: "Kaya API connection fail hua." }
-                    }
-                }, enabled = !checking && baseUrl.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (checking) "Checking…" else "Save & Check Connection")
-                }
+                    },
+                    enabled = !checking && baseUrl.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 status?.let { Text(it, color = colors.primary, style = MaterialTheme.typography.bodySmall) }
                 Text("Token Android Keystore-backed secure storage mein save hota hai. Token ko chat ya public repo mein share mat karna.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
