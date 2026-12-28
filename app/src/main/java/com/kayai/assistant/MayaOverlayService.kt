@@ -24,6 +24,9 @@ import com.kayai.assistant.voice.KayaOverlayWakeGate
 import com.kayai.assistant.voice.KayaSharedVoiceSession
 import com.kayai.assistant.voice.KayaVoiceReply
 import com.kayai.assistant.voice.KayaVoiceState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
@@ -176,7 +179,7 @@ class MayaOverlayService : Service() {
             return KayaVoiceReply("Haan bolo na, sun rahi hoon!")
         }
         wakeGate.disarm()
-        val action = PhoneActionDispatcher.execute(this, clean)
+        val action = withContext(Dispatchers.IO) { PhoneActionDispatcher.execute(this@MayaOverlayService, clean) }
         if (action.handled) {
             val nowMs = System.currentTimeMillis()
             runCatching {
@@ -191,6 +194,8 @@ class MayaOverlayService : Service() {
         }
         val result = try {
             FeatureAiService.converse(this, clean, persistToChatStore = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Throwable) {
             com.kayai.assistant.ai.KayaConversationReply(
                 text = "Abhi answer process nahi hua. " + (failure.message?.take(120) ?: "Provider busy hai. Thodi der baad dobara bolo."),

@@ -36,6 +36,9 @@ import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.voice.KayaSharedVoiceSession
 import com.kayai.assistant.voice.KayaVoiceReply
 import com.kayai.assistant.voice.KayaVoiceState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Hands-free loop: own-VAD listening -> own CTC recognition -> phone action or unified AI
@@ -90,7 +93,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 speakerStatus = if (name != null) "Voice Guardian: $name • ${role ?: "recognized"}" else "Voice Guardian: unknown / not enough voice match"
             },
             responder = { command ->
-                val action = PhoneActionDispatcher.execute(context, command)
+                val action = withContext(Dispatchers.IO) { PhoneActionDispatcher.execute(context, command) }
                 if (action.handled) {
                     val now = System.currentTimeMillis()
                     runCatching {
@@ -101,6 +104,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 } else {
                     val result = try {
                         FeatureAiService.converse(context, command, persistToChatStore = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (failure: Throwable) {
                         com.kayai.assistant.ai.KayaConversationReply(
                             text = "Abhi answer process nahi hua. " + (failure.message?.take(120) ?: "Provider busy hai. Thodi der baad dobara bolo."),
