@@ -7,6 +7,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.ensureActive
 
 /**
  * On-demand installer for KAYROOT/KayaSTT.
@@ -32,7 +33,7 @@ object KayaSttHuggingFaceDownloader {
 
     fun installedDirectory(context: Context): File? {
         val dir = File(root(context), "current")
-        return dir.takeIf { REQUIRED.all { File(it, it).isFile && File(it, it).length() > 0L } }
+        return dir.takeIf { REQUIRED.all { name -> File(dir, name).isFile && File(dir, name).length() > 0L } }
     }
 
     fun isInstalled(context: Context): Boolean = installedDirectory(context) != null
@@ -106,17 +107,18 @@ object KayaSttHuggingFaceDownloader {
                         }
                         require(count == expectedSize) { "File size mismatch: $name" }
                         val actual256 = digest256.digest().joinToString("") { "%02x".format(it) }
-                        val actualGit = digest1.digest().joinToString("") { "%02x".format(it) }
+                        digest1.digest() // Consume the streaming digest; Git blob verification below includes its object header.
                         if (lfsSha.matches(Regex("[0-9a-fA-F]{64}"))) {
                             require(actual256.equals(lfsSha, true)) { "SHA-256 mismatch: $name" }
                         } else {
                             // Git blob object hash is SHA1("blob <size>\\0" + bytes).
                             val bytes = targetTmp.readBytes()
                             val blobDigest = MessageDigest.getInstance("SHA-1")
-                            blobDigest.update("blob $count\\u0000".toByteArray(Charsets.UTF_8))
+                            blobDigest.update("blob $count".toByteArray(Charsets.UTF_8))
+                            blobDigest.update(0.toByte())
                             blobDigest.update(bytes)
                             val blobOid = blobDigest.digest().joinToString("") { "%02x".format(it) }
-                            require(blobOid.equals(gitOid, true) || actualGit.equals(gitOid, true)) {
+                            require(blobOid.equals(gitOid, true)) {
                                 "Git object checksum mismatch: $name"
                             }
                         }
