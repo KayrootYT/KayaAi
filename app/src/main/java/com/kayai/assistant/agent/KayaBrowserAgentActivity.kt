@@ -21,6 +21,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.os.Environment
 import android.graphics.Color
 import android.graphics.Typeface
@@ -245,6 +247,11 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         })
         root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         renderTabStrip()
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            view.setPadding(dp(12), dp(10) + bars.top, dp(12), dp(10) + bars.bottom)
+            insets
+        }
         setContentView(root)
     }
 
