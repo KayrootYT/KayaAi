@@ -71,3 +71,13 @@ Reference: https://github.com/udgamlabs/shruti (README sections “Add Shruti to
 ## Current status
 
 The upstream repository now clarifies the intended Android route for the matching 53 MB ONNX pack: sherpa-onnx Android sample. Exact compatibility between KayaSTT's graphs and that sample's config is still not proven. The next coding step is to inspect the sample/config and compare graph metadata, then implement the concrete adapter and downloader.
+
+## Implementation update — optional live backend
+
+The app now has an opt-in `KAYA_STT` backend value, a Voice Studio choice, and an on-demand installer. The installer resolves the current Hub commit once, downloads all required files from that immutable revision, verifies Xet/LFS SHA-256 or Git blob SHA-1, and atomically installs into app-private storage. It does not package model weights in the APK.
+
+The live session loads this model only when `KAYA_STT` is explicitly selected and a complete verified installation exists. Missing or invalid model files produce a visible error; there is no fallback to cloud or another local model. The recognizer is released when the session stops or fails.
+
+Draft PR: https://github.com/KayrootYT/KayaAi/pull/11
+
+Still unverified: live Hugging Face tree API response against this repo, actual 53.3 MB download on device, graph compatibility at runtime, and speech accuracy/latency/memory on target hardware.
