@@ -11,6 +11,10 @@ import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
+import com.kayai.assistant.guardian.GuardianAutoSettings
+import com.kayai.assistant.guardian.GuardianModelStore
+import com.kayai.assistant.guardian.GuardianProfileStore
+import com.kayai.assistant.guardian.GuardianRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -60,6 +64,7 @@ class KayaSharedVoiceSession(
     private val onTranscriptionError: (String) -> Unit = {},
     private val onLevel: (Float) -> Unit = {},
     private val onSpeechDetected: () -> Unit = {},
+    private val onSpeakerIdentified: (String?, String?) -> Unit = { _, _ -> },
     private val responder: suspend (String) -> KayaVoiceReply?,
 ) {
     private val app = context.applicationContext
@@ -403,6 +408,30 @@ class KayaSharedVoiceSession(
         cancelListeningTimeout()
         onState(KayaVoiceState.THINKING)
         transcriptionJob = scope.launch {
+            // Reuse this exact live 16 kHz mono utterance for speaker ID; no second
+            // recording, manual Identify button, or audio upload is involved.
+            val speakerResult = withContext(Dispatchers.Default) {
+                try {
+                    if (!GuardianAutoSettings.isEnabled(app)) return@withContext null
+                    val guardianModel = GuardianAutoSettings.selectedModel(app)
+                    val modelStore = GuardianModelStore(app)
+                    if (!modelStore.isInstalled(guardianModel)) return@withContext null
+                    val enrolled = GuardianProfileStore(app).list(guardianModel.id)
+                    if (enrolled.isEmpty()) return@withContext null
+                    val audio = FloatArray(pcm.size) { index -> pcm[index].toFloat() / 32768f }
+                    GuardianRuntime.engine(app, guardianModel).identify(audio, enrolled)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null // Guardian unavailable must never break ordinary ASR.
+                }
+            }
+            if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) return@launch
+            if (speakerResult != null && speakerResult.accepted && !speakerResult.tie) {
+                onSpeakerIdentified(speakerResult.best.profile.name, speakerResult.best.profile.role)
+            } else if (GuardianAutoSettings.isEnabled(app)) {
+                onSpeakerIdentified(null, null)
+            }
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
                     when {
