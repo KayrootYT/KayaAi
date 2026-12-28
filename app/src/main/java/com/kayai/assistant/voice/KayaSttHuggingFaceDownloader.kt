@@ -60,7 +60,6 @@ object KayaSttHuggingFaceDownloader {
             val staging = File(appRoot, "install-$revision.tmp")
             if (staging.exists()) staging.deleteRecursively()
             staging.mkdirs()
-            var receivedTotal = 0L
             try {
                 REQUIRED.forEachIndexed { index, name ->
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
@@ -87,7 +86,6 @@ object KayaSttHuggingFaceDownloader {
                         connection.connect()
                         require(connection.responseCode in 200..299) { "Download failed ($name): HTTP ${connection.responseCode}" }
                         val digest256 = MessageDigest.getInstance("SHA-256")
-                        val digest1 = MessageDigest.getInstance("SHA-1")
                         var count = 0L
                         connection.inputStream.buffered().use { input ->
                             targetTmp.outputStream().buffered().use { output ->
@@ -99,7 +97,6 @@ object KayaSttHuggingFaceDownloader {
                                     count += n
                                     require(count <= expectedSize) { "Downloaded file size exceeded: $name" }
                                     digest256.update(buffer, 0, n)
-                                    digest1.update(buffer, 0, n)
                                     output.write(buffer, 0, n)
                                     onProgress(Progress(name, index, REQUIRED.size, count, expectedSize))
                                 }
@@ -107,7 +104,6 @@ object KayaSttHuggingFaceDownloader {
                         }
                         require(count == expectedSize) { "File size mismatch: $name" }
                         val actual256 = digest256.digest().joinToString("") { "%02x".format(it) }
-                        digest1.digest() // Consume the streaming digest; Git blob verification below includes its object header.
                         if (lfsSha.matches(Regex("[0-9a-fA-F]{64}"))) {
                             require(actual256.equals(lfsSha, true)) { "SHA-256 mismatch: $name" }
                         } else {
@@ -123,7 +119,6 @@ object KayaSttHuggingFaceDownloader {
                             }
                         }
                         check(targetTmp.renameTo(target)) { "Atomic model file install failed: $name" }
-                        receivedTotal += count
                     } finally {
                         connection.disconnect()
                         targetTmp.delete()
