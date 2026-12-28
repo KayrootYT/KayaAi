@@ -304,6 +304,7 @@ class MayaOverlayService : Service() {
             val ep = WindowManager.LayoutParams(
                 exSize, exSize, type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -313,17 +314,11 @@ class MayaOverlayService : Service() {
             runCatching { wm.addView(this, ep) }
         }
 
-        glow = GlowView(this).also {
-            val gp = WindowManager.LayoutParams(
-                -1, -1, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT
-            )
-            gp.alpha = 0.72f
-            wm.addView(it, gp)
-        }
+        // Do not add a full-screen overlay window here. Even a FLAG_NOT_TOUCHABLE
+        // full-screen TYPE_APPLICATION_OVERLAY can swallow touches on Android 12+
+        // (and on several OEM ROMs), making every other app feel untouchable while
+        // Kaya is running. The orb itself already draws its own radial glow.
+        glow = null
 
         val orbSize = (62 * d).toInt()
         val orb = KayaOrbView(this).apply {
@@ -408,7 +403,9 @@ class MayaOverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         p.gravity = Gravity.TOP or Gravity.START
