@@ -46,7 +46,9 @@ object KayaSpokenReply {
         } finally {
             engine.release()
         }
-        return spoken
+        // Restore the old installed Android voice as the safety fallback. This
+        // deliberately does not download, select, or invoke the Shruti model.
+        return spoken || speakDeviceOnly(context, clean)
     }
 
     /** Uses only Android's installed speech engine; never calls Gemini. */
