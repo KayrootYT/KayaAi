@@ -3,9 +3,11 @@ package com.kayai.assistant.voice
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.kayai.assistant.ai.KayAiSpeechStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 import kotlin.coroutines.resume
 
 /**
@@ -55,11 +57,18 @@ object KayaSpokenReply {
     }
 
     /** Uses only Android's installed speech engine; never calls Gemini. */
-    suspend fun speakDeviceOnly(context: Context, text: String): Boolean =
-        speakViaDeviceTts(context, text.trim().take(1_500))
+    suspend fun speakDeviceOnly(
+        context: Context,
+        text: String,
+        style: KayAiSpeechStyle? = null,
+    ): Boolean = speakViaDeviceTts(context, text.trim().take(1_500), style)
 
     /** Audible device-voice fallback: returns true only on a real onDone. */
-    private suspend fun speakViaDeviceTts(context: Context, text: String): Boolean {
+    private suspend fun speakViaDeviceTts(
+        context: Context,
+        text: String,
+        style: KayAiSpeechStyle? = null,
+    ): Boolean {
         val app = context.applicationContext
         return withTimeoutOrNull(50_000L) {
             suspendCancellableCoroutine { cont ->
@@ -96,6 +105,15 @@ object KayaSpokenReply {
                             resumeOnce(false)
                         }
                     })
+                    val prefs = app.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+                    val params = KayaVoicePlaybackProfile.resolve(prefs, style, text)
+                    val locale = Locale.forLanguageTag(params.languageTag)
+                    val availability = local.setLanguage(locale)
+                    if (availability < TextToSpeech.LANG_AVAILABLE) {
+                        local.setLanguage(Locale.getDefault())
+                    }
+                    local.setSpeechRate(params.rate)
+                    local.setPitch(params.pitch)
                     val result = local.speak(text.take(1_200), TextToSpeech.QUEUE_FLUSH, null, "kaya-spoken-reply")
                     if (result != TextToSpeech.SUCCESS) resumeOnce(false)
                 }

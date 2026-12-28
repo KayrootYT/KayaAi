@@ -89,6 +89,7 @@ import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.KayaLinkImporter
 import com.kayai.assistant.voice.KayaNeuralVoiceStore
 import com.kayai.assistant.voice.KayaOwnTtsEngine
+import com.kayai.assistant.voice.KayaVoicePlaybackProfile
 import com.kayai.assistant.voice.KayaVoiceTrainingExporter
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import com.kayai.assistant.voice.SttSampleRecorder
@@ -1354,8 +1355,14 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     } else {
                         engine.setSpeechRate(baseRate)
                         engine.setPitch(basePitch)
+                        val previewText = "Namaste! Main Kaya hoon. Kaise ho? Chalo aaj kuch achchi baatein karte hain."
+                        val params = KayaVoicePlaybackProfile.resolve(prefs, null, previewText)
+                        val availabilityPreview = engine.setLanguage(java.util.Locale.forLanguageTag(params.languageTag))
+                        if (availabilityPreview < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(java.util.Locale.getDefault())
+                        engine.setSpeechRate(params.rate)
+                        engine.setPitch(params.pitch)
                         val result = engine.speak(
-                            "Namaste! Main Kaya hoon. Kaise ho? Chalo aaj kuch achchi baatein karte hain.",
+                            previewText,
                             TextToSpeech.QUEUE_FLUSH,
                             android.os.Bundle(),
                             "kaya-natural-preview"
@@ -1494,7 +1501,11 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                     Text("Character Mode: ${voiceModes.firstOrNull { it.first == mode }?.second ?: "Chulbuli"}")
                 }
                 DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                    voiceModes.forEach { (k, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { mode = k; modeMenu = false }) }
+                    voiceModes.forEach { (k, label) -> DropdownMenuItem(text = { Text(label) }, onClick = {
+                        mode = k
+                        modeMenu = false
+                        prefs.edit().putString("mode", k).apply()
+                    }) }
                 }
             }
             Box {
@@ -1503,7 +1514,11 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore) {
                 }
                 DropdownMenu(expanded = languageMenu, onDismissRequest = { languageMenu = false }) {
                     listOf("hinglish" to "Hinglish", "hindi" to "Hindi", "adaptive" to "Auto").forEach { (k, label) ->
-                        DropdownMenuItem(text = { Text(label) }, onClick = { language = k; languageMenu = false })
+                        DropdownMenuItem(text = { Text(label) }, onClick = {
+                            language = k
+                            languageMenu = false
+                            prefs.edit().putString("language", k).apply()
+                        })
                     }
                 }
             }
