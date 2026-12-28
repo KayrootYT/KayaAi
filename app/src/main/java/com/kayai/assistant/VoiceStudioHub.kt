@@ -1399,13 +1399,15 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: In
     var deviceTts by remember { mutableStateOf<TextToSpeech?>(null) }
     var deviceTtsReady by remember { mutableStateOf(false) }
     DisposableEffect(context) {
+        var engineRef: TextToSpeech? = null
         val engine = TextToSpeech(context) { result ->
-            if (result == TextToSpeech.SUCCESS) {
+            val tts = engineRef
+            if (result == TextToSpeech.SUCCESS && tts != null) {
                 val locale = if (language == "hindi") Locale("hi", "IN") else Locale("en", "IN")
-                val availability = engine.setLanguage(locale)
+                val availability = tts.setLanguage(locale)
                 deviceTtsReady = availability >= TextToSpeech.LANG_AVAILABLE
-                engine.setSpeechRate(baseRate)
-                engine.setPitch(basePitch)
+                tts.setSpeechRate(baseRate)
+                tts.setPitch(basePitch)
                 if (!deviceTtsReady) {
                     status = "Device voice selected language ke liye installed nahi hai; default voice use ho sakti hai."
                 }
@@ -1414,6 +1416,7 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: In
                 status = "Device voice initialize nahi hui (TTS engine available nahi)."
             }
         }
+        engineRef = engine
         deviceTts = engine
         onDispose {
             runCatching { engine.stop() }

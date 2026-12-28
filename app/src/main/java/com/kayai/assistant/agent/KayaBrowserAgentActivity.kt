@@ -237,7 +237,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         extractedScroll = ScrollView(this).apply {
             background = rounded(bgPanel, 10, Color.rgb(38, 56, 88))
             visibility = android.view.View.GONE
-            addView(extractedText, ScrollView.LayoutParams(
+            addView(extractedText, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }

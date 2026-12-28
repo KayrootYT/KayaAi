@@ -173,6 +173,7 @@ internal fun KayaCameraScreen(
                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var status by remember { mutableStateOf<String?>(null) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
     }
@@ -190,7 +191,6 @@ internal fun KayaCameraScreen(
     }
 
     var front by remember { mutableStateOf(initialFront) }
-    var status by remember { mutableStateOf<String?>(null) }
     var lastMediaUri by remember { mutableStateOf<Uri?>(null) }
     var flashOn by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
