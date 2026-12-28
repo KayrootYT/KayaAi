@@ -571,18 +571,30 @@ class KayaSharedVoiceSession(
                     failed = { message ->
                         main.post {
                             if (active && !released && core.isCurrent(turn)) {
-                                // Keep the selected engine authoritative. Never silently
-                                // switch to Android's unrelated system voice on failure.
+                                // Restore the previously working installed voice if the
+                                // selected engine fails; do not switch to the Shruti model.
                                 tts.stop()
-                                runCatching { vad?.setTtsActive(false) }
-                                failSession("Kaya voice output fail hua: $message")
+                                scope.launch {
+                                    val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
+                                    main.post {
+                                        if (!active || released || !core.isCurrent(turn)) return@post
+                                        runCatching { vad?.setTtsActive(false) }
+                                        if (fallbackSpoken) onTtsFinished(turn)
+                                        else failSession("Purani installed voice bhi start nahi hui: $message")
+                                    }
+                                }
                             }
                         }
                     }
                 )
                 if (!started) {
                     runCatching { vad?.setTtsActive(false) }
-                    failSession("Kaya Own TTS start nahi hua. Voice Studio mein engine status check karo.")
+                    scope.launch {
+                        val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
+                        if (!active || released || !core.isCurrent(turn)) return@launch
+                        if (fallbackSpoken) onTtsFinished(turn)
+                        else failSession("Purani installed voice start nahi hui.")
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
