@@ -186,6 +186,26 @@ class KayaSharedVoiceSession(
                 return@launch
             }
             cloudSttKey = null
+            if (KayaSttBackend.read(app) == KayaSttBackend.KAYA_STT) {
+                val kayaSttResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = KayaSttHuggingFaceDownloader.installedDirectory(app)
+                            ?: error("KayaSTT model download nahi hua. Voice Studio > Online AI Models mein Download dabao.")
+                        KayaSherpaAsr.load(dir)
+                    }
+                }
+                if (!active || released) {
+                    kayaSttResult.getOrNull()?.close()
+                    return@launch
+                }
+                kayaSttResult.onSuccess { recognizer ->
+                    activeSherpa = recognizer
+                    beginCapture(null)
+                }.onFailure { failure ->
+                    failSession(failure.message ?: "KayaSTT model load nahi hua.")
+                }
+                return@launch
+            }
             val ownUsable = withContext(Dispatchers.IO) {
                 runCatching { com.kayai.assistant.voice.KayaModelStore(app).hasUsableActiveModel() }.getOrDefault(false)
             }
@@ -616,6 +636,7 @@ class KayaSharedVoiceSession(
         activeModel = null
         activeConformer = null
         activeOnnx = null
+        runCatching { activeSherpa?.close() }
         activeSherpa = null
         cloudSttKey = null
         kayaApiSttEnabled = false
@@ -641,6 +662,7 @@ class KayaSharedVoiceSession(
         activeModel = null
         activeConformer = null
         activeOnnx = null
+        runCatching { activeSherpa?.close() }
         activeSherpa = null
         cloudSttKey = null
         kayaApiSttEnabled = false
