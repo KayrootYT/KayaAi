@@ -1709,7 +1709,7 @@ private fun OnlineAiModelsTab() {
                         onCheckedChange = {
                             ttsEnabled = it
                             KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
-                            status = if (it) "Selected voice engine activated." else "Selected voice engine deactivated; Phone Voice fallback active rahega."
+                            status = if (it) "Kaya Own Voice activated." else "Kaya voice output disabled; koi fallback engine active nahi hai."
                         }
                     )
                 }
@@ -1749,7 +1749,7 @@ private fun OnlineAiModelsTab() {
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
                     color = if (hasGeminiKey) colors.tertiary else colors.error
                 )
-                Text("Gemini STT/TTS dono ko internet aur saved Google API key chahiye. Usage par Google billing lagu ho sakti hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Gemini Cloud sirf speech recognition (STT) ke liye hai. Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output hamesha Kaya Own TTS se hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
