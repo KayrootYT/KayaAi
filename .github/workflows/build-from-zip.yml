@@ -102,9 +102,13 @@ jobs:
           set -euo pipefail
           mkdir -p "${{ env.PROJECT_DIR }}/app/libs"
           AAR="${{ env.PROJECT_DIR }}/app/libs/sherpa-onnx-android.aar"
-          if [ ! -s "$AAR" ]; then
-            curl -L --fail --retry 3 -o "$AAR" "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-1.12.29.aar"
+          AAR_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar"
+          AAR_SHA256="a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7"
+          if [ ! -s "$AAR" ] || ! echo "$AAR_SHA256  $AAR" | sha256sum -c - >/dev/null 2>&1; then
+            rm -f "$AAR"
+            curl -L --fail --retry 3 -o "$AAR" "$AAR_URL"
           fi
+          echo "$AAR_SHA256  $AAR" | sha256sum -c -
           ls -lh "$AAR"
 
       - name: Run unit tests and build debug APK
