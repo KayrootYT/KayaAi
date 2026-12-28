@@ -27,19 +27,36 @@ internal object KayAiAgentPlanner {
         val shouldRetrieveMemory: Boolean
     )
 
+    /**
+     * Lightweight multilingual routing hint for the shared Chat/Voice brain.
+     * This classifies intent only; it never executes a device action or grants permission.
+     */
     fun plan(query: String): Plan {
-        val value = query.lowercase(Locale.ROOT)
+        val value = query.lowercase(Locale.ROOT).trim()
+        val deviceAction = listOf(
+            Regex("\\b(open|launch|start|call|dial|alarm|remind|settings|wifi|bluetooth|camera|message|sms|text|send)\\b"),
+            Regex("\\b(turn on|turn off|switch on|switch off|set|make)\\b"),
+            Regex("\\b(khol|kholo|kholna|khol do|chalao|chalu|band karo|laga do|lagao|bhejo|bhej do|call kar|phone kar|yaad dila|yaad rakh)\\b"),
+        ).any { it.containsMatchIn(value) } || listOf(
+            "खोलो", "खोल दो", "खोलना", "चालू करो", "बंद करो", "याद दिला", "याद रखना",
+            "कॉल करो", "फोन करो", "मैसेज भेज", "संदेश भेज", "अलार्म लगा", "सेटिंग खोल",
+            "वाईफाई", "ब्लूटूथ चालू", "ब्लूटूथ बंद"
+        ).any(value::contains)
+
         val intent = when {
-            Regex("\\b(open|launch|start|call|dial|alarm|remind|settings|wifi|bluetooth)\\b").containsMatchIn(value) ||
-                listOf("खोलो", "खोल दो", "याद दिला", "कॉल करो").any(value::contains) -> "device_action"
-            Regex("\\b(code|debug|compile|function|class|kotlin|python|error|stacktrace)\\b").containsMatchIn(value) -> "coding"
-            Regex("\\b(calculate|solve|equation|math|sum|multiply|divide)\\b").containsMatchIn(value) -> "math"
-            Regex("\\b(search|research|latest|news|compare|sources|website|weather|forecast|temperature|mausam)\\b").containsMatchIn(value) ||
-                listOf("मौसम", "बारिश", "तापमान").any(value::contains) -> "research"
+            deviceAction -> "device_action"
+            Regex("\\b(code|debug|compile|function|class|kotlin|python|error|stacktrace|bug|fix)\\b").containsMatchIn(value) ||
+                listOf("कोड", "डिबग", "एरर ठीक", "बग ठीक").any(value::contains) -> "coding"
+            Regex("\\b(calculate|solve|equation|math|sum|multiply|divide|plus|minus)\\b").containsMatchIn(value) ||
+                listOf("जोड़ो", "घटाओ", "गुणा", "भाग", "कितना होगा").any(value::contains) -> "math"
+            Regex("\\b(search|research|latest|news|compare|sources|website|weather|forecast|temperature|mausam|dhundo|dhoondo|kya haal)\\b").containsMatchIn(value) ||
+                listOf("मौसम", "बारिश", "तापमान", "खोजो", "ढूंढो", "ताज़ा खबर", "तुलना करो").any(value::contains) -> "research"
             else -> "conversation"
         }
         val complexity = when {
-            value.length > 700 || Regex("\\b(analyze|architecture|step by step|deeply|comprehensive)\\b").containsMatchIn(value) -> "high"
+            value.length > 700 ||
+                Regex("\\b(analyze|architecture|step by step|deeply|comprehensive|detail mein|poora process)\\b").containsMatchIn(value) ||
+                listOf("विस्तार से", "पूरी जानकारी", "चरण दर चरण").any(value::contains) -> "high"
             value.length < 80 -> "low"
             else -> "normal"
         }
