@@ -1679,13 +1679,20 @@ private fun OnlineAiModelsTab() {
                     })
                     GlassPill(label = "Whisper Offline (Voice Model)", accent = colors.tertiary, active = selectedStt == "whisper", onClick = {
                         val manager = com.kayai.assistant.voice.KayaWhisperModelManager.get(context)
-                        if (manager.state.value !is com.kayai.assistant.voice.VoiceModelState.Active) {
-                            status = "Offline Voice Model active nahi hai. Settings > Voice Model se Whisper Tiny download karke Apply karo."
-                        } else {
-                            selectedStt = "whisper"
-                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
-                            prefs.edit().putString("online_provider", "whisper").apply()
-                            status = "Whisper Offline (Voice Model) selected — on-device Hindi/Hinglish recognition."
+                        selectedStt = "whisper"
+                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
+                        prefs.edit().putString("online_provider", "whisper").apply()
+                        status = when (manager.state.value) {
+                            is com.kayai.assistant.voice.VoiceModelState.Active ->
+                                "Whisper Offline (Voice Model) selected — on-device Hindi/Hinglish recognition."
+                            is com.kayai.assistant.voice.VoiceModelState.Downloading ->
+                                "Whisper Offline selected. Download chal raha hai — complete hone par Settings > Voice Model mein Apply karo."
+                            is com.kayai.assistant.voice.VoiceModelState.Downloaded ->
+                                "Whisper Offline selected. Ab Settings > Voice Model mein Apply dabao."
+                            is com.kayai.assistant.voice.VoiceModelState.Loading ->
+                                "Whisper Offline selected. Model load ho raha hai, thoda wait karo."
+                            else ->
+                                "Whisper Offline selected. Pehle Settings > Voice Model se Whisper Tiny download karke Apply karo."
                         }
                     })
                     GlassPill(label = "Gemini Transcribe Live (Cloud)", accent = colors.primary, active = selectedStt == "gemini", onClick = {

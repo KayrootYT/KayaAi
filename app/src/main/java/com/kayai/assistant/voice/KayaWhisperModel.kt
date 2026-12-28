@@ -164,7 +164,7 @@ class KayaWhisperModelManager private constructor(context: Context) {
             val interrupted = prefs.getBoolean(KEY_LOAD_STARTED, false)
             val ready = filesReady()
             if (!KayaWhisperModelSpec.shouldAutoLoad(applied, interrupted, ready)) return
-            startLoadLocked()
+            startLoadLocked(selectBackend = false)
         }
     }
 
@@ -284,16 +284,16 @@ class KayaWhisperModelManager private constructor(context: Context) {
             }
             downloadJob?.cancel()
             downloadJob = null
-            startLoadLocked()
+            startLoadLocked(selectBackend = true)
         }
     }
 
-    private fun startLoadLocked() {
+    private fun startLoadLocked(selectBackend: Boolean) {
         _state.value = VoiceModelState.Loading
-        loadJob = scope.launch { runLoad() }
+        loadJob = scope.launch { runLoad(selectBackend) }
     }
 
-    private suspend fun runLoad() {
+    private suspend fun runLoad(selectBackend: Boolean) {
         prefs.edit().putBoolean(KEY_APPLIED, true).putBoolean(KEY_LOAD_STARTED, true).commit()
         try {
             val loaded = KayaSherpaAsr.load(dir, whisperLanguage = KayaWhisperModelSpec.LANGUAGE)
@@ -306,6 +306,9 @@ class KayaWhisperModelManager private constructor(context: Context) {
                 recognizer = loaded
                 previous?.close()
                 prefs.edit().putBoolean(KEY_APPLIED, true).putBoolean(KEY_LOAD_STARTED, false).commit()
+                if (selectBackend) {
+                    KayaSttBackend.write(app, KayaSttBackend.WHISPER)
+                }
                 _state.value = VoiceModelState.Active
             }
         } catch (cancelled: CancellationException) {
