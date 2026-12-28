@@ -317,3 +317,29 @@ class GuardianProfileStore(context: Context) {
         private const val MAX_EMBEDDINGS_PER_PROFILE = 10
     }
 }
+/** Preferences shared by Voice Guardian settings and the live voice pipeline. */
+object GuardianAutoSettings {
+    private const val PREFS = "voice_guardian_auto"
+    private const val KEY_ENABLED = "enabled"
+    private const val KEY_MODEL = "model"
+
+    fun isEnabled(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, true)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun selectedModel(context: Context): GuardianModel {
+        val id = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MODEL, GuardianModel.POWERFUL.id)
+        return GuardianModel.values().firstOrNull { it.id == id } ?: GuardianModel.POWERFUL
+    }
+
+    fun setSelectedModel(context: Context, model: GuardianModel) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_MODEL, model.id).apply()
+    }
+}
