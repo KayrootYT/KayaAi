@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,15 +109,15 @@ internal val KayaFontFamily: FontFamily = FontFamily(
 )
 
 private val KayaTypography = androidx.compose.material3.Typography(
-    displayLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp),
-    displayMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp),
-    displaySmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-    headlineLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-    headlineMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 29.sp),
-    headlineSmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp),
-    titleLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp),
-    titleMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+    displayLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 36.sp, lineHeight = 42.sp, letterSpacing = (-0.8).sp),
+    displayMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.6).sp),
+    displaySmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.5).sp),
+    headlineLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-0.4).sp),
+    headlineSmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = (-0.35).sp),
+    titleLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 25.sp, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = (-0.2).sp),
+    titleSmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = (-0.1).sp),
     bodyLarge = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontFamily = KayaFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
@@ -127,23 +128,23 @@ private val KayaTypography = androidx.compose.material3.Typography(
 
 private fun colorSchemeFor(mode: String) = when (mode) {
     "light" -> androidx.compose.material3.lightColorScheme(
-        primary = Color(0xFF2E7BFF),
+        primary = Color(0xFF0A74F5),
         onPrimary = Color.White,
-        primaryContainer = Color(0xFFDCEBFF),
-        onPrimaryContainer = Color(0xFF0C2E68),
-        secondary = Color(0xFF7257FF),
+        primaryContainer = Color(0xFFD6E8FF),
+        onPrimaryContainer = Color(0xFF082A5E),
+        secondary = Color(0xFF6547FF),
         onSecondary = Color.White,
-        tertiary = Color(0xFF0FA98A),
+        tertiary = Color(0xFF0C9E80),
         onTertiary = Color.White,
-        background = Color(0xFFEAF3FF),
-        onBackground = Color(0xFF11213F),
+        background = Color(0xFFEDF4FF),
+        onBackground = Color(0xFF0A1426),
         surface = Color(0xFFF8FBFF),
-        onSurface = Color(0xFF11213F),
-        surfaceVariant = Color(0xFFDDE9FB),
-        onSurfaceVariant = Color(0xFF4F6287),
-        outline = Color(0x552D4A7A),
-        outlineVariant = Color(0x262D4A7A),
-        error = Color(0xFFC8344A),
+        onSurface = Color(0xFF0A1426),
+        surfaceVariant = Color(0xFFDCE8FA),
+        onSurfaceVariant = Color(0xFF3E4C66),
+        outline = Color(0x4D24395E),
+        outlineVariant = Color(0x2424395E),
+        error = Color(0xFFC42B42),
         onError = Color.White
     )
     "amoled" -> androidx.compose.material3.darkColorScheme(
@@ -158,23 +159,23 @@ private fun colorSchemeFor(mode: String) = when (mode) {
         error = Color(0xFFFF8FA3), onError = Color(0xFF3E0A18)
     )
     "dark" -> androidx.compose.material3.darkColorScheme(
-        primary = Color(0xFF6CDFFF),
+        primary = Color(0xFF7CE0FF),
         onPrimary = Color(0xFF042033),
-        primaryContainer = Color(0xFF123F78),
-        onPrimaryContainer = Color(0xFFD7F4FF),
-        secondary = Color(0xFFB7A0FF),
+        primaryContainer = Color(0xFF12407A),
+        onPrimaryContainer = Color(0xFFD9F5FF),
+        secondary = Color(0xFFBEA8FF),
         onSecondary = Color(0xFF1F1245),
-        tertiary = Color(0xFF62EFC4),
+        tertiary = Color(0xFF6DF1C7),
         onTertiary = Color(0xFF052A20),
         background = Color(0xFF081733),
-        onBackground = Color(0xFFF3F7FF),
+        onBackground = Color(0xFFFFFFFF),
         surface = Color(0xFF0D1D3A),
-        onSurface = Color(0xFFF3F7FF),
+        onSurface = Color(0xFFFFFFFF),
         surfaceVariant = Color(0xFF132B50),
-        onSurfaceVariant = Color(0xFFA6B8DC),
-        outline = Color(0x55C7DBFF),
-        outlineVariant = Color(0x26C7DBFF),
-        error = Color(0xFFFF8899),
+        onSurfaceVariant = Color(0xFFC4D4F0),
+        outline = Color(0x66D4E4FF),
+        outlineVariant = Color(0x2ED4E4FF),
+        error = Color(0xFFFF8FA1),
         onError = Color(0xFF3C0914)
     )
     else -> androidx.compose.material3.darkColorScheme(
@@ -210,11 +211,11 @@ internal fun KayaTheme(
     val scheme = remember(normalized) { colorSchemeFor(normalized) }
     val shapes = remember {
         androidx.compose.material3.Shapes(
-            extraSmall = RoundedCornerShape(12.dp),
-            small = RoundedCornerShape(18.dp),
-            medium = RoundedCornerShape(24.dp),
-            large = RoundedCornerShape(30.dp),
-            extraLarge = RoundedCornerShape(38.dp)
+            extraSmall = RoundedCornerShape(14.dp),
+            small = RoundedCornerShape(20.dp),
+            medium = RoundedCornerShape(26.dp),
+            large = RoundedCornerShape(32.dp),
+            extraLarge = RoundedCornerShape(40.dp)
         )
     }
     CompositionLocalProvider(
@@ -303,6 +304,40 @@ internal fun KayaScenicBackdrop(
                     drawKayaScene(mode)
                     drawRect(brush = scrim)
                     drawRect(brush = halo)
+                    // Liquid Glass colour blooms: give the material vivid light to refract.
+                    val bloom = when (mode) {
+                        "light" -> 0.26f
+                        "amoled" -> 0.10f
+                        else -> 0.18f
+                    }
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(KayaCyan.copy(alpha = bloom), Color.Transparent),
+                            center = Offset(w * 0.10f, h * 0.16f),
+                            radius = w * 0.78f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(KayaViolet.copy(alpha = bloom), Color.Transparent),
+                            center = Offset(w * 0.92f, h * 0.34f),
+                            radius = w * 0.82f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(KayaMagenta.copy(alpha = bloom * 0.62f), Color.Transparent),
+                            center = Offset(w * 0.48f, h * 0.86f),
+                            radius = w * 0.88f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            listOf(KayaMint.copy(alpha = bloom * 0.42f), Color.Transparent),
+                            center = Offset(w * 0.82f, h * 0.10f),
+                            radius = w * 0.62f
+                        )
+                    )
                 }
             },
         content = content
@@ -854,10 +889,16 @@ internal fun KayaIconBadge(
     Box(
         modifier = modifier
             .size(size)
-            .shadow(10.dp, CircleShape, clip = false, ambientColor = colors.last().copy(alpha = 0.35f), spotColor = colors.last().copy(alpha = 0.35f))
+            .shadow(10.dp, CircleShape, clip = false, ambientColor = colors.last().copy(alpha = 0.38f), spotColor = colors.last().copy(alpha = 0.38f))
             .clip(CircleShape)
             .background(Brush.linearGradient(colors))
-            .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.46f), Color.White.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.14f))
+                )
+            )
+            .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.16f))), CircleShape)
+            .border(0.6.dp, Color.Black.copy(alpha = 0.16f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = contentDescription, tint = Color.White, modifier = Modifier.size(iconSize))
@@ -874,20 +915,33 @@ internal fun KayaGradientButton(
     icon: ImageVector? = null,
     colors: List<Color> = KayaPrimaryGradient
 ) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(KayaRadii.pill)
     val alpha = if (enabled) 1f else 0.45f
     Box(
         modifier = modifier
-            .shadow(if (enabled) 12.dp else 0.dp, shape, clip = false, ambientColor = colors.last().copy(alpha = 0.42f), spotColor = colors.last().copy(alpha = 0.42f))
+            .shadow(if (enabled) 16.dp else 0.dp, shape, clip = false, ambientColor = colors.last().copy(alpha = 0.46f), spotColor = colors.last().copy(alpha = 0.46f))
             .clip(shape)
             .background(
                 Brush.horizontalGradient(
                     listOf(colors[0].copy(alpha = alpha), colors[1 % colors.size].copy(alpha = alpha), colors.last().copy(alpha = alpha))
                 )
             )
-            .border(1.dp, Color.White.copy(alpha = 0.34f * alpha), shape)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.38f * alpha),
+                    0.45f to Color.White.copy(alpha = 0.06f * alpha),
+                    1f to Color.Black.copy(alpha = 0.14f * alpha)
+                )
+            )
+            .border(
+                1.1.dp,
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.72f * alpha), Color.White.copy(alpha = 0.20f * alpha), Color.White.copy(alpha = 0.40f * alpha))
+                ),
+                shape
+            )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -1065,14 +1119,19 @@ internal fun KayaTopBar(
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val palette = rememberGlassPalette()
     Row(
         modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
             Box(
-                Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))
-                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                Modifier.size(42.dp)
+                    .shadow(8.dp, CircleShape, clip = false, ambientColor = palette.shadow, spotColor = palette.shadow)
+                    .clip(CircleShape)
+                    .background(palette.surfaceStrong)
+                    .background(palette.topSheen)
+                    .border(BorderStroke(1.dp, palette.specularRim), CircleShape)
                     .clickable(role = Role.Button, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {

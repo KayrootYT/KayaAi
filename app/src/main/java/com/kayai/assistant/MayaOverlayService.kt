@@ -391,11 +391,13 @@ class MayaOverlayService : Service() {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(205, 44, 62, 96), Color.argb(185, 16, 28, 52), Color.argb(200, 12, 22, 44))
+            ).apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                cornerRadius = 18 * d
-                setColor(Color.argb(215, 13, 22, 48))
-                setStroke((1 * d).toInt(), Color.argb(110, 111, 231, 255))
+                cornerRadius = 21 * d
+                setStroke((1 * d).toInt(), Color.argb(130, 255, 255, 255))
             }
             maxWidth = (200 * d).toInt()
             visibility = View.GONE
@@ -417,10 +419,17 @@ class MayaOverlayService : Service() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER
                 setPadding((14 * d).toInt(), (7 * d).toInt(), (14 * d).toInt(), (7 * d).toInt())
-                background = android.graphics.drawable.GradientDrawable().apply {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        Color.argb(235, (android.graphics.Color.red(argb) * 1.18f).toInt().coerceAtMost(255), (android.graphics.Color.green(argb) * 1.18f).toInt().coerceAtMost(255), (android.graphics.Color.blue(argb) * 1.18f).toInt().coerceAtMost(255)),
+                        Color.argb(225, android.graphics.Color.red(argb), android.graphics.Color.green(argb), android.graphics.Color.blue(argb)),
+                        Color.argb(205, (android.graphics.Color.red(argb) * 0.72f).toInt(), (android.graphics.Color.green(argb) * 0.72f).toInt(), (android.graphics.Color.blue(argb) * 0.72f).toInt())
+                    )
+                ).apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = 14 * d
-                    setColor(argb)
+                    cornerRadius = 17 * d
+                    setStroke((1 * d).toInt(), Color.argb(145, 255, 255, 255))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,

@@ -62,6 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.kayai.assistant.GlassCard
+import com.kayai.assistant.KayaScenicBackdrop
+import com.kayai.assistant.KayaTheme
+import com.kayai.assistant.KayaTopBar
 import com.kayai.assistant.KayAiAccessibilityService
 import com.kayai.assistant.ai.KayaScreenTaskState
 import com.kayai.assistant.device.KayaScreenAgentPolicy
@@ -80,8 +84,10 @@ class KayaAgentDashboardActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                AgentDashboardScreen(onBack = { finish() })
+            KayaTheme(mode = "dark", blurEnabled = true) {
+                KayaScenicBackdrop(Modifier.fillMaxSize()) {
+                    AgentDashboardScreen(onBack = { finish() })
+                }
             }
         }
     }
@@ -158,24 +164,31 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
     )
 
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF080D1B)).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("‹ Back", color = Color(0xFF9FDFFF)) }
-            Spacer(Modifier.weight(1f))
-            Text("KAYA • AGENT", color = Color(0xFF9FDFFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        }
-        Text("Agent Dashboard", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("Live preview • task control • activity timeline", color = Color(0xFFAAB6D0), fontSize = 13.sp)
-        OutlinedButton(onClick = { context.startActivity(Intent(context, KayaBrowserAgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+        KayaTopBar(
+            title = "Agent Dashboard",
+            subtitle = "Live preview • task control • activity timeline",
+            onBack = onBack,
+            trailing = { Text("KAYA • AGENT", color = Color(0xFF9FDFFF), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+        )
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(context, KayaBrowserAgentActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
             Text("Open Browser Agent")
         }
-        OutlinedButton(onClick = { context.startActivity(Intent(context, KayaPhoneAgentActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { context.startActivity(Intent(context, KayaPhoneAgentActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
             Text("Open Android Phone Agent")
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Live screen", color = Color.White, fontWeight = FontWeight.Bold)
@@ -212,7 +225,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Current task", color = Color.White, fontWeight = FontWeight.Bold)
@@ -259,7 +272,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Device & touch status", color = Color.White, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -274,7 +287,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Activity timeline & logs", color = Color.White, fontWeight = FontWeight.Bold)
@@ -299,7 +312,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
             }
         }
 
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF111B31))) {
+        GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Autonomous task history", color = Color.White, fontWeight = FontWeight.Bold)

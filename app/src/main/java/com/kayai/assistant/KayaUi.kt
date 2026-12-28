@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,11 +41,14 @@ import androidx.compose.ui.unit.sp
 /** Small gradient "Pro" pill used beside the KayaAI wordmark. */
 @Composable
 internal fun KayaProPill(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(KayaRadii.pill)
     Box(
         modifier
+            .shadow(6.dp, shape, clip = false, ambientColor = Color(0xFF8C7BFF).copy(alpha = 0.45f), spotColor = Color(0xFF8C7BFF).copy(alpha = 0.45f))
             .clip(shape)
             .background(Brush.horizontalGradient(listOf(Color(0xFF58DCFF), Color(0xFF8C7BFF), Color(0xFFD46BFF))))
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.08f))))
+            .border(1.dp, Color.White.copy(alpha = 0.50f), shape)
             .padding(horizontal = 10.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -82,7 +86,8 @@ internal fun KayaSectionHeader(
             title,
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
@@ -105,20 +110,21 @@ internal fun KayaStatTile(
     icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier, corner = 22.dp) {
+    GlassCard(modifier, corner = KayaRadii.tile) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
             KayaIconBadge(
                 icon = icon,
                 colors = listOf(accent.copy(alpha = 0.95f), accent.copy(alpha = 0.58f)),
-                size = 32.dp,
-                iconSize = 16.dp
+                size = 34.dp,
+                iconSize = 17.dp
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 value,
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 22.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.4).sp,
                 maxLines = 1
             )
             Text(
@@ -130,7 +136,7 @@ internal fun KayaStatTile(
             )
             Text(
                 caption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -139,7 +145,7 @@ internal fun KayaStatTile(
     }
 }
 
-/** Full-width glass settings row with gradient icon badge and optional chevron. */
+/** Full-width Liquid Glass settings row with gradient icon badge and optional chevron. */
 @Composable
 internal fun KayaSettingRow(
     icon: ImageVector,
@@ -151,15 +157,19 @@ internal fun KayaSettingRow(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val palette = rememberGlassPalette()
+    val shape = RoundedCornerShape(KayaRadii.row)
+    val fillTop = if (palette.isDark) Color.White.copy(alpha = 0.085f) else Color.White.copy(alpha = 0.62f)
+    val fillBottom = if (palette.isDark) Color.White.copy(alpha = 0.035f) else Color.White.copy(alpha = 0.42f)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color.White.copy(alpha = if (LocalKayaThemeMode.current == "light") 0.52f else 0.055f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+            .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
+            .background(palette.topSheen)
+            .border(BorderStroke(1.dp, palette.glassBorder), shape)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         KayaIconBadge(icon = icon, colors = iconColors, size = 38.dp, iconSize = 18.dp)
@@ -198,8 +208,9 @@ internal fun KayaSettingRow(
             Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(KayaRadii.pill))
                     .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f))
+                    .border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f), RoundedCornerShape(KayaRadii.pill))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(badge, color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -216,7 +227,7 @@ internal fun KayaSettingRow(
     }
 }
 
-/** Frosted pill chip used for filters, tabs and presets. */
+/** Frosted Liquid Glass capsule chip used for filters, tabs and presets. */
 @Composable
 internal fun KayaChip(
     label: String,
@@ -226,20 +237,32 @@ internal fun KayaChip(
     icon: ImageVector? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(KayaRadii.pill)
     val palette = rememberGlassPalette()
+    val selectedBg = Brush.verticalGradient(
+        listOf(
+            colors.primary.copy(alpha = if (palette.isDark) 0.38f else 0.24f),
+            colors.secondary.copy(alpha = if (palette.isDark) 0.24f else 0.15f)
+        )
+    )
+    val idleBg = Brush.verticalGradient(
+        listOf(palette.clearSurface, palette.surface.copy(alpha = 0.55f))
+    )
     Row(
         modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(
-                if (selected) Brush.horizontalGradient(
-                    listOf(colors.primary.copy(alpha = 0.30f), colors.secondary.copy(alpha = 0.24f))
-                ) else Brush.horizontalGradient(listOf(palette.surface, palette.surface.copy(alpha = 0.55f)))
+            .background(if (selected) selectedBg else idleBg)
+            .background(palette.topSheen)
+            .border(
+                BorderStroke(
+                    1.dp,
+                    if (selected) palette.specularRim else palette.glassBorder
+                ),
+                shape
             )
-            .border(1.dp, if (selected) colors.primary.copy(alpha = 0.65f) else palette.border, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -256,7 +279,7 @@ internal fun KayaChip(
     }
 }
 
-/** Glass-styled text field matching the frosted blue theme. */
+/** Glass-styled text field matching the Liquid Glass material. */
 @Composable
 internal fun KayaTextField(
     value: String,
@@ -272,7 +295,10 @@ internal fun KayaTextField(
     supportingText: String? = null
 ) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
+    val palette = rememberGlassPalette()
+    val shape = RoundedCornerShape(KayaRadii.control)
+    val focusedFill = if (palette.isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.74f)
+    val unfocusedFill = if (palette.isDark) Color.White.copy(alpha = 0.065f) else Color.White.copy(alpha = 0.58f)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -283,7 +309,7 @@ internal fun KayaTextField(
         maxLines = maxLines,
         label = { Text(label, fontSize = 13.sp) },
         leadingIcon = if (leadingIcon != null) {
-            { Icon(leadingIcon, contentDescription = null, tint = colors.primary.copy(alpha = 0.85f)) }
+            { Icon(leadingIcon, contentDescription = null, tint = colors.primary.copy(alpha = 0.9f)) }
         } else null,
         supportingText = if (!supportingText.isNullOrBlank()) {
             { Text(supportingText, fontSize = 10.sp, lineHeight = 13.sp) }
@@ -291,12 +317,12 @@ internal fun KayaTextField(
         visualTransformation = visualTransformation,
         shape = shape,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = colors.primary.copy(alpha = 0.84f),
+            focusedBorderColor = colors.primary.copy(alpha = 0.92f),
             unfocusedBorderColor = colors.outline.copy(alpha = 0.55f),
             disabledBorderColor = colors.outlineVariant,
-            focusedContainerColor = Color.White.copy(alpha = 0.06f),
-            unfocusedContainerColor = Color.White.copy(alpha = 0.035f),
-            disabledContainerColor = Color.White.copy(alpha = 0.02f),
+            focusedContainerColor = focusedFill,
+            unfocusedContainerColor = unfocusedFill,
+            disabledContainerColor = unfocusedFill.copy(alpha = unfocusedFill.alpha * 0.6f),
             cursorColor = colors.primary,
             focusedTextColor = colors.onSurface,
             unfocusedTextColor = colors.onSurface,
@@ -311,11 +337,12 @@ internal fun KayaTextField(
 /** Soft rounded tag used for previews and badges. */
 @Composable
 internal fun KayaTag(text: String, color: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(KayaRadii.pill)
     Box(
         modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.38f), RoundedCornerShape(999.dp))
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.24f), color.copy(alpha = 0.12f))))
+            .border(1.dp, color.copy(alpha = 0.40f), shape)
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(text, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -326,12 +353,18 @@ internal fun KayaTag(text: String, color: Color, modifier: Modifier = Modifier) 
 @Composable
 internal fun KayaStatusDot(text: String, color: Color, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+        )
         Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
-/** Small icon + text "quick action" tile used on the home grid. */
+/** Frosted Liquid Glass feature tile used on the home grid. */
 @Composable
 internal fun KayaFeatureTile(
     title: String,
@@ -341,18 +374,20 @@ internal fun KayaFeatureTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tileShape = RoundedCornerShape(KayaRadii.tile)
     GlassCard(
-        modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick),
-        corner = 24.dp
+        modifier = modifier.clip(tileShape).clickable(onClick = onClick),
+        corner = KayaRadii.tile
     ) {
-        Column(Modifier.fillMaxWidth().padding(13.dp)) {
-            KayaIconBadge(icon = icon, colors = colors, size = 40.dp, iconSize = 19.dp)
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            KayaIconBadge(icon = icon, colors = colors, size = 42.dp, iconSize = 20.dp)
             Spacer(Modifier.height(10.dp))
             Text(
                 title,
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.1).sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

@@ -2,7 +2,9 @@ package com.kayai.assistant
 
 import com.kayai.assistant.voice.KayaVoiceState
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -140,11 +143,15 @@ internal fun HomeScreen(
                     active = autoOverlayOn,
                     onClick = onOpenSettings
                 )
+                val palette = rememberGlassPalette()
                 Box(
                     Modifier
-                        .size(36.dp)
+                        .size(38.dp)
+                        .shadow(8.dp, CircleShape, clip = false, ambientColor = Color(0xFF8E7CFF).copy(alpha = 0.40f), spotColor = Color(0xFF8E7CFF).copy(alpha = 0.40f))
                         .clip(CircleShape)
                         .background(Brush.linearGradient(listOf(Color(0xFF5FD7FF), Color(0xFF8E7CFF), Color(0xFFCF7BFF))))
+                        .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.42f), Color.Transparent, Color.Black.copy(alpha = 0.12f))))
+                        .border(BorderStroke(1.dp, palette.specularRim), CircleShape)
                         .clickable(onClick = onOpenSettings),
                     contentAlignment = Alignment.Center
                 ) {
@@ -203,6 +210,7 @@ internal fun HomeScreen(
                                 CircleShape
                             )
                     )
+                    val orbPalette = rememberGlassPalette()
                     Box(
                         Modifier.size(228.dp).clickable { openVoice() },
                         contentAlignment = Alignment.Center
@@ -215,6 +223,18 @@ internal fun HomeScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                     }
+                    // Liquid Glass lens rim around the orb
+                    Box(
+                        Modifier
+                            .size(236.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.White.copy(alpha = 0.04f))
+                                )
+                            )
+                            .border(BorderStroke(1.2.dp, orbPalette.specularRim), CircleShape)
+                    )
                 }
                 Spacer(Modifier.height(2.dp))
                 KayaWaveform(
@@ -320,55 +340,71 @@ internal fun HomeScreen(
 
         // ---- Agent Room prominent entry (opens its own full window) ----
         Spacer(Modifier.height(12.dp))
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.Transparent,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .clickable {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java)
-                        )
-                    }
+        GlassCard(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(KayaRadii.tile)).clickable {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(context, com.kayai.assistant.agent.KayaAgentRoomActivity::class.java)
+                    )
                 }
+            },
+            corner = KayaRadii.tile,
+            strong = true
         ) {
             Row(
-                Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF2E8BFF), Color(0xFF8A5CFF))))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF2E8BFF).copy(alpha = 0.46f), Color(0xFF8A5CFF).copy(alpha = 0.34f))
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                KayaIconBadge(
+                    icon = Icons.Outlined.SmartToy,
+                    colors = listOf(Color(0xFF4FD8FF), Color(0xFF8A5CFF)),
+                    size = 40.dp,
+                    iconSize = 21.dp
+                )
                 Column(Modifier.weight(1f)) {
-                    Text("Agent Room", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("Chhote robot agents ko kaam par lagao — live dekho", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
+                    Text("Agent Room", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+                    Text("Chhote robot agents ko kaam par lagao — live dekho", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp)
                 }
-                Text("›", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("›", color = Color.White.copy(alpha = 0.92f), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(14.dp))
 
         // ---- Screen Agent live dashboard ----
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.Transparent,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .clickable {
-                    context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentDashboardActivity::class.java))
-                }
+        GlassCard(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(KayaRadii.tile)).clickable {
+                context.startActivity(android.content.Intent(context, com.kayai.assistant.agent.KayaAgentDashboardActivity::class.java))
+            },
+            corner = KayaRadii.tile,
+            strong = true
         ) {
             Row(
-                Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF163B62), Color(0xFF5A3B91))))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFF1E6AA8).copy(alpha = 0.44f), Color(0xFF6A45B8).copy(alpha = 0.36f))
+                        )
+                    )
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Outlined.SmartToy, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                KayaIconBadge(
+                    icon = Icons.Outlined.SmartToy,
+                    colors = listOf(Color(0xFF5FD7FF), Color(0xFF7C6BFF)),
+                    size = 40.dp,
+                    iconSize = 20.dp
+                )
                 Column(Modifier.weight(1f)) {
-                    Text("Agent Dashboard", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("Live screen preview, task progress, controls aur activity logs", color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
+                    Text("Agent Dashboard", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+                    Text("Live screen preview, task progress, controls aur activity logs", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp)
                 }
-                Text("›", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("›", color = Color.White.copy(alpha = 0.92f), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -476,14 +512,17 @@ internal fun HomeScreen(
 @Composable
 private fun QuickGlassAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(KayaRadii.pill)
     val palette = rememberGlassPalette()
     Row(
         modifier = Modifier
+            .shadow(6.dp, shape, clip = false, ambientColor = palette.shadow, spotColor = palette.shadow)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(palette.surface, palette.surface.copy(alpha = 0.62f))))
+            .background(Brush.verticalGradient(listOf(palette.clearSurface, palette.surface.copy(alpha = 0.62f))))
+            .background(palette.topSheen)
+            .border(BorderStroke(1.dp, palette.glassBorder), shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {

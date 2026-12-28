@@ -67,8 +67,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kayai.assistant.GlassCard
+import com.kayai.assistant.KayaGradientButton
+import com.kayai.assistant.KayaScenicBackdrop
 import com.kayai.assistant.KayaTheme
+import com.kayai.assistant.KayaTopBar
 import com.kayai.assistant.normalizeThemeMode
+import com.kayai.assistant.rememberGlassPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
@@ -98,7 +103,9 @@ class KayaAgentRoomActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_TASK)
         setContent {
             KayaTheme(mode = mode) {
-                KayaAgentRoomScreen(initialTask = initialTask)
+                KayaScenicBackdrop(Modifier.fillMaxSize()) {
+                    KayaAgentRoomScreen(initialTask = initialTask)
+                }
             }
         }
     }
@@ -441,17 +448,13 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
         }
     }
 
-    Surface(Modifier.fillMaxSize(), color = colors.background) {
+    Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { (context as? android.app.Activity)?.finish() }) { Text("‹ Back") }
-                Text("KAYA • AGENT ROOM", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Text("Agent Room", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(
-                "Live KayaAI Room \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
-                color = colors.onSurfaceVariant,
-                fontSize = 13.sp,
+            KayaTopBar(
+                title = "Agent Room",
+                subtitle = "Live KayaAI Room \u2014 kisi desk par tap karo, us agent ki detail dikhegi.",
+                onBack = { (context as? android.app.Activity)?.finish() },
+                trailing = { Text("KAYA • AGENT ROOM", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatChip("Agents", "${KayaAgents.ALL.size}")
@@ -469,12 +472,7 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
             )
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, colors.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
-            ) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
                 KayaPixelOffice(
                     states = agentStates,
                     walks = walks,
@@ -488,27 +486,45 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
                 KayaAgents.ALL.forEach { agent ->
                     val state = agentStates[agent.id] ?: AgentUiState()
                     val isSelected = selectedAgentId == agent.id
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (isSelected) Color(agent.colorHex).copy(alpha = 0.35f) else colors.surfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { selectedAgentId = agent.id },
+                    val chipShape = RoundedCornerShape(999.dp)
+                    val palette = rememberGlassPalette()
+                    Row(
+                        Modifier
+                            .clip(chipShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    if (isSelected) {
+                                        listOf(Color(agent.colorHex).copy(alpha = 0.42f), Color(agent.colorHex).copy(alpha = 0.20f))
+                                    } else {
+                                        listOf(palette.clearSurface, palette.surface.copy(alpha = 0.62f))
+                                    }
+                                )
+                            )
+                            .background(palette.topSheen)
+                            .border(
+                                1.dp,
+                                if (isSelected) {
+                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.65f), Color(agent.colorHex).copy(alpha = 0.55f)))
+                                } else {
+                                    palette.glassBorder
+                                },
+                                chipShape
+                            )
+                            .clickable { selectedAgentId = agent.id }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(Modifier.size(9.dp).clip(CircleShape).background(statusColor(state.status)))
-                            Text(agent.name.substringBefore(" "), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(statusColor(state.status)))
+                        Text(agent.name.substringBefore(" "), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
             val selectedAgent = selectedAgentId?.let { KayaAgents.byId(it) }
             if (selectedAgent != null) {
                 val selState = agentStates[selectedAgent.id] ?: AgentUiState()
-                Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                GlassCard(Modifier.fillMaxWidth(), corner = 20.dp) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("${selectedAgent.name} — ${selectedAgent.role}", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text(
                             when (selState.status) {
@@ -538,7 +554,7 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
             )
             Spacer(Modifier.height(2.dp))
 
-            Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant.copy(alpha = 0.35f), modifier = Modifier.fillMaxWidth()) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Naya Task", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             OutlinedTextField(
@@ -582,9 +598,12 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
                 OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, Modifier.weight(1f), enabled = !running) {
                     Text(imageName?.let { "Photo: $it ✓" } ?: "Photo Chuno (Vision ke liye)")
                 }
-                Button(onClick = { launchTask(taskText) }, Modifier.weight(1f), enabled = !running && taskText.isNotBlank()) {
-                    Text(if (running) "Agents chal rahe hain…" else "Agents Chalao")
-                }
+                KayaGradientButton(
+                    text = if (running) "Agents chal rahe hain…" else "Agents Chalao",
+                    onClick = { launchTask(taskText) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !running && taskText.isNotBlank()
+                )
             }
             OutlinedButton(onClick = {
                 if (running) return@OutlinedButton
@@ -617,8 +636,16 @@ internal fun KayaAgentRoomScreen(initialTask: String? = null) {
 
 @Composable
 private fun StatChip(label: String, value: String) {
-    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)) {
-        Text("$label: $value", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val shape = RoundedCornerShape(999.dp)
+    val palette = rememberGlassPalette()
+    Box(
+        Modifier
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(palette.clearSurface, palette.surface.copy(alpha = 0.62f))))
+            .background(palette.topSheen)
+            .border(1.dp, palette.glassBorder, shape)
+    ) {
+        Text("$label: $value", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

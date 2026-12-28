@@ -312,33 +312,42 @@ private fun KayAiApp() {
 @Composable
 private fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 4.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), corner = 32.dp, strong = true) {
+    val palette = rememberGlassPalette()
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        GlassCard(Modifier.fillMaxWidth(), corner = KayaRadii.dock, strong = true) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Destination.entries.forEach { item ->
                     val isSelected = selected == item
                     val bg by animateColorAsState(
-                        targetValue = if (isSelected) colors.primary.copy(alpha = 0.22f) else Color.Transparent,
+                        targetValue = if (isSelected) colors.primary.copy(alpha = 0.24f) else Color.Transparent,
                         label = "dockBg"
                     )
+                    val itemShape = RoundedCornerShape(24.dp)
                     Column(
                         Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(itemShape)
                             .background(bg)
                             .then(
-                                if (isSelected) Modifier.border(
-                                    1.dp,
-                                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), colors.primary.copy(alpha = 0.35f))),
-                                    RoundedCornerShape(22.dp)
-                                ) else Modifier
+                                if (isSelected) Modifier
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                colors.primary.copy(alpha = if (palette.isDark) 0.34f else 0.20f),
+                                                colors.primary.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
+                                            )
+                                        )
+                                    )
+                                    .background(palette.topSheen)
+                                    .border(BorderStroke(1.dp, palette.specularRim), itemShape)
+                                else Modifier
                             )
                             .clickable { onSelect(item) }
-                            .padding(horizontal = 3.dp, vertical = 5.dp),
+                            .padding(horizontal = 3.dp, vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Icon(
@@ -629,23 +638,41 @@ private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmo
             )
             Spacer(Modifier.width(8.dp))
         }
+        val palette = rememberGlassPalette()
         val shape = RoundedCornerShape(
-            topStart = 20.dp,
-            topEnd = 20.dp,
-            bottomStart = if (message.fromUser) 20.dp else 6.dp,
-            bottomEnd = if (message.fromUser) 6.dp else 20.dp
+            topStart = 22.dp,
+            topEnd = 22.dp,
+            bottomStart = if (message.fromUser) 22.dp else 8.dp,
+            bottomEnd = if (message.fromUser) 8.dp else 22.dp
         )
         val fill = if (message.fromUser) {
-            Brush.linearGradient(listOf(Color(0xFF2E8BFF), Color(0xFF6E63FF), Color(0xFFB45CFF)))
+            Brush.verticalGradient(listOf(Color(0xFF2E8BFF), Color(0xFF5E6BFF), Color(0xFFA95CFF)))
         } else {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.09f)))
+            Brush.verticalGradient(
+                listOf(
+                    palette.surfaceStrong.copy(alpha = (palette.surfaceStrong.alpha * 1.25f).coerceAtMost(0.86f)),
+                    palette.surface.copy(alpha = (palette.surface.alpha * 1.05f).coerceAtMost(0.80f))
+                )
+            )
+        }
+        val bubbleRim: Brush = if (message.fromUser) {
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.18f)))
+        } else {
+            palette.specularRim
         }
         Box(
             Modifier
                 .fillMaxWidth(0.84f)
                 .clip(shape)
                 .background(fill)
-                .border(1.dp, Color.White.copy(alpha = if (message.fromUser) 0.30f else 0.20f), shape)
+                .background(
+                    if (message.fromUser) {
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.Transparent, Color.Black.copy(alpha = 0.10f)))
+                    } else {
+                        palette.topSheen
+                    }
+                )
+                .border(BorderStroke(1.dp, bubbleRim), shape)
                 .combinedClickable(
                     onClick = { },
                     onLongClick = {

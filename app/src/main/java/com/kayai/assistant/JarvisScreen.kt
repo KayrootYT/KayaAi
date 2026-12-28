@@ -305,36 +305,73 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 KayaVoiceState.INTERRUPTED to "Interrupted",
             ).forEach { (target, label) ->
                 val activePhase = state == target
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (activePhase) accent.copy(alpha = 0.24f) else palette.surface.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, if (activePhase) accent else palette.border.copy(alpha = 0.5f))
+                val phaseShape = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(phaseShape)
+                        .background(
+                            if (activePhase) {
+                                Brush.verticalGradient(
+                                    listOf(accent.copy(alpha = 0.36f), accent.copy(alpha = 0.18f))
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(palette.clearSurface, palette.surface.copy(alpha = 0.55f))
+                                )
+                            }
+                        )
+                        .background(palette.topSheen)
+                        .border(
+                            BorderStroke(1.dp, if (activePhase) palette.specularRim else palette.glassBorder),
+                            phaseShape
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         label,
-                        Modifier.padding(vertical = 6.dp),
+                        Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
                         color = if (activePhase) accent else muted,
                         fontSize = 10.sp,
                         fontWeight = if (activePhase) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 1
                     )
                 }
             }
         }
         Box(
-            Modifier.padding(vertical = 4.dp).size(200.dp)
-                .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
+            Modifier.padding(vertical = 8.dp).size(212.dp),
             contentAlignment = Alignment.Center
         ) {
-            KayaHologramAvatar(
-                male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
-                state = state,
-                level = level,
-                accent = accent,
-                modifier = Modifier.fillMaxSize(),
-                emotion = activeEmotion
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.05f))
+                        )
+                    )
+                    .border(
+                        BorderStroke(1.2.dp, palette.specularRim),
+                        androidx.compose.foundation.shape.CircleShape
+                    )
             )
+            Box(
+                Modifier.size(200.dp)
+                    .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
+                contentAlignment = Alignment.Center
+            ) {
+                KayaHologramAvatar(
+                    male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
+                    state = state,
+                    level = level,
+                    accent = accent,
+                    modifier = Modifier.fillMaxSize(),
+                    emotion = activeEmotion
+                )
+            }
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         speakerStatus?.let { Text(it, color = muted, fontSize = 10.sp, maxLines = 1) }
@@ -382,14 +419,16 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             }
         }
         // Mic button reflects state: start / stop / interrupt+listen
-        Button(
+        KayaGradientButton(
+            text = micLabel,
             onClick = { toggleMic() },
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = accent.copy(alpha = 0.18f), contentColor = accent)
-        ) {
-            Text(micLabel, fontWeight = FontWeight.SemiBold)
-        }
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            colors = when (state) {
+                KayaVoiceState.LISTENING -> listOf(Color(0xFF37C8FF), Color(0xFF5E7BFF), Color(0xFF8A5CFF))
+                KayaVoiceState.THINKING, KayaVoiceState.SPEAKING -> listOf(Color(0xFF7C6BFF), Color(0xFFB45CFF), Color(0xFFD46BFF))
+                else -> listOf(Color(0xFF38B8FF), Color(0xFF5E7BFF), Color(0xFFA55CFF))
+            }
+        )
         val transcriptScroll = rememberScrollState()
         LaunchedEffect(reply, heard) { transcriptScroll.scrollTo(transcriptScroll.maxValue) }
         Column(
@@ -446,20 +485,21 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             presets.forEach { (label, prompt) ->
-                Surface(
+                val presetShape = RoundedCornerShape(KayaRadii.pill)
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
+                        .clip(presetShape)
+                        .background(Brush.verticalGradient(listOf(palette.clearSurface, palette.surface.copy(alpha = 0.62f))))
+                        .background(palette.topSheen)
+                        .border(BorderStroke(1.dp, palette.glassBorder), presetShape)
                         .clickable {
                             if (label != "Digest") runPreset(label, prompt())
                             else calendarPermission.launch(Manifest.permission.READ_CALENDAR)
-                        },
-                    shape = RoundedCornerShape(999.dp),
-                    color = palette.surface,
-                    border = BorderStroke(1.dp, palette.border)
+                        }
                 ) {
                     Text(
                         label,
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        Modifier.padding(horizontal = 15.dp, vertical = 10.dp),
                         color = colors.onSurface,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium

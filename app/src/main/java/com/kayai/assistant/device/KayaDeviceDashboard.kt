@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.kayai.assistant.GlassCard
+import com.kayai.assistant.KayaScenicBackdrop
 import com.kayai.assistant.KayaTheme
+import com.kayai.assistant.KayaTopBar
 import com.kayai.assistant.normalizeThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,7 +80,9 @@ class KayaDeviceDashboardActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             KayaTheme(mode = dashboardThemeMode(this)) {
-                KayaDeviceDashboardScreen()
+                KayaScenicBackdrop(Modifier.fillMaxSize()) {
+                    KayaDeviceDashboardScreen()
+                }
             }
         }
     }
@@ -140,28 +146,25 @@ internal fun KayaDeviceDashboardScreen() {
     val issues = remember(snapshot) { snapshot?.let { KayaDeviceDiagnostics.analyze(it) } ?: emptyList() }
     val timeFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
 
-    Surface(Modifier.fillMaxSize(), color = colors.background) {
+    Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { (context as? android.app.Activity)?.finish() }) { Text("‹ Back") }
-                Text("KAYA • DEVICE HEALTH", color = colors.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Device Health", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        snapshot?.let { "Updated ${timeFormat.format(Date(it.capturedAtMs))}" } ?: "Loading…",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp,
-                    )
+            KayaTopBar(
+                title = "Device Health",
+                subtitle = snapshot?.let { "Updated ${timeFormat.format(Date(it.capturedAtMs))}" } ?: "KAYA • DEVICE HEALTH • Loading…",
+                onBack = { (context as? android.app.Activity)?.finish() },
+                trailing = {
+                    Button(
+                        onClick = { status = null; scope.launch { reload() } },
+                        enabled = !loading,
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Text(if (loading) "Refreshing…" else "Refresh")
+                    }
                 }
-                Button(onClick = { status = null; scope.launch { reload() } }, enabled = !loading) {
-                    Text(if (loading) "Refreshing…" else "Refresh")
-                }
-            }
+            )
             status?.let { Text(it, color = colors.primary, fontSize = 13.sp) }
 
             val snap = snapshot
@@ -235,8 +238,8 @@ internal fun KayaDeviceDashboardScreen() {
                 Text("Pehle snapshot load hone do…", color = colors.onSurfaceVariant, fontSize = 13.sp)
             } else {
                 issues.forEach { issue ->
-                    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    GlassCard(Modifier.fillMaxWidth(), corner = 22.dp) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 "${issue.title}  •  ${issue.severity.name}",
                                 fontWeight = FontWeight.SemiBold,
@@ -422,11 +425,7 @@ private fun ContextCompatCheck(context: Context, permission: String): Boolean =
 
 @Composable
 private fun DashboardCard(title: String, content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), corner = 24.dp) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             content()
@@ -456,11 +455,7 @@ private fun AppRow(
             drawable.toBitmapSafe(96)
         }.getOrNull()
     }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface.copy(alpha = 0.75f),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    GlassCard(modifier = Modifier.fillMaxWidth(), corner = 20.dp) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (iconBitmap != null) {
