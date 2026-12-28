@@ -17,7 +17,10 @@ object KayaSpokenReply {
     suspend fun speak(context: Context, text: String): Boolean {
         val clean = text.trim().take(1_500)
         if (clean.isBlank()) return false
-        if (KayaOwnTtsEngine.isCloudQuotaCooling(context)) return false
+        val voicePrefs = context.applicationContext.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+        val selectedBackend = KayaOwnTtsEngine.resolveBackend(voicePrefs)
+        if (!KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedBackend)) return false
+        if (KayaOwnTtsEngine.isCloudQuotaCooling(context)) return speakDeviceOnly(context, clean)
         val engine = KayaOwnTtsEngine(context)
         val spoken = try {
             withTimeoutOrNull(60_000L) {
