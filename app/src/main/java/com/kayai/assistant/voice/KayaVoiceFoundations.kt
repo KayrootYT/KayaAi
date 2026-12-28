@@ -22,7 +22,6 @@ object KayaSttBackend {
     const val OWN = "own"
     const val CLOUD = "cloud"
     const val KAYA_API = "kaya_api"
-    const val KAYA_STT = "kaya_stt"
     private const val KEY_DEFAULT_GOOGLE_V2 = "stt_default_google_v2"
 
     /** Fresh installs default to cloud STT, but an explicitly selected backend is preserved. */
@@ -33,7 +32,6 @@ object KayaSttBackend {
     fun normalizeBackend(backend: String?): String = when (backend) {
         OWN -> OWN
         KAYA_API -> KAYA_API
-        KAYA_STT -> KAYA_STT
         CLOUD -> CLOUD
         else -> CLOUD
     }
