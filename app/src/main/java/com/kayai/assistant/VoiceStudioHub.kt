@@ -1715,16 +1715,30 @@ private fun OnlineAiModelsTab() {
                 }
                 Text("2. Bolna (TTS)", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Kaya Own TTS hi active speech engine hai. Ye device par FormantSynth + AudioTrack se awaaz banata hai; trained neural voice profile abhi optional training stage mein hai. Gemini, Sarvam, server aur Phone Voice TTS selectable nahi hain.",
+                    "Purani installed phone voice default hai. Agar selected cloud/server voice fail hoti hai, Kaya automatically isi installed voice par fallback karegi. Shruti model install ya use nahi hota.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    GlassPill(label = "Phone Voice (Previous)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
+                        status = "Purani installed phone voice selected."
+                    })
+                    GlassPill(label = "Google Cloud TTS", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
+                        status = if (hasGeminiKey) "Google Cloud TTS selected." else "Google Cloud selected; Gemini API key required."
+                    })
+                    GlassPill(label = "Kaya Own (Experimental)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
+                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
+                        status = "Kaya Own experimental engine selected."
+                    })
+                }
                 GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Kaya Own Voice", fontWeight = FontWeight.SemiBold)
+                        Text("Voice Output", fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (hasTrainedVoice) "Trained Kaya voice profile loaded."
-                            else "Base offline formant voice active. Natural neural-quality voice ke liye licensed training data aur trained model abhi baaki hai.",
+                            if (ttsEnabled) "Voice output enabled; selected engine ke fail hone par installed phone voice fallback rahegi."
+                            else "Voice output disabled.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1739,7 +1753,7 @@ private fun OnlineAiModelsTab() {
                                 onCheckedChange = {
                                     ttsEnabled = it
                                     KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
-                                    status = if (it) "Kaya Own Voice activated." else "Kaya voice output disabled."
+                                    status = if (it) "Voice output activated." else "Voice output disabled."
                                 }
                             )
                         }
