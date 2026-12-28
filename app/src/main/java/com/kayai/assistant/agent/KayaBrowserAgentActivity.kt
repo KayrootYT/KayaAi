@@ -23,8 +23,14 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import android.os.Environment
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 
 /**
  * User-controlled browser workspace. Navigation and form submission remain
@@ -95,63 +101,176 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         if (!initial.isNullOrBlank()) navigate(initial)
     }
 
+    private val bgPage = Color.rgb(9, 15, 29)
+    private val bgSurface = Color.rgb(22, 35, 58)
+    private val bgPanel = Color.rgb(15, 26, 46)
+    private val accent = Color.rgb(77, 163, 255)
+    private val textMain = Color.rgb(236, 243, 255)
+    private val textMuted = Color.rgb(159, 176, 208)
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(color)
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
+
+    private fun chip(label: String, background: Int = bgSurface, textColor: Int = textMain, onTap: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(background, 10, Color.rgb(38, 56, 88))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onTap() }
+        }
+
     @Suppress("SetJavaScriptEnabled")
     private fun buildBrowserUi() {
+        window.statusBarColor = bgPage
+        window.navigationBarColor = bgPage
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(10, 10, 10, 10)
-            setBackgroundColor(Color.rgb(9, 15, 29))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(bgPage)
         }
+
+        val title = TextView(this).apply {
+            text = "Kaya Browser"
+            setTextColor(textMain)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, 0, 0, dp(8))
+        }
+
         address = EditText(this).apply {
             setSingleLine(true)
             hint = "Website URL ya search"
             setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setBackgroundColor(Color.rgb(27, 39, 59))
+            setHintTextColor(textMuted)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = rounded(bgSurface, 12, Color.rgb(38, 56, 88))
             imeOptions = EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, action, _ ->
                 if (action == EditorInfo.IME_ACTION_GO) { navigate(text.toString()); true } else false
             }
         }
-        tabStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        fun control(label: String, action: () -> Unit) {
-            controls.addView(Button(this).apply { text = label; setOnClickListener { action() } },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val goButton = chip("Go", accent, Color.WHITE) { navigate(address.text.toString()) }
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        control("New tab") { addBrowserTab() }
-        control("Close tab") { closeActiveTab() }
-        control("Go") { navigate(address.text.toString()) }
-        control("Back") { if (webView.canGoBack()) webView.goBack() }
-        control("Forward") { if (webView.canGoForward()) webView.goForward() }
-        control("Reload") { webView.reload() }
-        control("Read page") { extractPageText() }
-        control("Extract file") { extractDownloadedDocument() }
-        control("Fill form") { showFormFillDialog() }
-        pageStatus = TextView(this).apply { setTextColor(Color.LTGRAY); textSize = 12f; text = "Browser ready" }
+        addressRow.addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addressRow.addView(goButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = dp(8)
+        })
+
+        tabStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val tabScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabStrip)
+        }
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun addChip(label: String, action: () -> Unit) {
+            controls.addView(chip(label, action = action), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) })
+        }
+        addChip("◀ Back") { if (webView.canGoBack()) webView.goBack() }
+        addChip("Forward ▶") { if (webView.canGoForward()) webView.goForward() }
+        addChip("Reload") { webView.reload() }
+        addChip("Close tab") { closeActiveTab() }
+        addChip("Read page") { extractPageText() }
+        addChip("Extract file") { extractDownloadedDocument() }
+        addChip("Fill form") { showFormFillDialog() }
+        val controlsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(controls)
+        }
+
+        pageStatus = TextView(this).apply {
+            setTextColor(textMuted)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            text = "Browser ready — koi bhi website kholein ya search karein."
+            maxLines = 2
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+        }
         extractedText = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 13f
-            setBackgroundColor(Color.rgb(18, 27, 45)); setPadding(10, 8, 10, 8)
-            text = "Read page dabakar visible page ka text extract karo."
+            setTextColor(textMain)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            background = rounded(bgPanel, 10, Color.rgb(38, 56, 88))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            maxLines = 6
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = android.view.View.GONE
         }
-        browserContainer = FrameLayout(this)
+        browserContainer = FrameLayout(this).apply {
+            background = rounded(bgPanel, 14, Color.rgb(38, 56, 88))
+            clipToOutline = true
+        }
         val initialWebView = createBrowserWebView()
         tabViews[activeTabId] = initialWebView
         tabTitles[activeTabId] = "New tab"
         browserContainer.addView(initialWebView, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        root.addView(address, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(tabStrip, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(controls, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        loadStartPage(initialWebView)
+
+        root.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(addressRow, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(tabScroll, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(controlsScroll, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         root.addView(pageStatus, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        root.addView(browserContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        renderTabStrip()
+        root.addView(browserContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
         root.addView(extractedText, LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        renderTabStrip()
         setContentView(root)
+    }
+
+    private fun loadStartPage(view: WebView) {
+        val html = """
+            <!doctype html><html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+                background:#0f1a2e;color:#ecf3ff;font-family:sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+              h1{font-size:22px;margin:0 0 8px}
+              p{font-size:14px;color:#9fb0d0;line-height:1.5;margin:0}
+              .pill{display:inline-block;margin-top:18px;padding:8px 14px;border-radius:999px;
+                border:1px solid #263858;color:#8cc4ff;font-size:12px}
+            </style></head><body><div>
+              <h1>Kaya Browser</h1>
+              <p>Upar URL ya search likhkar <b>Go</b> dabao.<br>Page load hone ke baad Read page se text utha sakte ho.</p>
+              <div class="pill">On-device safe browser</div>
+            </div></body></html>
+        """.trimIndent()
+        view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }
 
     @Suppress("SetJavaScriptEnabled")
     private fun createBrowserWebView(): WebView {
         return WebView(this).apply {
+            setBackgroundColor(bgPanel)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
@@ -163,13 +282,32 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     val scheme = request.url.scheme?.lowercase()
                     return scheme != "https" && scheme != "http"
                 }
+                override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                    val tabId = tabViews.entries.firstOrNull { it.value === view }?.key
+                    if (tabId == activeTabId && url.startsWith("http")) {
+                        pageStatus.text = "Loading…"
+                    }
+                }
+
                 override fun onPageFinished(view: WebView, url: String) {
                     val tabId = tabViews.entries.firstOrNull { it.value === view }?.key
-                    if (tabId == activeTabId) address.setText(url)
-                    val title = view.title?.take(120)?.ifBlank { url } ?: url
+                    val isStartPage = url.startsWith("about:")
+                    if (tabId == activeTabId) address.setText(if (isStartPage) "" else url)
+                    val title = if (isStartPage) "New tab" else (view.title?.take(120)?.ifBlank { url } ?: url)
                     if (tabId != null) tabTitles[tabId] = title
-                    if (tabId == activeTabId) pageStatus.text = title
+                    if (tabId == activeTabId) pageStatus.text = if (isStartPage) "Browser ready — koi bhi website kholein ya search karein." else title
                     renderTabStrip()
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: android.webkit.WebResourceError,
+                ) {
+                    val tabId = tabViews.entries.firstOrNull { it.value === view }?.key
+                    if (tabId == activeTabId && request.isForMainFrame) {
+                        pageStatus.text = "Page load nahi hua: ${error.description?.take(120) ?: "network error"}"
+                    }
                 }
             }
             webChromeClient = WebChromeClient()
@@ -216,6 +354,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         tabViews[id] = view
         tabTitles[id] = "New tab"
         browserContainer.addView(view, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        loadStartPage(view)
         activateTab(id)
     }
 
@@ -223,17 +362,19 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         if (id !in tabViews) return
         activeTabId = id
         tabViews.forEach { (tabId, view) -> view.visibility = if (tabId == id) ViewGroup.VISIBLE else ViewGroup.GONE }
-        address.setText(webView.url.orEmpty())
+        val currentUrl = webView.url.orEmpty()
+        address.setText(if (currentUrl.startsWith("about:")) "" else currentUrl)
         pageStatus.text = tabTitles[id] ?: "Browser tab"
         renderTabStrip()
     }
 
     private fun closeActiveTab() {
         if (tabViews.size <= 1) {
-            webView.loadUrl("about:blank")
+            loadStartPage(webView)
             tabTitles[activeTabId] = "New tab"
+            address.setText("")
             renderTabStrip()
-            pageStatus.text = "Last tab cleared"
+            pageStatus.text = "Tab cleared — nayi website kholo."
             return
         }
         val closingId = activeTabId
@@ -252,12 +393,22 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     private fun renderTabStrip() {
         tabStrip.removeAllViews()
         tabViews.keys.forEach { id ->
-            val title = (tabTitles[id] ?: "Tab").take(14)
-            tabStrip.addView(Button(this).apply {
-                text = if (id == activeTabId) "• $title" else title
-                setOnClickListener { activateTab(id) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val title = (tabTitles[id] ?: "Tab").take(18)
+            val active = id == activeTabId
+            val tab = chip(
+                label = if (active) "• $title" else title,
+                background = if (active) Color.rgb(30, 78, 140) else bgSurface,
+                textColor = if (active) Color.WHITE else textMuted,
+            ) { activateTab(id) }
+            tab.maxWidth = dp(150)
+            tabStrip.addView(tab, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(6) })
         }
+        val addTab = chip("+ New tab", Color.rgb(23, 44, 72), accent) { addBrowserTab() }
+        tabStrip.addView(addTab, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
     }
 
     private fun navigate(raw: String) {
@@ -372,6 +523,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { extracted ->
+                    extractedText.visibility = android.view.View.VISIBLE
                     extractedText.text = "Extracted: $name • ${extracted.length} characters\n\n$extracted"
                     pageStatus.text = "Document extraction verified: ${extracted.length} characters."
                 }.onFailure { error ->
@@ -388,6 +540,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             val decoded = runCatching {
                 org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
             }.getOrDefault("")
+            extractedText.visibility = android.view.View.VISIBLE
             extractedText.text = decoded.ifBlank { "Page text available nahi hai." }.take(12_000)
         }
     }

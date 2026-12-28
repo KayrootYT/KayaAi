@@ -105,7 +105,7 @@
         <activity
             android:name=".agent.KayaBrowserAgentActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity
             android:name=".agent.KayaPhoneAgentActivity"
             android:exported="false"
