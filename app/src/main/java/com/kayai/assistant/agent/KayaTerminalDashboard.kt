@@ -66,7 +66,7 @@ internal fun kayaTerminalLineFor(event: KayaAgentEvent, time: String): KayaTermi
     )
     is KayaAgentEvent.Handoff -> KayaTerminalLine(
         time, "handoff",
-        "-> ${event.from.name} => ${event.to.name}: ${event.what.replace("\n", " | ").take(110)}",
+        "-> ${event.from.name} => ${event.to.name} [${event.sourceStepId ?: "free"} -> ${event.targetStepId ?: "free"}; ${event.payloadLength} chars; ${if (event.verified) "verified" else "unverified"}]: ${event.what.replace("\n", " | ").take(110)}",
     )
     is KayaAgentEvent.StepDone -> KayaTerminalLine(
         time, "ok",

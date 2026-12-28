@@ -6,27 +6,24 @@ import org.junit.Test
 
 class KayaBackendDefaultTest {
     @Test
-    fun freshInstallDefaultsToGoogleCloudNotOwn() {
-        assertEquals(KayaSttBackend.CLOUD, KayaSttBackend.migratedDefault(null, alreadyMigrated = false))
+    fun freshInstallDefaultsToKayaOwnTts() {
+        assertEquals(KayaOwnTtsEngine.VALUE_OWN, KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = false))
+    }
+
+    @Test
+    fun oneTimeMigrationMovesOldCloudSelectionToKayaOwn() {
         assertEquals(
-            KayaOwnTtsEngine.VALUE_CLOUD,
-            KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = false),
+            KayaOwnTtsEngine.VALUE_OWN,
+            KayaOwnTtsEngine.migratedDefault(KayaOwnTtsEngine.VALUE_CLOUD, alreadyMigrated = false),
         )
     }
 
     @Test
-    fun oneTimeMigrationSwitchesExistingOwnSelectionToGoogleCloud() {
-        assertEquals(KayaSttBackend.CLOUD, KayaSttBackend.migratedDefault(KayaSttBackend.OWN, alreadyMigrated = false))
+    fun explicitBackendChoiceIsPreservedAfterOwnMigration() {
         assertEquals(
             KayaOwnTtsEngine.VALUE_CLOUD,
-            KayaOwnTtsEngine.migratedDefault(KayaOwnTtsEngine.VALUE_OWN, alreadyMigrated = false),
+            KayaOwnTtsEngine.migratedDefault(KayaOwnTtsEngine.VALUE_CLOUD, alreadyMigrated = true),
         )
-    }
-
-    @Test
-    fun afterMigrationExplicitUnderTrainingChoiceIsRespected() {
-        assertEquals(KayaSttBackend.OWN, KayaSttBackend.migratedDefault(KayaSttBackend.OWN, alreadyMigrated = true))
-        assertEquals(KayaSttBackend.KAYA_API, KayaSttBackend.migratedDefault(KayaSttBackend.KAYA_API, alreadyMigrated = true))
         assertEquals(
             KayaOwnTtsEngine.VALUE_OWN,
             KayaOwnTtsEngine.migratedDefault(KayaOwnTtsEngine.VALUE_OWN, alreadyMigrated = true),
@@ -34,11 +31,25 @@ class KayaBackendDefaultTest {
     }
 
     @Test
-    fun ownIsNeverThePreMigrationDefault() {
-        assertTrue(KayaSttBackend.migratedDefault(null, alreadyMigrated = false) != KayaSttBackend.OWN)
-        assertTrue(KayaSttBackend.migratedDefault(null, alreadyMigrated = true) != KayaSttBackend.OWN)
-        assertTrue(
-            KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = false) != KayaOwnTtsEngine.VALUE_OWN,
-        )
+    fun missingPreferenceDefaultsToOwnAfterMigration() {
+        assertEquals(KayaOwnTtsEngine.VALUE_OWN, KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = true))
+    }
+
+    @Test
+    fun legacyCloudServerAndPhoneVoiceSelectionsAreForcedToKayaOwn() {
+        listOf(
+            KayaOwnTtsEngine.VALUE_CLOUD,
+            KayaOwnTtsEngine.VALUE_SARVAM,
+            KayaOwnTtsEngine.VALUE_BACKEND,
+            KayaOwnTtsEngine.VALUE_DEVICE,
+            null,
+        ).forEach { previous ->
+            assertEquals(KayaOwnTtsEngine.VALUE_OWN, KayaOwnTtsEngine.enforcedBackend(previous))
+        }
+    }
+
+    @Test
+    fun ownIsTheDefaultAndNotCloud() {
+        assertTrue(KayaOwnTtsEngine.migratedDefault(null, alreadyMigrated = false) != KayaOwnTtsEngine.VALUE_CLOUD)
     }
 }

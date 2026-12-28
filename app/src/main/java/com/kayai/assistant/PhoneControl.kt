@@ -39,7 +39,8 @@ internal object PhoneControl {
 
     fun hasPendingConfirmation(): Boolean {
         val p = pending ?: return false
-        return System.currentTimeMillis() - p.at <= 60_000
+        val age = System.currentTimeMillis() - p.at
+        return age in 0..60_000
     }
 
     /** Sound-alike key so "रवि" matches "Ravi" (transliteration needs Android 10+). */
@@ -123,21 +124,20 @@ internal object PhoneControl {
             .trim()
         val p = pending
         if (p != null) {
-            val said = input.lowercase().trim().trimEnd('.', '!', '?', '।')
-            if (System.currentTimeMillis() - p.at > 60_000) pending = null
-            else if (said in setOf(
-                    "haan", "ha", "haa", "yes", "yup", "sure", "bhejo", "bhej do", "bhej de",
-                    "kar do", "kardo", "theek hai", "thik hai", "ok", "okay", "bilkul",
-                    "हाँ", "हां", "हा", "बिल्कुल", "ठीक है", "भेजो", "भेज दो", "भेज दे", "कर दो"
-                )) {
-                pending = null
-                return p.run()
-            } else if (said in setOf(
-                    "nahi", "na", "no", "nope", "cancel", "ruko", "mat bhejo", "rehne do",
-                    "नहीं", "ना", "मत भेजो", "रुको", "कैंसल", "रहने दो"
-                )) {
-                pending = null
-                return "Theek hai, cancel kar diya."
+            when (PhoneConfirmationPolicy.classify(input, p.at, System.currentTimeMillis())) {
+                PhoneConfirmationPolicy.Reply.CONFIRM -> {
+                    pending = null
+                    return p.run()
+                }
+                PhoneConfirmationPolicy.Reply.CANCEL -> {
+                    pending = null
+                    return "Theek hai, cancel kar diya."
+                }
+                PhoneConfirmationPolicy.Reply.EXPIRED -> pending = null
+                PhoneConfirmationPolicy.Reply.OTHER -> {
+                    // A new command must never inherit approval for an older message/call.
+                    pending = null
+                }
             }
         }
         when (input.lowercase().trim().trimEnd('.', '!', '?', '।')) {
@@ -197,11 +197,12 @@ internal object PhoneControl {
     private fun call(context: Context, name: String): String {
         if (!has(context, Manifest.permission.READ_CONTACTS)) return "Contacts permission chahiye. Setup me allow karein."
         val (who, number) = findNumber(context, name) ?: return "$name contacts me nahi mila."
-        val action = if (has(context, Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        // Keep the final call confirmation in the system dialer. Never place a call silently,
+        // even when CALL_PHONE permission happens to be granted.
         return runCatching {
-            context.startActivity(Intent(action, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "$who ko call laga rahi hoon."
-        }.getOrElse { "Call nahi lag paya." }
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "$who ka number dialer mein taiyaar hai. Call karne ke liye dialer mein green call button khud dabaiye."
+        }.getOrElse { "Dialer nahi khul paya." }
     }
 
     private fun ask(context: Context, name: String, message: String, via: String, send: (Context, String, String) -> String): String {

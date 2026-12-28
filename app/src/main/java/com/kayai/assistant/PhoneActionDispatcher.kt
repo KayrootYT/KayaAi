@@ -144,9 +144,11 @@ internal object PhoneActionDispatcher {
     }
 
     fun execute(context: Context, command: String): PhoneCommandResult {
-        LocalSkills.run(context, command)?.let { return PhoneCommandResult(true, it) }
-        // Direct phone/media controls (calls, SMS, WhatsApp, YouTube play) with confirmation safety.
+        // Process pending phone confirmations before any other command router.
+        // Otherwise LocalSkills could consume a new command and leave an old SMS/WhatsApp
+        // approval alive, allowing a later unrelated "haan" to send the stale message.
         PhoneControl.run(context, command)?.let { return PhoneCommandResult(true, it, opened = true) }
+        LocalSkills.run(context, command)?.let { return PhoneCommandResult(true, it) }
         val normalized = normalizeDigits(command.lowercase().trim())
             .replace(Regex("[.!?।,]+$"), "")
             .replace(Regex("\\s+"), " ")

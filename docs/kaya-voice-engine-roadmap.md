@@ -31,3 +31,11 @@ Kaya live voice, tap-to-talk, and recording must share the same audio front end 
 - Barge-in stops playback and invalidates the previous response before accepting a new turn.
 - Tests cover malformed WAV, short/empty audio, cancellation, upload limits, missing model, invalid auth, and API timeouts.
 - Report WER/CER, first partial latency, final latency, first-audio latency, real-time factor, RAM, thermal and battery results on physical devices before claiming superiority.
+
+
+## Phase 8 routing policy update (2026-12-28)
+
+- Speech output is routed through Kaya Own TTS only; legacy Gemini, Sarvam, Kaya Server, and Android Phone Voice selections are migrated to `VALUE_OWN`.
+- Voice Studio exposes only Kaya Own TTS as the selectable speech engine.
+- AI-brain model providers remain separate and are not removed by this TTS policy.
+- The current offline synthesizer is formant-based; a trained neural TTS model is still a separate outstanding requirement.

@@ -43,6 +43,23 @@ class KayaTerminalTest {
     }
 
     @Test
+    fun structuredHandoffShowsStepTraceAndVerification() {
+        val event = KayaAgentEvent.Handoff(
+            from = KayaAgents.PLANNER,
+            to = KayaAgents.RESEARCH,
+            what = "approved research context",
+            sourceStepId = "plan",
+            targetStepId = "research",
+            payloadLength = 428,
+            verified = true,
+        )
+        val line = kayaTerminalLineFor(event, "12:00:03")
+        assertTrue(line.text.contains("plan -> research"))
+        assertTrue(line.text.contains("428 chars"))
+        assertTrue(line.text.contains("verified"))
+    }
+
+    @Test
     fun meetingAndFreeLinesAreClassified() {
         val meeting = kayaTerminalLineFor(
             KayaAgentEvent.MeetingStarted(listOf(KayaAgents.MANAGER, KayaAgents.TRAINER)),

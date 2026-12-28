@@ -83,12 +83,14 @@ object KayAiActionEngine {
         KayaScreenTaskState.persist(context)
         var completed = true
         for ((index, action) in actions.withIndex()) {
+            KayaScreenTaskState.awaitIfPaused()
             if (KayaScreenTaskState.cancelled) {
                 notes += "Screen task user ne stop kar diya."
                 break
             }
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
             KayaScreenTaskState.persist(context)
+            com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
             if (!isAuthorizedByUser(action, userRequest)) {
                 notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
                 completed = false
@@ -160,8 +162,14 @@ object KayAiActionEngine {
                     }
                     "CLICK_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc != null && svc.clickByText(action.payload)) {
-                            notes += "Tapped: ${action.payload}"
+                        val firstTap = svc?.clickByText(action.payload) == true
+                        val tapped = if (!firstTap && svc != null && svc.isScreenAgentReady()) {
+                            // One bounded retry only when dispatch itself failed (never double-tap a successful dispatch).
+                            kotlinx.coroutines.delay(300L)
+                            svc.clickByText(action.payload)
+                        } else firstTap
+                        if (tapped) {
+                            notes += if (firstTap) "Tapped: ${action.payload}" else "Tapped after one recovery retry: ${action.payload}"
                         } else if (svc == null) {
                             notes += "Screen tap ke liye Accessibility ON karo."
                         } else if (!svc.isScreenAgentReady()) {
@@ -202,6 +210,33 @@ object KayAiActionEngine {
                         } else if (!svc.scrollScreen(!action.payload.equals("UP", true))) {
                             notes += "Screen scroll nahi ho payi."
                         }
+                    }
+                    "FIND_UI" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val snapshot = svc?.captureUiSnapshot().orEmpty()
+                        if (snapshot.isBlank()) {
+                            completed = false
+                            notes += "Visible UI tree nahi mila. Accessibility permission ya screen awareness check karo."
+                        } else {
+                            KayaScreenTaskState.verify("UI snapshot captured: ${snapshot.lines().size} visible nodes")
+                            notes += snapshot.take(2_800)
+                        }
+                    }
+                    "LONG_PRESS" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val parts = action.payload.split(",").map { it.trim().toIntOrNull() }
+                        val ok = parts.size >= 2 && parts[0] != null && parts[1] != null &&
+                            svc?.longPressAt(parts[0]!!, parts[1]!!) == true
+                        if (ok) notes += "Long press gesture dispatched."
+                        else { completed = false; notes += "Long press nahi hua; coordinates, Accessibility aur app allowlist check karo." }
+                    }
+                    "SWIPE" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val parts = action.payload.split(",").map { it.trim().toLongOrNull() }
+                        val ok = parts.size in 4..5 && parts.take(4).all { it != null } &&
+                            svc?.swipe(parts[0]!!.toInt(), parts[1]!!.toInt(), parts[2]!!.toInt(), parts[3]!!.toInt(), parts.getOrNull(4) ?: 320L) == true
+                        if (ok) notes += "Swipe gesture dispatched."
+                        else { completed = false; notes += "Swipe nahi hua; valid in-screen coordinates aur app allowlist check karo." }
                     }
                     "WAIT" -> {
                         val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
@@ -251,14 +286,26 @@ object KayAiActionEngine {
                             notes += "Task stopped: login/CAPTCHA/secret/booking/payment screen detected."
                             continue
                         }
-                        val visible = contextText.contains(action.payload, ignoreCase = true)
+                        var visible = contextText.contains(action.payload, ignoreCase = true)
+                        if (!visible) {
+                            // Allow a slow UI transition one bounded recovery window, then re-read the live tree.
+                            kotlinx.coroutines.delay(450L)
+                            val retryText = svc?.captureScreenContext(4_000).orEmpty()
+                            if (KayaFinalSafety.mustStop(retryText)) {
+                                completed = false
+                                KayaScreenTaskState.requireConfirmation("Sensitive or commitment screen detected during verification retry.")
+                                notes += "Verification retry stopped by privacy/safety shield."
+                                continue
+                            }
+                            visible = retryText.contains(action.payload, ignoreCase = true)
+                        }
                         if (visible) {
                             KayaScreenTaskState.verify("Verified visible text: ${action.payload.take(80)}")
                             notes += "Verified: ${action.payload}"
                         } else {
                             completed = false
-                            KayaScreenTaskState.verify("Not visible: ${action.payload.take(80)}")
-                            notes += "Screen verification failed: '${action.payload}' visible नहीं मिला."
+                            KayaScreenTaskState.verify("Not visible after one retry: ${action.payload.take(80)}")
+                            notes += "Screen verification failed after one retry: '${action.payload}' visible नहीं मिला."
                         }
                     }
                     "CONFIRM_ACTION" -> {

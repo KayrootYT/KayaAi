@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,7 +61,8 @@ internal fun VoiceGuardianSettings() {
     val modelStore = remember { GuardianModelStore(context) }
     val profileStore = remember { GuardianProfileStore(context) }
 
-    var selectedModel by remember { mutableStateOf(GuardianModel.POWERFUL) }
+    var selectedModel by remember { mutableStateOf(GuardianAutoSettings.selectedModel(context)) }
+    var autoIdentify by remember { mutableStateOf(GuardianAutoSettings.isEnabled(context)) }
     var installed by remember { mutableStateOf(modelStore.isInstalled(selectedModel)) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
@@ -74,6 +76,7 @@ internal fun VoiceGuardianSettings() {
     var pendingMic by remember { mutableStateOf(0) }
 
     LaunchedEffect(selectedModel) {
+        GuardianAutoSettings.setSelectedModel(context, selectedModel)
         installed = modelStore.isInstalled(selectedModel)
         profiles = profileStore.list(selectedModel.id)
         status = null
@@ -245,6 +248,16 @@ internal fun VoiceGuardianSettings() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall
         )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Live voice mein automatic pehchaan", fontWeight = FontWeight.Medium)
+                Text("Har live utterance par enrolled voice profile background mein check hogi. Match na mile to normal ASR chalta rahega.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = autoIdentify, onCheckedChange = { enabled ->
+                autoIdentify = enabled
+                GuardianAutoSettings.setEnabled(context, enabled)
+            })
+        }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GuardianModel.values().forEach { model ->

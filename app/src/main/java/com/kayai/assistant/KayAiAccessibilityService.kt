@@ -163,6 +163,70 @@ class KayAiAccessibilityService : AccessibilityService() {
         }.getOrDefault(false)
     }
 
+    /**
+     * Returns a compact semantic UI tree for planning. Passwords and sensitive
+     * apps are excluded; each node is bounded and output is strictly capped.
+     */
+    fun captureUiSnapshot(maxChars: Int = 3_500): String {
+        if (!screenAwarenessAllowed()) return ""
+        val root = rootInActiveWindow ?: return ""
+        val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        if (isSensitivePackage(pkg)) return "Open app is hidden for privacy."
+        val rows = mutableListOf<String>()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 12 || rows.size >= 65 || !node.isVisibleToUser || node.isPassword) return
+            val raw = (node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() })
+                .replace(Regex("\\s+"), " ").trim()
+            if (raw.isNotBlank()) {
+                val bounds = Rect()
+                node.getBoundsInScreen(bounds)
+                val safe = redactSensitive(raw).take(100)
+                if (safe.isNotBlank()) {
+                    rows += "${node.className?.toString()?.substringAfterLast('.') ?: "View"} | $safe | bounds=${bounds.flattenToString()} | clickable=${node.isClickable} | editable=${node.isEditable}"
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (rows.size >= 65) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+        return rows.joinToString("\n").take(maxChars)
+    }
+
+    /** Long-presses a validated point in the current non-sensitive app. */
+    fun longPressAt(x: Int, y: Int, durationMs: Long = 650L): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+        if (x !in 0 until w || y !in 0 until h) return false
+        val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(500L, 1_800L))
+        showActionCursor(x, y)
+        return runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
+            .getOrDefault(false)
+    }
+
+    /** Performs a bounded swipe gesture after checking app policy and screen bounds. */
+    fun swipe(startX: Int, startY: Int, endX: Int, endY: Int, durationMs: Long = 320L): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val w = resources.displayMetrics.widthPixels
+        val h = resources.displayMetrics.heightPixels
+        if (listOf(startX, endX).any { it !in 0 until w } || listOf(startY, endY).any { it !in 0 until h }) return false
+        val root = rootInActiveWindow ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val path = Path().apply {
+            moveTo(startX.toFloat(), startY.toFloat())
+            lineTo(endX.toFloat(), endY.toFloat())
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(120L, 1_500L))
+        showActionCursor(endX, endY)
+        return runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
+            .getOrDefault(false)
+    }
+
     private fun findVisibleNode(
         root: AccessibilityNodeInfo,
         predicate: (AccessibilityNodeInfo) -> Boolean
@@ -362,10 +426,8 @@ class KayAiAccessibilityService : AccessibilityService() {
         return com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)
     }
 
-    private fun isSensitivePackage(pkg: String): Boolean {
-        val lower = pkg.lowercase()
-        return listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator").any { it in lower }
-    }
+    private fun isSensitivePackage(pkg: String): Boolean =
+        com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg)
 
     private fun looksSensitive(value: String): Boolean =
         Regex("""\b(?:\d[ -]?){4,}\b""").containsMatchIn(value) ||

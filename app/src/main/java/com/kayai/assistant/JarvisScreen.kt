@@ -53,6 +53,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     var errorText by remember { mutableStateOf<String?>(null) }
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var level by remember { mutableStateOf(0f) }
+    var speakerStatus by remember { mutableStateOf("Voice Guardian: waiting for enrolled profile") }
 
     LaunchedEffect(Unit) {
         com.kayai.assistant.ai.KayaScreenTaskState.restore(context)
@@ -85,6 +86,9 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 heard = "Sunne mein dikkat: $message"
             },
             onLevel = { value -> level = value },
+            onSpeakerIdentified = { name, role ->
+                speakerStatus = if (name != null) "Voice Guardian: $name • ${role ?: "recognized"}" else "Voice Guardian: unknown / not enough voice match"
+            },
             responder = { command ->
                 val action = PhoneActionDispatcher.execute(context, command)
                 if (action.handled) {
@@ -307,6 +311,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             )
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(speakerStatus, color = muted, fontSize = 10.sp, maxLines = 1)
         var taskTick by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {
             while (true) {

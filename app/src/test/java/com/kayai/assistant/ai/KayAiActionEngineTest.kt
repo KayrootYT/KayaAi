@@ -1,6 +1,7 @@
 package com.kayai.assistant.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -164,5 +165,35 @@ class KayAiActionEngineTest {
         assertEquals("Delhi to Mumbai flight", result.actions[1].payload)
         assertEquals("CLICK_POINT", result.actions[2].type)
         assertEquals("540,1200", result.actions[2].payload)
+    }
+
+    @Test
+    fun dashboardCanPauseResumeAndStopTask() {
+        KayaScreenTaskState.clear()
+        KayaScreenTaskState.start("Open a public website", 2)
+        KayaScreenTaskState.pause()
+        assertEquals("Paused", KayaScreenTaskState.snapshot().status)
+        assertTrue(KayaScreenTaskState.snapshot().paused)
+
+        KayaScreenTaskState.resume()
+        assertEquals("Running", KayaScreenTaskState.snapshot().status)
+        assertFalse(KayaScreenTaskState.snapshot().paused)
+
+        KayaScreenTaskState.cancel()
+        assertEquals("Stopped", KayaScreenTaskState.snapshot().status)
+        assertTrue(KayaScreenTaskState.cancelled)
+    }
+
+    @Test
+    fun parsesComputerUseUiAndGestureActions() {
+        val result = KayAiActionEngine.parse(
+            "Screen inspect karo. [[KAYA_ACTION:FIND_UI:visible controls]] [[KAYA_ACTION:LONG_PRESS:540,1200]] [[KAYA_ACTION:SWIPE:540,1500,540,500,350]]"
+        )
+        assertEquals(3, result.actions.size)
+        assertEquals("FIND_UI", result.actions[0].type)
+        assertEquals("LONG_PRESS", result.actions[1].type)
+        assertEquals("540,1200", result.actions[1].payload)
+        assertEquals("SWIPE", result.actions[2].type)
+        assertEquals("540,1500,540,500,350", result.actions[2].payload)
     }
 }

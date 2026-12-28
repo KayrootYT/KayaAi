@@ -11,7 +11,12 @@ import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
+import com.kayai.assistant.guardian.GuardianAutoSettings
+import com.kayai.assistant.guardian.GuardianModelStore
+import com.kayai.assistant.guardian.GuardianProfileStore
+import com.kayai.assistant.guardian.GuardianRuntime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Result of a single voice command execution; [null] from a responder means "ignore utterance". */
@@ -58,6 +64,7 @@ class KayaSharedVoiceSession(
     private val onTranscriptionError: (String) -> Unit = {},
     private val onLevel: (Float) -> Unit = {},
     private val onSpeechDetected: () -> Unit = {},
+    private val onSpeakerIdentified: (String?, String?) -> Unit = { _, _ -> },
     private val responder: suspend (String) -> KayaVoiceReply?,
 ) {
     private val app = context.applicationContext
@@ -184,7 +191,7 @@ class KayaSharedVoiceSession(
             }
             if (!active || released) return@launch
             if (!ownUsable) {
-                failSession("Apna (inbuilt) model Under Training hai - trained + activate kiya hua model nahi mila, isliye ye abhi DISABLED hai. Pehle My Models mein model train karke Activate karo; tab tak Google Cloud (Default) use karo (Voice Studio > Online AI Models).")
+                failSession("Apna (inbuilt) model Under Training hai - trained + activate kiya hua model nahi mila, isliye ye abhi DISABLED hai. Pehle My Models mein trained model Activate karo, ya Voice Studio > Online AI Models mein Google Gemini Cloud ko khud select karo. Automatic cloud fallback nahi hoga.")
                 return@launch
             }
             val sherpaResult = withContext(Dispatchers.IO) {
@@ -401,6 +408,30 @@ class KayaSharedVoiceSession(
         cancelListeningTimeout()
         onState(KayaVoiceState.THINKING)
         transcriptionJob = scope.launch {
+            // Reuse this exact live 16 kHz mono utterance for speaker ID; no second
+            // recording, manual Identify button, or audio upload is involved.
+            val speakerResult = withContext(Dispatchers.Default) {
+                try {
+                    if (!GuardianAutoSettings.isEnabled(app)) return@withContext null
+                    val guardianModel = GuardianAutoSettings.selectedModel(app)
+                    val modelStore = GuardianModelStore(app)
+                    if (!modelStore.isInstalled(guardianModel)) return@withContext null
+                    val enrolled = GuardianProfileStore(app).list(guardianModel.id)
+                    if (enrolled.isEmpty()) return@withContext null
+                    val audio = FloatArray(pcm.size) { index -> pcm[index].toFloat() / 32768f }
+                    GuardianRuntime.engine(app, guardianModel).identify(audio, enrolled)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    null // Guardian unavailable must never break ordinary ASR.
+                }
+            }
+            if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) return@launch
+            if (speakerResult != null && speakerResult.accepted && !speakerResult.tie) {
+                onSpeakerIdentified(speakerResult.best.profile.name, speakerResult.best.profile.role)
+            } else if (GuardianAutoSettings.isEnabled(app)) {
+                onSpeakerIdentified(null, null)
+            }
             val detailResult = withContext(Dispatchers.Default) {
                 runCatching {
                     when {
@@ -483,7 +514,14 @@ class KayaSharedVoiceSession(
         activeJob?.cancel()
         activeJob = scope.launch {
             try {
-                val reply = responder(command)
+                val reply = try {
+                    withTimeout(COMMAND_TIMEOUT_MS) { responder(command) }
+                } catch (timeout: TimeoutCancellationException) {
+                    if (active && !released && core.isCurrent(turn) && core.state() == KayaVoiceState.THINKING) {
+                        failSession("AI jawab dene mein bahut der laga. Dobara mic tap karke try karo.")
+                    }
+                    return@launch
+                }
                 if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.THINKING) {
                     return@launch
                 }
@@ -522,37 +560,18 @@ class KayaSharedVoiceSession(
                     failed = { message ->
                         main.post {
                             if (active && !released && core.isCurrent(turn)) {
-                                // Gemini TTS quota/rate-limit must not kill the
-                                // listening session. Speak the same answer with
-                                // the phone's installed offline TTS instead.
+                                // Keep the selected engine authoritative. Never silently
+                                // switch to Android's unrelated system voice on failure.
                                 tts.stop()
-                                scope.launch {
-                                    val localSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech)
-                                    if (localSpoken) {
-                                        onTtsFinished(turn)
-                                    } else {
-                                        runCatching { vad?.setTtsActive(false) }
-                                        val quota = if (
-                                            message.contains("429") ||
-                                            message.contains("quota", ignoreCase = true) ||
-                                            message.contains("rate limit", ignoreCase = true)
-                                        ) "Gemini TTS quota khatam hai; phone ki offline voice bhi available nahi mili." else
-                                            "Voice output fail hua: $message"
-                                        failSession(quota)
-                                    }
-                                }
+                                runCatching { vad?.setTtsActive(false) }
+                                failSession("Kaya voice output fail hua: $message")
                             }
                         }
                     }
                 )
                 if (!started) {
-                    scope.launch {
-                        if (KayaSpokenReply.speakDeviceOnly(app, resolved.speech)) {
-                            onTtsFinished(turn)
-                        } else {
-                            failSession("Voice output start nahi hua; phone ki offline voice bhi available nahi mili.")
-                        }
-                    }
+                    runCatching { vad?.setTtsActive(false) }
+                    failSession("Kaya Own TTS start nahi hua. Voice Studio mein engine status check karo.")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -651,5 +670,6 @@ class KayaSharedVoiceSession(
         private const val RELISTEN_DELAY_MS = 140L
         private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
+        private const val COMMAND_TIMEOUT_MS = 90_000L
     }
 }

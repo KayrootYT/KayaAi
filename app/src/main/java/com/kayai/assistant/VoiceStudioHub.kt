@@ -1699,7 +1699,7 @@ private fun OnlineAiModelsTab() {
                         Text("Selected voice engine", fontWeight = FontWeight.SemiBold)
                         Text(
                             if (ttsEnabled) "Active — Kaya isi engine se bolne ki koshish karegi."
-                            else "Inactive — cloud/training engine nahi chalega; Phone Voice fallback use hoga.",
+                            else "Inactive — voice output band rahega; koi hidden Phone Voice ya cloud fallback nahi hoga.",
                             color = colors.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1709,122 +1709,47 @@ private fun OnlineAiModelsTab() {
                         onCheckedChange = {
                             ttsEnabled = it
                             KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
-                            status = if (it) "Selected voice engine activated." else "Selected voice engine deactivated; Phone Voice fallback active rahega."
+                            status = if (it) "Kaya Own Voice activated." else "Kaya voice output disabled; koi fallback engine active nahi hai."
                         }
                     )
                 }
                 Text("2. Bolna (TTS)", fontWeight = FontWeight.SemiBold)
-                Text("Ye Kaya ke text jawab ko awaaz banata hai. Brain mein chuna hua OpenAI/DeepSeek/Groq model TTS nahi hota; neeche ka voice engine hi sab providers ke jawab bolta hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    GlassPill(label = "Phone Voice (Offline • Reliable)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
-                        status = "Phone voice selected — internet/API key ki zaroorat nahi."
-                    })
-                    GlassPill(label = "Kaya Training Voice (Separate)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
-                        status = if (hasTrainedVoice) {
-                            "Training Voice selected — trained neural profile active hai."
-                        } else {
-                            "Training Voice selected — base voice abhi chalegi; training complete hone par isi mode mein trained voice use hogi."
-                        }
-                    })
-                    GlassPill(label = "Google Gemini Cloud TTS", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
-                        status = if (hasGeminiKey) "Gemini TTS selected. API key saved." else "Gemini selected, lekin Settings mein API key save karni hai."
-                    })
-                    GlassPill(label = "Kaya Server TTS (Optional)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_BACKEND)
-                        status = "Kaya API TTS selected. Server TTS readiness required."
-                    })
-                    GlassPill(label = "Sarvam Cloud TTS", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_SARVAM, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_SARVAM)
-                        status = if (hasSarvamKey) "Sarvam selected — natural Hinglish voice active." else "Sarvam selected — neeche API key save karo."
-                    })
-                }
-                if (selectedTts == KayaOwnTtsEngine.VALUE_CLOUD) {
-                    Box {
-                        val voice = KayaCloudTts.voiceByName(cloudVoiceName)
-                        OutlinedButton(onClick = { cloudVoiceMenu = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-                            Text(if (voice != null) "${voice.name} • ${voice.gender} — ${voice.description}" else cloudVoiceName, maxLines = 1)
-                        }
-                        DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
-                            Text("Female voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            KayaCloudTts.FEMALE_VOICES.forEach { item ->
-                                DropdownMenuItem(text = { Text("${item.name} — ${item.description}") }, onClick = {
-                                    cloudVoiceName = item.name
-                                    voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, item.name).apply()
-                                    cloudVoiceMenu = false
-                                })
-                            }
-                            Text("Male voices", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            KayaCloudTts.MALE_VOICES.forEach { item ->
-                                DropdownMenuItem(text = { Text("${item.name} — ${item.description}") }, onClick = {
-                                    cloudVoiceName = item.name
-                                    voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, item.name).apply()
-                                    cloudVoiceMenu = false
-                                })
-                            }
-                        }
-                    }
-                }
-                if (selectedTts == KayaOwnTtsEngine.VALUE_BACKEND) {
-                    Box {
-                        OutlinedButton(
-                            onClick = { cloudVoiceMenu = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
+                Text(
+                    "Kaya Own TTS hi active speech engine hai. Ye device par FormantSynth + AudioTrack se awaaz banata hai; trained neural voice profile abhi optional training stage mein hai. Gemini, Sarvam, server aur Phone Voice TTS selectable nahi hain.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                GlassCard(Modifier.fillMaxWidth(), corner = 18.dp, strong = true) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Kaya Own Voice", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (hasTrainedVoice) "Trained Kaya voice profile loaded."
+                            else "Base offline formant voice active. Natural neural-quality voice ke liye licensed training data aur trained model abhi baaki hai.",
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                when (cloudVoiceName.lowercase()) {
-                                    "pratham" -> "Piper Pratham • Hindi male voice"
-                                    else -> "Piper Priyamvada • Hindi female voice"
-                                },
-                                maxLines = 1,
+                            Text(if (ttsEnabled) "Voice output enabled" else "Voice output disabled")
+                            Switch(
+                                checked = ttsEnabled,
+                                onCheckedChange = {
+                                    ttsEnabled = it
+                                    KayaOwnTtsEngine.setBackendEnabled(voicePrefs, it)
+                                    status = if (it) "Kaya Own Voice activated." else "Kaya voice output disabled."
+                                }
                             )
                         }
-                        DropdownMenu(expanded = cloudVoiceMenu, onDismissRequest = { cloudVoiceMenu = false }) {
-                            DropdownMenuItem(text = { Text("Piper Priyamvada — Hindi female") }, onClick = {
-                                cloudVoiceName = "priyamvada"
-                                voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, cloudVoiceName).apply()
-                                cloudVoiceMenu = false
-                                status = "Piper Priyamvada selected. Kaya Backend par model installed hona chahiye."
-                            })
-                            DropdownMenuItem(text = { Text("Piper Pratham — Hindi male") }, onClick = {
-                                cloudVoiceName = "pratham"
-                                voicePrefs.edit().putString(KayaOwnTtsEngine.KEY_CLOUD_VOICE, cloudVoiceName).apply()
-                                cloudVoiceMenu = false
-                                status = "Piper Pratham selected. Kaya Backend par model installed hona chahiye."
-                            })
-                        }
                     }
-                }
-                if (selectedTts == KayaOwnTtsEngine.VALUE_SARVAM) {
-                    Text("Sarvam ${KayaSarvamTts.DEFAULT_SPEAKER} — natural Hindi-English companion voice", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = sarvamKey,
-                        onValueChange = { sarvamKey = it.take(300) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text(if (hasSarvamKey) "Sarvam key saved (replace if needed)" else "Sarvam API key") },
-                        singleLine = true,
-                    )
-                    Button(onClick = {
-                        val key = sarvamKey.trim()
-                        if (key.isBlank()) status = "Sarvam API key khaali hai." else runCatching {
-                            SecureSecretStore(context).put("sarvam.api_key", key)
-                            hasSarvamKey = true
-                            sarvamKey = ""
-                            status = "Sarvam API key encrypted device mein save ho gayi."
-                        }.onFailure { status = "Sarvam key save nahi hui: ${it.message}" }
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (hasSarvamKey) "Update Sarvam key" else "Save Sarvam key")
-                    }
-                    Text("Free signup credits milte hain; unlimited free nahi hai. Key APK/repo mein nahi jaati.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 KayaTag(
                     text = if (hasGeminiKey) "Gemini key saved" else "Gemini key missing",
                     color = if (hasGeminiKey) colors.tertiary else colors.error
                 )
-                Text("Gemini STT/TTS dono ko internet aur saved Google API key chahiye. Usage par Google billing lagu ho sakti hai.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Gemini Cloud sirf speech recognition (STT) ke liye hai. Iske liye internet aur saved Google API key chahiye; usage par Google billing lagu ho sakti hai. Speech output hamesha Kaya Own TTS se hoga.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {

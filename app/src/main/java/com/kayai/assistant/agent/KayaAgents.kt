@@ -1,6 +1,7 @@
 package com.kayai.assistant.agent
 
 import android.content.Context
+import android.content.Intent
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.ai.KayaVisionClient
@@ -37,6 +38,7 @@ data class KayaAgentDef(
 object KayaAgents {
     val PLANNER = KayaAgentDef("planner", "Anaya (Planner)", "Task todkar agents ko kaam baant-ta hai", 0xFF6FE7FF)
     val RESEARCH = KayaAgentDef("research", "Rohan (Research)", "Internet se taaza jaankari laata hai", 0xFF9B7BFF)
+    val BROWSER = KayaAgentDef("browser", "Bina (Browser)", "User-controlled browser mein website/search kholta hai", 0xFF62D6A5)
     val DEVICE = KayaAgentDef("device", "Dev (Device)", "Battery, storage, RAM, network check karta hai", 0xFF4BE3A4)
     val VISION = KayaAgentDef("vision", "Naina (Vision)", "Camera/photo dekhkar batata hai", 0xFFFFD166)
     val MEMORY = KayaAgentDef("memory", "Smriti (Memory)", "Tumhari yaadein aur pichli baatein dhoondhta hai", 0xFFFF8FB1)
@@ -53,7 +55,7 @@ object KayaAgents {
     val FREE4 = KayaAgentDef("free4", "Kanha (Free)", "Free agent - koi fixed task nahi, sunta aur jodta hai", 0xFFEAF6FF)
     val FREE5 = KayaAgentDef("free5", "Shanti (Free)", "Free agent - koi fixed task nahi, shaant baithkar sochta hai", 0xFFFF3C5F)
 
-    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
+    val ALL: List<KayaAgentDef> = listOf(PLANNER, RESEARCH, BROWSER, DEVICE, VISION, MEMORY, BANKING, APPS, VOICE, MANAGER, TRAINER, FREE1, FREE2, FREE3, FREE4, FREE5)
 
     /** The five free-roaming agents with no fixed task. */
     val FREE_ROAMERS: List<KayaAgentDef> = listOf(FREE1, FREE2, FREE3, FREE4, FREE5)
@@ -73,29 +75,22 @@ data class KayaTaskPlan(
     val task: String,
     val steps: List<KayaAgentStep>,
 ) {
-    /** Execution layers: step depth = 1 + max(depth of dependencies). Same layer = parallel. */
-    fun layers(): List<List<KayaAgentStep>> {
-        val byId = steps.associateBy { it.id }
-        val depth = mutableMapOf<String, Int>()
-        fun depthOf(id: String, visiting: MutableSet<String>): Int {
-            depth[id]?.let { return it }
-            if (id in visiting) return 0
-            visiting.add(id)
-            val deps = byId[id]?.dependsOn.orEmpty()
-            val d = if (deps.isEmpty()) 0 else 1 + deps.maxOf { depthOf(it, visiting) }
-            visiting.remove(id)
-            depth[id] = d
-            return d
-        }
-        steps.forEach { depthOf(it.id, mutableSetOf()) }
-        return steps.groupBy { depth[it.id] ?: 0 }.toSortedMap().values.toList()
-    }
+    /** Execution layers are produced only after strict DAG validation. */
+    fun layers(): List<List<KayaAgentStep>> = KayaTaskPlanPolicy.validate(this).requireValid()
 }
 
 sealed interface KayaAgentEvent {
     data class TaskStarted(val task: String) : KayaAgentEvent
     data class StepStarted(val step: KayaAgentStep) : KayaAgentEvent
-    data class Handoff(val from: KayaAgentDef, val to: KayaAgentDef, val what: String) : KayaAgentEvent
+    data class Handoff(
+        val from: KayaAgentDef,
+        val to: KayaAgentDef,
+        val what: String,
+        val sourceStepId: String? = null,
+        val targetStepId: String? = null,
+        val payloadLength: Int = what.length,
+        val verified: Boolean = false,
+    ) : KayaAgentEvent
     data class StepDone(val step: KayaAgentStep, val result: String, val durationMs: Long) : KayaAgentEvent
     data class StepFailed(val step: KayaAgentStep, val error: String) : KayaAgentEvent
     data class TaskDone(val summary: String) : KayaAgentEvent
@@ -189,7 +184,7 @@ object KayaAgentOrchestrator {
         return KayaTaskPlan(task = task, steps = steps)
     }
 
-    fun plan(task: String): KayaTaskPlan {
+    private fun buildPlan(task: String): KayaTaskPlan {
         if (isGroupAddress(task)) return groupPlan(task)
         matchedAgents(task).singleOrNull()?.let { return addressedPlan(task, it) }
         val t = task.lowercase(Locale.ROOT)
@@ -200,6 +195,9 @@ object KayaAgentOrchestrator {
 
         if (has("khabar", "news", "latest", "mausam", "weather", "score", "research", "search", "internet par", "taaza", "aaj ka")) {
             steps += KayaAgentStep("research", "Web par taaza jaankari dhoondna", KayaAgents.RESEARCH, task, listOf("plan"))
+        }
+        if (has("browser", "website", "web page", "webpage", "open site", "open website", "browse", "google search", "search on google")) {
+            steps += KayaAgentStep("browser", "Browser mein website ya search kholna", KayaAgents.BROWSER, task, listOf("plan"))
         }
         if (has("battery", "storage", "ram", "device", "phone ki jaankari", "phone health", "temperature", "garam", "network", "internet connectivity", "improve", "sudhaar", "behtar banao")) {
             steps += KayaAgentStep("device", "Device ki asal jaankari lena", KayaAgents.DEVICE, task, listOf("plan"))
@@ -247,6 +245,13 @@ object KayaAgentOrchestrator {
         return KayaTaskPlan(task = task, steps = steps)
     }
 
+    /** Public planning boundary: reject malformed, cyclic or oversized plans before execution. */
+    fun plan(task: String): KayaTaskPlan {
+        val candidate = buildPlan(task)
+        KayaTaskPlanPolicy.validate(candidate).requireValid()
+        return candidate
+    }
+
     suspend fun execute(
         context: Context,
         task: String,
@@ -270,30 +275,74 @@ object KayaAgentOrchestrator {
                     // Visible pacing: agents walk into the Meeting Room and sit down first.
                     delay(3_000L)
                 }
-                val jobs = layer.map { step ->
-                    async(Dispatchers.IO) {
-                        // Handoffs from each dependency to this agent.
-                        step.dependsOn.forEach { depId ->
-                            val depStep = plan.steps.first { it.id == depId }
-                            val passed = results[depId]?.take(90).orEmpty()
-                            onEvent(KayaAgentEvent.Handoff(depStep.agent, step.agent, passed))
+                val completed = KayaAgentParallelRunner.run(layer) { step ->
+                        // A worker must never run on fabricated/failed prerequisite output.
+                        val blockedBy = KayaAgentExecutionPolicy.failedDependencies(step, results)
+                        if (blockedBy.isNotEmpty()) {
+                            val reason = "Pichhle agent ka step fail hua: ${blockedBy.joinToString(", ")}"
+                            onEvent(KayaAgentEvent.StepFailed(step, reason))
+                            step.id to KayaAgentExecutionPolicy.failureResult(reason)
+                        } else {
+                            // Handoffs carry only verified prerequisite results.
+                            step.dependsOn.forEach { depId ->
+                                val depStep = plan.steps.first { it.id == depId }
+                                val payload = results[depId].orEmpty()
+                                val passed = payload.take(90)
+                                onEvent(
+                                    KayaAgentEvent.Handoff(
+                                        from = depStep.agent,
+                                        to = step.agent,
+                                        what = passed,
+                                        sourceStepId = depId,
+                                        targetStepId = step.id,
+                                        payloadLength = payload.length,
+                                        verified = true,
+                                    )
+                                )
+                            }
+                            onEvent(KayaAgentEvent.StepStarted(step))
+                            val startedAt = System.currentTimeMillis()
+                            var attempt = 1
+                            var result: String? = null
+                            var lastError: String? = null
+                            while (result == null && lastError == null) {
+                                try {
+                                    result = KayaAgentParallelRunner.runBounded { runStep(app, step, task, imageJpeg, speakAnswer, results) }
+                                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                                    lastError = "Agent timeout: ${KayaAgentExecutionPolicy.STEP_TIMEOUT_MS / 1000}s limit exceeded"
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    val msg = e.message?.take(180) ?: e.javaClass.simpleName
+                                    if (KayaAgentExecutionPolicy.shouldRetry(step.agent.id, attempt)) {
+                                        onEvent(
+                                            KayaAgentEvent.FreeLog(
+                                                "${step.agent.name}: read-only step attempt $attempt failed; " +
+                                                    "ek safe retry kar raha hoon ($msg)."
+                                            )
+                                        )
+                                        attempt++
+                                        delay(350L)
+                                    } else {
+                                        lastError = msg
+                                    }
+                                }
+                            }
+                            if (lastError != null) {
+                                onEvent(KayaAgentEvent.StepFailed(step, lastError!!))
+                                step.id to KayaAgentExecutionPolicy.failureResult(lastError!!)
+                            } else {
+                                val completedResult = result.orEmpty()
+                                onEvent(
+                                    KayaAgentEvent.StepDone(
+                                        step, completedResult, System.currentTimeMillis() - startedAt
+                                    )
+                                )
+                                step.id to completedResult
+                            }
                         }
-                        onEvent(KayaAgentEvent.StepStarted(step))
-                        val startedAt = System.currentTimeMillis()
-                        try {
-                            val result = runStep(app, step, task, imageJpeg, speakAnswer, results)
-                            onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
-                            step.id to result
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                            onEvent(KayaAgentEvent.StepFailed(step, msg))
-                            step.id to "Kaam nahi ho paya: $msg"
-                        }
-                    }
                 }
-                jobs.awaitAll().forEach { (id, result) -> results[id] = result }
+                completed.forEach { (id, result) -> results[id] = result }
                 if (meetingStep != null) {
                     // Visible pacing: discussion stays on screen before anyone leaves.
                     delay(5_000L)
@@ -307,6 +356,11 @@ object KayaAgentOrchestrator {
                 append("${step.agent.name}: ${results[step.id].orEmpty().take(240)}\n")
             }
         }.trim()
+        val completedCount = plan.steps.count { step ->
+            val result = results[step.id]
+            result != null && !KayaAgentExecutionPolicy.isFailure(result)
+        }
+        KayaTaskHistory.record(app, task, summary, completedCount, plan.steps.size)
         onEvent(KayaAgentEvent.TaskDone(summary))
         return summary
     }
@@ -337,6 +391,22 @@ object KayaAgentOrchestrator {
             "Task ${plan.steps.size} hisso mein toda gaya: " +
                 plan.steps.filter { it.id != "plan" }.joinToString(", ") { "${it.agent.name} (${it.title})" } +
                 " — ye kaam parallel chal sakta hai jahan mumkin ho."
+        }
+        KayaAgents.BROWSER.id -> {
+            val rawTarget = Regex("https?://\\S+|(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(?:/\\S*)?")
+                .find(originalTask)?.value
+                ?: originalTask.substringAfter("browser", originalTask)
+                    .substringAfter("website", originalTask)
+                    .substringAfter("browse", originalTask)
+                    .trim()
+                    .ifBlank { originalTask }
+            val target = KayaBrowserUrlPolicy.resolve(rawTarget)
+                ?: return "Browser URL ya search query valid nahi hai."
+            val launch = Intent(context, KayaBrowserAgentActivity::class.java)
+                .putExtra(KayaBrowserAgentActivity.EXTRA_URL, target)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+            "Browser workspace khol diya. Page read, tabs aur form fill user ke control mein rahenge; form submit ya download bina confirmation nahi hoga."
         }
         KayaAgents.RESEARCH.id -> {
             val found = KayaWebSearch.search(originalTask, maxResults = 4)
@@ -693,18 +763,36 @@ object KayaAgentOrchestrator {
         val results = mutableMapOf<String, String>()
 
         suspend fun runWorker(step: KayaAgentStep): String {
+            val blockedBy = KayaAgentExecutionPolicy.failedDependencies(step, results)
+            if (blockedBy.isNotEmpty()) {
+                val reason = "Pichhle agent ka step fail hua: ${blockedBy.joinToString(", ")}"
+                val failure = KayaAgentExecutionPolicy.failureResult(reason)
+                results[step.id] = failure
+                onEvent(KayaAgentEvent.StepFailed(step, reason))
+                return failure
+            }
+
             onEvent(KayaAgentEvent.StepStarted(step))
             val startedAt = System.currentTimeMillis()
             return try {
-                val result = runStep(app, step, cleanTopic, null, speakAnswer, results)
+                val result = KayaAgentParallelRunner.runBounded { runStep(app, step, cleanTopic, null, speakAnswer, results) }
                 results[step.id] = result
                 onEvent(KayaAgentEvent.StepDone(step, result, System.currentTimeMillis() - startedAt))
                 result
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                val msg = "Agent timeout: ${KayaAgentExecutionPolicy.STEP_TIMEOUT_MS / 1000}s limit exceeded"
+                val failure = KayaAgentExecutionPolicy.failureResult(msg)
+                results[step.id] = failure
+                onEvent(KayaAgentEvent.StepFailed(step, msg))
+                failure
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val msg = e.message?.take(180) ?: e.javaClass.simpleName
-                results[step.id] = "Kaam nahi ho paya: $msg"
+                val failure = KayaAgentExecutionPolicy.failureResult(msg)
+                results[step.id] = failure
                 onEvent(KayaAgentEvent.StepFailed(step, msg))
-                msg
+                failure
             }
         }
 

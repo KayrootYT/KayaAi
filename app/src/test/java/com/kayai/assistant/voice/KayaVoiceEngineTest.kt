@@ -45,6 +45,23 @@ class KayaVoiceEngineTest {
     }
 
     @Test
+    fun explicitOwnSttSelectionIsNotSilentlyChangedToCloudWhenModelIsMissing() {
+        assertEquals(KayaSttBackend.OWN, KayaSttBackend.normalizeBackend(KayaSttBackend.OWN))
+    }
+
+    @Test
+    fun explicitKayaApiAndCloudSttSelectionsArePreserved() {
+        assertEquals(KayaSttBackend.KAYA_API, KayaSttBackend.normalizeBackend(KayaSttBackend.KAYA_API))
+        assertEquals(KayaSttBackend.CLOUD, KayaSttBackend.normalizeBackend(KayaSttBackend.CLOUD))
+    }
+
+    @Test
+    fun unknownSttBackendUsesDocumentedCloudDefault() {
+        assertEquals(KayaSttBackend.CLOUD, KayaSttBackend.normalizeBackend("unknown"))
+        assertEquals(KayaSttBackend.CLOUD, KayaSttBackend.normalizeBackend(null))
+    }
+
+    @Test
     fun levenshteinComputesExactCharacterDistance() {
         assertEquals(0, KayaCtcTrainer.levenshtein("kaya", "kaya"))
         assertEquals(1, KayaCtcTrainer.levenshtein("kaya", "maya"))
