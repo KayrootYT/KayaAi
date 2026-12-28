@@ -561,6 +561,14 @@ class KayaSharedVoiceSession(
                     onState(KayaVoiceState.IDLE)
                     return@launch
                 }
+                val voicePrefs = app.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
+                val selectedBackend = KayaOwnTtsEngine.resolveBackend(voicePrefs)
+                if (!KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedBackend)) {
+                    runCatching { vad?.setProcessing(false) }
+                    core.finishSpeaking(turn)
+                    onState(KayaVoiceState.IDLE)
+                    return@launch
+                }
                 onState(KayaVoiceState.SPEAKING)
                 runCatching { vad?.setTtsActive(true) }
                 val started = tts.speak(
