@@ -197,6 +197,7 @@ private fun KayAiApp() {
     var voiceStudioTab by remember { mutableStateOf("overview") }
     var liveVoiceOpen by remember { mutableStateOf(false) }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
+    LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 
     // Automatically activate floating Kaya overlay when leaving the app (if enabled & permitted),
     // and cleanly stop it when returning so the in-app mic never clashes with the overlay mic.
@@ -867,6 +868,7 @@ private fun SettingsScreen(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var appearanceOpen by remember { mutableStateOf(false) }
+    var voiceModelOpen by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf("") }
     var providerId by remember {
         mutableStateOf(
@@ -922,6 +924,11 @@ private fun SettingsScreen(
                 wakeStatus = "Wake-word service started. Keep its notification visible."
             }.onFailure { wakeStatus = it.message ?: "Could not start voice service." }
         } else wakeStatus = "Microphone permission is required. Enable it in Android Settings to use wake words."
+    }
+
+    if (voiceModelOpen) {
+        KayaVoiceModelScreen(onBack = { voiceModelOpen = false })
+        return
     }
 
     if (appearanceOpen) {
@@ -995,6 +1002,13 @@ private fun SettingsScreen(
                     subtitle = "Light, Dark ya Transparent glass theme",
                     trailingText = modeLabel,
                     onClick = { appearanceOpen = true }
+                )
+                KayaSettingRow(
+                    icon = Icons.Outlined.Mic,
+                    iconColors = listOf(Color(0xFF5FD7FF), Color(0xFF7C6BFF)),
+                    title = "Voice Model",
+                    subtitle = "Offline Whisper Tiny download karo (Hindi/Hinglish)",
+                    onClick = { voiceModelOpen = true }
                 )
                 KayaSettingRow(
                     icon = Icons.Outlined.RecordVoiceOver,

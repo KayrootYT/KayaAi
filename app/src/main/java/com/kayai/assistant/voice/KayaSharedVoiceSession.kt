@@ -83,6 +83,7 @@ class KayaSharedVoiceSession(
     @Volatile private var activeConformer: KayaConformerAsr? = null
     @Volatile private var activeOnnx: KayaOnnxAsr? = null
     @Volatile private var activeSherpa: KayaSherpaAsr? = null
+    @Volatile private var useWhisperModel: Boolean = false
     @Volatile private var cloudSttKey: String? = null
     @Volatile private var kayaApiSttEnabled: Boolean = false
     private var vad: KayAiLiveAudioVad? = null
@@ -150,6 +151,7 @@ class KayaSharedVoiceSession(
         core.clearError()
         startingJob?.cancel()
         startingJob = scope.launch {
+            useWhisperModel = false
             if (KayaSttBackend.read(app) == KayaSttBackend.KAYA_API) {
                 val health = withContext(Dispatchers.IO) {
                     try {
@@ -186,6 +188,19 @@ class KayaSharedVoiceSession(
                 return@launch
             }
             cloudSttKey = null
+            if (KayaSttBackend.isWhisper(app)) {
+                val ready = withContext(Dispatchers.IO) {
+                    runCatching { KayaWhisperModelManager.get(app).ensureLoadedForUse() }.getOrDefault(false)
+                }
+                if (!active || released) return@launch
+                if (!ready) {
+                    failSession("Offline Voice Model active nahi hai. Settings > Voice Model se Whisper Tiny download karke Apply karo.")
+                } else {
+                    useWhisperModel = true
+                    beginCapture(null)
+                }
+                return@launch
+            }
             val ownUsable = withContext(Dispatchers.IO) {
                 runCatching { com.kayai.assistant.voice.KayaModelStore(app).hasUsableActiveModel() }.getOrDefault(false)
             }
@@ -399,9 +414,10 @@ class KayaSharedVoiceSession(
         val conformer = activeConformer
         val onnxModel = activeOnnx
         val sherpaModel = activeSherpa
+        val whisperModel = useWhisperModel
         val cloudKey = cloudSttKey
         val useKayaApi = kayaApiSttEnabled
-        if (model == null && cloudKey == null && !useKayaApi && conformer == null && onnxModel == null && sherpaModel == null) return
+        if (model == null && cloudKey == null && !useKayaApi && conformer == null && onnxModel == null && sherpaModel == null && !whisperModel) return
         // Show THINKING while transcription runs (cloud can take seconds) instead of
         // the screen sitting on LISTENING with no feedback. Core state stays LISTENING
         // until a transcript is accepted, so turn guards still work.
@@ -464,6 +480,10 @@ class KayaSharedVoiceSession(
                                 confidence = if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                                 frames = pcm.size / 160,
                             )
+                        }
+                        whisperModel -> {
+                            KayaWhisperModelManager.get(app).transcribePcm(pcm)
+                                .let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                         }
                         sherpaModel != null -> {
                             sherpaModel.transcribePcm(pcm).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
@@ -657,6 +677,7 @@ class KayaSharedVoiceSession(
         activeConformer = null
         activeOnnx = null
         activeSherpa = null
+        useWhisperModel = false
         cloudSttKey = null
         kayaApiSttEnabled = false
         core.stop()
@@ -683,6 +704,7 @@ class KayaSharedVoiceSession(
         activeOnnx = null
         runCatching { activeSherpa?.close() }
         activeSherpa = null
+        useWhisperModel = false
         cloudSttKey = null
         kayaApiSttEnabled = false
         core.fail()

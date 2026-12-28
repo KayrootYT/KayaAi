@@ -22,6 +22,8 @@ object KayaSttBackend {
     const val OWN = "own"
     const val CLOUD = "cloud"
     const val KAYA_API = "kaya_api"
+    /** Downloadable sherpa-onnx Whisper Tiny Int8 offline model. */
+    const val WHISPER = "whisper_offline"
     private const val KEY_DEFAULT_GOOGLE_V2 = "stt_default_google_v2"
 
     /** Fresh installs default to cloud STT, but an explicitly selected backend is preserved. */
@@ -33,6 +35,7 @@ object KayaSttBackend {
         OWN -> OWN
         KAYA_API -> KAYA_API
         CLOUD -> CLOUD
+        WHISPER -> WHISPER
         else -> CLOUD
     }
 
@@ -50,6 +53,8 @@ object KayaSttBackend {
     }
 
     fun isCloud(context: Context): Boolean = read(context) == CLOUD
+
+    fun isWhisper(context: Context): Boolean = read(context) == WHISPER
 
     fun write(context: Context, backend: String) {
         val app = context.applicationContext
@@ -84,7 +89,22 @@ object KayaLiveRecognitionRouter {
      * Returns an honest error message if no verified/quality-gated model is active.
      */
     fun transcribeWithKayaModel(context: Context, wavFile: File): Result<String> = runCatching {
-        if (KayaSttBackend.isCloud(context)) {
+        if (KayaSttBackend.isWhisper(context)) {
+            val manager = KayaWhisperModelManager.get(context)
+            val ready = kotlinx.coroutines.runBlocking { manager.ensureLoadedForUse() }
+            require(ready) { "Offline Voice Model active nahi hai. Settings > Voice Model se download karke Apply karo." }
+            val pcmBytes = wavFile.readBytes()
+            val samples = ShortArray((pcmBytes.size - 44).coerceAtLeast(0) / 2) { i ->
+                val lo = pcmBytes[44 + i * 2].toInt() and 0xff
+                val hi = pcmBytes[45 + i * 2].toInt()
+                ((hi shl 8) or lo).toShort()
+            }
+            val detail = manager.transcribePcm(samples)
+            val text = detail.text.trim()
+            require(!KayaAsrGate.isUnclear(text, detail.confidence, detail.frames)) { ERROR_UNCLEAR }
+            require(KayaTextSanity.isPlausible(text)) { ERROR_UNCLEAR }
+            text
+        } else if (KayaSttBackend.isCloud(context)) {
             val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
                 ?.takeIf { it.isNotBlank() }
                 ?: error("Cloud voice ke liye Gemini API key chahiye. Settings mein Gemini key daalo.")

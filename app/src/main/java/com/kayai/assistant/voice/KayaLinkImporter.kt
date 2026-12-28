@@ -233,6 +233,12 @@ class KayaLinkImporter(context: Context) {
             } else {
                 onProgress("Transcript nahi hai — selected sunne wale model se auto-transcribe koshish…", 0.78f)
                 val sttMode = KayaSttBackend.read(app)
+                if (sttMode == KayaSttBackend.WHISPER) {
+                    val ready = kotlinx.coroutines.runBlocking {
+                        KayaWhisperModelManager.get(app).ensureLoadedForUse()
+                    }
+                    if (!ready) error("Offline Voice Model active nahi hai. Settings > Voice Model se download karke Apply karo.")
+                }
                 val cloudKeyForLink = if (sttMode == KayaSttBackend.CLOUD) {
                     runCatching { SecureSecretStore(app).get("gemini.api_key") }.getOrNull()?.takeIf { it.isNotBlank() }
                 } else null
@@ -261,6 +267,10 @@ class KayaLinkImporter(context: Context) {
                     onProgress("Auto-transcribe chunk ${idx + 1}/${chunks.size}…", 0.78f + 0.17f * (idx + 1) / chunks.size.coerceAtLeast(1))
                     val detail = runCatching {
                         when {
+                            sttMode == KayaSttBackend.WHISPER -> {
+                                KayaWhisperModelManager.get(app).transcribePcm(chunk)
+                                    .let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
+                            }
                             sttMode == KayaSttBackend.KAYA_API -> {
                                 val t = kotlinx.coroutines.runBlocking {
                                     KayaVoiceApiClient(app).transcribe(KayaCloudStt.buildWav(chunk), "audio/wav", "hi-IN", "chunk.wav")

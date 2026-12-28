@@ -46,6 +46,7 @@ class WakeWordService : Service() {
     @Volatile private var conformer: KayaConformerAsr? = null
     @Volatile private var onnxModel: KayaOnnxAsr? = null
     @Volatile private var sherpaModel: KayaSherpaAsr? = null
+    @Volatile private var whisperModel: Boolean = false
     private var running = false
     private val busy = AtomicBoolean(false)
 
@@ -94,6 +95,7 @@ class WakeWordService : Service() {
             return START_NOT_STICKY
         }
         scope.launch {
+            whisperModel = false
             if (KayaSttBackend.read(this@WakeWordService) == KayaSttBackend.KAYA_API) {
                 val health = withContext(Dispatchers.IO) {
                     try {
@@ -107,6 +109,20 @@ class WakeWordService : Service() {
                     reportErrorAndStop(health.exceptionOrNull()?.message ?: "Kaya API connected hai, lekin server par ASR model load nahi hai.")
                 } else {
                     kayaApiEnabled = true
+                    beginCapture(null)
+                }
+                return@launch
+            }
+            if (KayaSttBackend.isWhisper(this@WakeWordService)) {
+                val ready = withContext(Dispatchers.IO) {
+                    runCatching { KayaWhisperModelManager.get(this@WakeWordService).ensureLoadedForUse() }
+                        .getOrDefault(false)
+                }
+                if (!running) return@launch
+                if (!ready) {
+                    reportErrorAndStop("Offline Voice Model active nahi hai. Settings > Voice Model se download karke Apply karo.")
+                } else {
+                    whisperModel = true
                     beginCapture(null)
                 }
                 return@launch
@@ -186,9 +202,10 @@ class WakeWordService : Service() {
         val activeConformer = conformer
         val activeOnnx = onnxModel
         val activeSherpa = sherpaModel
+        val useWhisper = whisperModel
         val key = cloudKey
         val useKayaApi = kayaApiEnabled
-        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null) {
+        if (activeModel == null && key == null && !useKayaApi && activeConformer == null && activeOnnx == null && activeSherpa == null && !useWhisper) {
             busy.set(false)
             return
         }
@@ -215,6 +232,9 @@ class WakeWordService : Service() {
                             if (KayaTextSanity.isPlausible(cloudText)) 0.9f else 0.1f,
                             pcm.size / 160,
                         )
+                    } else if (useWhisper) {
+                        KayaWhisperModelManager.get(this@WakeWordService).transcribePcm(pcm)
+                            .let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                     } else if (activeSherpa != null) {
                         activeSherpa.transcribePcm(pcm).let { KayaAcousticModel.Detail(it.text, it.confidence, it.frames) }
                     } else if (activeOnnx != null) {
@@ -287,6 +307,7 @@ class WakeWordService : Service() {
         conformer = null
         onnxModel = null
         sherpaModel = null
+        whisperModel = false
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", false).apply()
     }

@@ -1636,7 +1636,7 @@ private fun OnlineAiModelsTab() {
     val scope = rememberCoroutineScope()
     val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
     val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
-    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
+    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "whisper"; else -> "offline" }) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
     var selectedTts by remember { mutableStateOf(KayaOwnTtsEngine.resolveBackend(voicePrefs)) }
     var ttsEnabled by remember {
@@ -1665,7 +1665,7 @@ private fun OnlineAiModelsTab() {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("1. Sunna (STT)", fontWeight = FontWeight.SemiBold)
-                Text("Ye sirf aapki awaaz ko text banata hai. Ye AI Brain model nahi hai. Abhi reliable choices: Gemini Cloud ya trained Kaya Offline.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("Ye sirf aapki awaaz ko text banata hai. Ye AI Brain model nahi hai. Reliable choices: Gemini Cloud, downloadable Whisper Offline (Settings > Voice Model), ya trained Kaya Offline.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     GlassPill(label = "Kaya Offline (Under Training)", accent = colors.primary, active = selectedStt == "offline", onClick = {
                         if (!ownSttUsable) {
@@ -1675,6 +1675,17 @@ private fun OnlineAiModelsTab() {
                             com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
                             prefs.edit().putString("online_provider", "offline").apply()
                             status = "Kaya Offline selected - trained model active hai."
+                        }
+                    })
+                    GlassPill(label = "Whisper Offline (Voice Model)", accent = colors.tertiary, active = selectedStt == "whisper", onClick = {
+                        val manager = com.kayai.assistant.voice.KayaWhisperModelManager.get(context)
+                        if (manager.state.value !is com.kayai.assistant.voice.VoiceModelState.Active) {
+                            status = "Offline Voice Model active nahi hai. Settings > Voice Model se Whisper Tiny download karke Apply karo."
+                        } else {
+                            selectedStt = "whisper"
+                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
+                            prefs.edit().putString("online_provider", "whisper").apply()
+                            status = "Whisper Offline (Voice Model) selected — on-device Hindi/Hinglish recognition."
                         }
                     })
                     GlassPill(label = "Gemini Transcribe Live (Cloud)", accent = colors.primary, active = selectedStt == "gemini", onClick = {

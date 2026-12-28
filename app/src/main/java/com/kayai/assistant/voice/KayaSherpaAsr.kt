@@ -55,11 +55,13 @@ class KayaSherpaAsr private constructor(
 
     companion object {
         /** Builds recognizer config candidates from a model directory layout. */
-        fun candidateConfigs(modelDir: File): List<OfflineModelConfig> {
+        fun candidateConfigs(modelDir: File, whisperLanguage: String = "en"): List<OfflineModelConfig> {
             val files = modelDir.listFiles()?.filter { it.isFile } ?: emptyList()
             fun pathOf(predicate: (String) -> Boolean): String? =
                 files.firstOrNull { predicate(it.name.lowercase()) }?.absolutePath
-            val tokens = File(modelDir, "tokens.txt").absolutePath
+            val tokens = (File(modelDir, "tokens.txt").takeIf { it.isFile }
+                ?: files.firstOrNull { it.name.lowercase().endsWith("tokens.txt") }
+                ?: File(modelDir, "tokens.txt")).absolutePath
             val encoder = pathOf { it.contains("encoder") && it.endsWith(".onnx") }
             val decoder = pathOf { it.contains("decoder") && it.endsWith(".onnx") }
             val joiner = pathOf { it.contains("joiner") && it.endsWith(".onnx") }
@@ -79,7 +81,12 @@ class KayaSherpaAsr private constructor(
                 val whisperPair = joiner == null || encoder.contains("whisper", ignoreCase = true)
                 if (whisperPair) {
                     configs += base().apply {
-                        whisper = OfflineWhisperModelConfig(encoder = encoder, decoder = decoder)
+                        whisper = OfflineWhisperModelConfig(
+                            encoder = encoder,
+                            decoder = decoder,
+                            language = whisperLanguage,
+                            task = "transcribe",
+                        )
                     }
                 }
                 if (joiner != null) {
@@ -116,9 +123,11 @@ class KayaSherpaAsr private constructor(
             return configs
         }
 
-        fun load(modelDir: File): KayaSherpaAsr {
-            require(File(modelDir, "tokens.txt").isFile) { "Sherpa model folder me tokens.txt nahi mila." }
-            val configs = candidateConfigs(modelDir)
+        fun load(modelDir: File, whisperLanguage: String = "en"): KayaSherpaAsr {
+            val hasTokens = File(modelDir, "tokens.txt").isFile ||
+                (modelDir.listFiles()?.any { it.isFile && it.name.lowercase().endsWith("tokens.txt") } == true)
+            require(hasTokens) { "Sherpa model folder me tokens.txt nahi mila." }
+            val configs = candidateConfigs(modelDir, whisperLanguage)
             require(configs.isNotEmpty()) { "Sherpa model files nahi mile (encoder/decoder/joiner.onnx ya model.onnx + tokens.txt chahiye)." }
             var lastError: Throwable? = null
             for (modelConfig in configs) {
