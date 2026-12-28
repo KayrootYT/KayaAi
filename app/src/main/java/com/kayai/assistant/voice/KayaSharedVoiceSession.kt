@@ -617,7 +617,7 @@ class KayaSharedVoiceSession(
                                 // selected engine fails; do not switch to the Shruti model.
                                 tts.stop()
                                 scope.launch {
-                                    val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech, resolved)
+                                    val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech, resolved.style)
                                     main.post {
                                         if (!active || released || !core.isCurrent(turn)) return@post
                                         runCatching { vad?.setTtsActive(false) }
@@ -632,7 +632,7 @@ class KayaSharedVoiceSession(
                 if (!started) {
                     runCatching { vad?.setTtsActive(false) }
                     scope.launch {
-                        val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech, resolved)
+                        val fallbackSpoken = KayaSpokenReply.speakDeviceOnly(app, resolved.speech, resolved.style)
                         if (!active || released || !core.isCurrent(turn)) return@launch
                         if (fallbackSpoken) onTtsFinished(turn)
                         else failSession("Purani installed voice start nahi hui.")
