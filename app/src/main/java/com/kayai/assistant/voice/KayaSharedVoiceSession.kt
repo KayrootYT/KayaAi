@@ -426,12 +426,15 @@ class KayaSharedVoiceSession(
         transcriptionJob = scope.launch {
             // Reuse this exact live 16 kHz mono utterance for speaker ID; no second
             // recording, manual Identify button, or audio upload is involved.
-            val speakerResult = withContext(Dispatchers.Default) {
+            // Guardian only runs when a model is installed AND at least one profile is enrolled;
+            // otherwise the UI must not show a misleading "unknown voice" status.
+            val guardianModel = GuardianAutoSettings.selectedModel(app)
+            val guardianActive = GuardianAutoSettings.isEnabled(app) && runCatching {
+                GuardianModelStore(app).isInstalled(guardianModel) &&
+                    GuardianProfileStore(app).list(guardianModel.id).isNotEmpty()
+            }.getOrDefault(false)
+            val speakerResult = if (!guardianActive) null else withContext(Dispatchers.Default) {
                 try {
-                    if (!GuardianAutoSettings.isEnabled(app)) return@withContext null
-                    val guardianModel = GuardianAutoSettings.selectedModel(app)
-                    val modelStore = GuardianModelStore(app)
-                    if (!modelStore.isInstalled(guardianModel)) return@withContext null
                     val enrolled = GuardianProfileStore(app).list(guardianModel.id)
                     if (enrolled.isEmpty()) return@withContext null
                     val audio = FloatArray(pcm.size) { index -> pcm[index].toFloat() / 32768f }
@@ -443,9 +446,11 @@ class KayaSharedVoiceSession(
                 }
             }
             if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.LISTENING) return@launch
-            if (speakerResult != null && speakerResult.accepted && !speakerResult.tie) {
+            if (!guardianActive) {
+                onSpeakerIdentified("", null)
+            } else if (speakerResult != null && speakerResult.accepted && !speakerResult.tie) {
                 onSpeakerIdentified(speakerResult.best.profile.name, speakerResult.best.profile.role)
-            } else if (GuardianAutoSettings.isEnabled(app)) {
+            } else {
                 onSpeakerIdentified(null, null)
             }
             val detailResult = withContext(Dispatchers.Default) {
