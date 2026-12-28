@@ -514,6 +514,17 @@ class KayaSharedVoiceSession(
         activeJob?.cancel()
         activeJob = scope.launch {
             try {
+                // A spoken stop/cancel is a voice-session control command, not a prompt
+                // for the AI provider. Return directly to listening without speaking
+                // another response or invoking phone actions/tools.
+                if (com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand(command)) {
+                    runCatching { vad?.setProcessing(false) }
+                    core.interrupt()
+                    val listenTurn = core.listenAfterInterrupt()
+                    onState(KayaVoiceState.LISTENING)
+                    armListeningTimeout(listenTurn)
+                    return@launch
+                }
                 val reply = try {
                     withTimeout(COMMAND_TIMEOUT_MS) { responder(command) }
                 } catch (timeout: TimeoutCancellationException) {
