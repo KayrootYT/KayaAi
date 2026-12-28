@@ -195,6 +195,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginEnd = dp(6) })
         }
+        addChip("Home") { navigate(DEFAULT_HOME) }
         addChip("◀ Back") { if (webView.canGoBack()) webView.goBack() }
         addChip("Forward ▶") { if (webView.canGoForward()) webView.goForward() }
         addChip("Reload") { webView.reload() }
@@ -210,7 +211,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         pageStatus = TextView(this).apply {
             setTextColor(textMuted)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            text = "Browser ready — koi bhi website kholein ya search karein."
+            text = "Google homepage — yahan search karein ya koi website kholein."
             maxLines = 2
             setPadding(dp(2), dp(6), dp(2), dp(6))
         }
@@ -248,23 +249,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     }
 
     private fun loadStartPage(view: WebView) {
-        val html = """
-            <!doctype html><html><head><meta charset="utf-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <style>
-              body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-                background:#0f1a2e;color:#ecf3ff;font-family:sans-serif;text-align:center;padding:24px;box-sizing:border-box}
-              h1{font-size:22px;margin:0 0 8px}
-              p{font-size:14px;color:#9fb0d0;line-height:1.5;margin:0}
-              .pill{display:inline-block;margin-top:18px;padding:8px 14px;border-radius:999px;
-                border:1px solid #263858;color:#8cc4ff;font-size:12px}
-            </style></head><body><div>
-              <h1>Kaya Browser</h1>
-              <p>Upar URL ya search likhkar <b>Go</b> dabao.<br>Page load hone ke baad Read page se text utha sakte ho.</p>
-              <div class="pill">On-device safe browser</div>
-            </div></body></html>
-        """.trimIndent()
-        view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        view.loadUrl(DEFAULT_HOME)
     }
 
     @Suppress("SetJavaScriptEnabled")
@@ -295,7 +280,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
                     if (tabId == activeTabId) address.setText(if (isStartPage) "" else url)
                     val title = if (isStartPage) "New tab" else (view.title?.take(120)?.ifBlank { url } ?: url)
                     if (tabId != null) tabTitles[tabId] = title
-                    if (tabId == activeTabId) pageStatus.text = if (isStartPage) "Browser ready — koi bhi website kholein ya search karein." else title
+                    if (tabId == activeTabId) pageStatus.text = if (isStartPage) "Google homepage — yahan search karein ya koi website kholein." else title
                     renderTabStrip()
                 }
 
@@ -561,5 +546,8 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    companion object { const val EXTRA_URL = "kaya.browser.extra.URL" }
+    companion object {
+        const val EXTRA_URL = "kaya.browser.extra.URL"
+        private const val DEFAULT_HOME = "https://www.google.com/"
+    }
 }
