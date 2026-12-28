@@ -1636,10 +1636,7 @@ private fun OnlineAiModelsTab() {
     val scope = rememberCoroutineScope()
     val apiClient = remember { com.kayai.assistant.ai.KayaVoiceApiClient(context) }
     val prefs = remember { context.getSharedPreferences("kaya_voice_model_selection", android.content.Context.MODE_PRIVATE) }
-    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.KAYA_STT -> "kaya_stt"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
-    var kayaSttInstalled by remember { mutableStateOf(com.kayai.assistant.voice.KayaSttHuggingFaceDownloader.isInstalled(context)) }
-    var kayaSttDownloading by remember { mutableStateOf(false) }
-    var kayaSttProgress by remember { mutableStateOf("") }
+    var selectedStt by remember { mutableStateOf(when (com.kayai.assistant.voice.KayaSttBackend.read(context)) { com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"; com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"; else -> "offline" }) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
     var selectedTts by remember { mutableStateOf(KayaOwnTtsEngine.resolveBackend(voicePrefs)) }
     var ttsEnabled by remember {
@@ -1680,46 +1677,6 @@ private fun OnlineAiModelsTab() {
                             status = "Kaya Offline selected - trained model active hai."
                         }
                     })
-                     GlassPill(label = "KayaSTT Hindi • Hinglish • English (Offline)", accent = colors.tertiary, active = selectedStt == "kaya_stt", onClick = {
-                        selectedStt = "kaya_stt"
-                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.KAYA_STT)
-                        prefs.edit().putString("online_provider", "kaya_stt").apply()
-                        status = if (kayaSttInstalled) "KayaSTT selected. Live Voice ab downloaded offline model use karega." else "KayaSTT selected hai. Pehle neeche Download Model dabao."
-                    })
-                    Button(
-                        onClick = {
-                            if (!kayaSttDownloading && !kayaSttInstalled) {
-                                kayaSttDownloading = true
-                                kayaSttProgress = "Hugging Face se model manifest verify ho raha hai..."
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) {
-                                            com.kayai.assistant.voice.KayaSttHuggingFaceDownloader.download(context) { p ->
-                                                scope.launch {
-                                                    kayaSttProgress = "${p.file}: ${p.completedFiles + 1}/${p.totalFiles} • ${formatSize(p.received)}/${formatSize(p.total)}"
-                                                }
-                                            }
-                                        }
-                                        kayaSttInstalled = true
-                                        kayaSttProgress = "KayaSTT installed • Offline ready."
-                                        status = "KayaSTT download aur checksum verification successful."
-                                    } catch (failure: Throwable) {
-                                        kayaSttProgress = failure.message ?: "KayaSTT download failed."
-                                        status = kayaSttProgress
-                                    } finally {
-                                        kayaSttDownloading = false
-                                    }
-                                }
-                            }
-                        },
-                        enabled = !kayaSttDownloading && !kayaSttInstalled,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(when { kayaSttDownloading -> "Downloading KayaSTT..."; kayaSttInstalled -> "KayaSTT Model Installed"; else -> "Download KayaSTT Model (~53.3 MB)" })
-                    }
-                    if (kayaSttProgress.isNotBlank()) {
-                        Text(kayaSttProgress, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                    }
                     GlassPill(label = "Google Gemini Cloud", accent = colors.primary, active = selectedStt == "gemini", onClick = {
                         selectedStt = "gemini"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
