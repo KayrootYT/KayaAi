@@ -66,7 +66,9 @@ class KayaSherpaAsr private constructor(
             val joiner = pathOf { it.contains("joiner") && it.endsWith(".onnx") }
             val single = files.firstOrNull {
                 val n = it.name.lowercase()
-                n.endsWith(".onnx") && !n.contains("encoder") && !n.contains("decoder") && !n.contains("joiner")
+                n.endsWith(".onnx") &&
+                    !n.contains("encoder") && !n.contains("decoder") && !n.contains("joiner") &&
+                    n !in setOf("preprocess.onnx", "encode.onnx", "uncached_decode.onnx", "cached_decode.onnx")
             }
             val configs = mutableListOf<OfflineModelConfig>()
             fun base() = OfflineModelConfig().apply {
