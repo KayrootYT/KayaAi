@@ -12,6 +12,7 @@ import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Result of a single voice command execution; [null] from a responder means "ignore utterance". */
@@ -483,7 +485,14 @@ class KayaSharedVoiceSession(
         activeJob?.cancel()
         activeJob = scope.launch {
             try {
-                val reply = responder(command)
+                val reply = try {
+                    withTimeout(COMMAND_TIMEOUT_MS) { responder(command) }
+                } catch (timeout: TimeoutCancellationException) {
+                    if (active && !released && core.isCurrent(turn) && core.state() == KayaVoiceState.THINKING) {
+                        failSession("AI jawab dene mein bahut der laga. Dobara mic tap karke try karo.")
+                    }
+                    return@launch
+                }
                 if (!active || released || !core.isCurrent(turn) || core.state() != KayaVoiceState.THINKING) {
                     return@launch
                 }
@@ -632,5 +641,6 @@ class KayaSharedVoiceSession(
         private const val RELISTEN_DELAY_MS = 140L
         private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
+        private const val COMMAND_TIMEOUT_MS = 90_000L
     }
 }
