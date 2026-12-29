@@ -398,9 +398,9 @@ class KayAiAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        runCatching { root.findAccessibilityNodeInfosByText(wanted).orEmpty() }.forEach { node ->
-            if (node != null) consider(node)
-        }
+        runCatching { root.findAccessibilityNodeInfosByText(wanted).orEmpty() }
+            .getOrDefault(emptyList())
+            .forEach { node -> if (node != null) consider(node) }
         if (best == null) {
             walkVisibleNodes(root) { node -> if (node.contentDescription?.toString()?.contains(wanted, true) == true) consider(node) }
         }
