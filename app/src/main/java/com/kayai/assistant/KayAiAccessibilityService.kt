@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 
 /**
  * Gives Kaya optional, user-enabled screen awareness and safe on-screen actions.
@@ -57,7 +58,15 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString().orEmpty()
-            val ignored = pkg.isBlank() || pkg == packageName ||
+            // Maya's service ignores IME/own/system windows; also skip by window type so a
+            // keyboard opening never invalidates the agent's current screen element ids.
+            val imeWindow = runCatching {
+                val windowId = event.windowId
+                windowId >= 0 && windows?.any {
+                    it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
+                } == true
+            }.getOrDefault(false)
+            val ignored = imeWindow || pkg.isBlank() || pkg == packageName ||
                 pkg == "com.android.systemui" || pkg.contains("inputmethod", ignoreCase = true) ||
                 pkg.endsWith(".ime", ignoreCase = true)
             if (!ignored) {
