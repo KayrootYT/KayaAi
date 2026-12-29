@@ -95,6 +95,66 @@ object FeatureAiService {
             }
         }
 
+        val pendingSkill = KayaSkillConfirmationGate.current()
+        if (pendingSkill != null) {
+            when (KayaSkillConfirmationGate.classify(cleanInput, pendingSkill)) {
+                KayaSkillConfirmationGate.Reply.CONFIRM -> {
+                    KayaSkillConfirmationGate.clear()
+                    coroutineContext.ensureActive()
+                    val skill = runCatching { LocalSkills.findSkillById(appContext, pendingSkill.skillId) }.getOrNull()
+                    val notes: List<String>
+                    val text: String
+                    if (skill == null || !skill.enabled) {
+                        notes = listOf("Skill ab enabled/available nahi hai, isliye action nahi chalaya.")
+                        text = "Ye skill ab enabled nahi hai, isliye action cancel kar diya."
+                    } else {
+                        onProgress("Confirmed skill action chala rahi hoon…")
+                        notes = KayAiActionEngine.executeAll(
+                            appContext,
+                            pendingSkill.actions,
+                            pendingSkill.userRequest,
+                            finishTask = true,
+                            activeSkill = skill,
+                            skillConfirmed = true,
+                        )
+                        text = if (notes.isEmpty()) "Ho gaya." else notes.joinToString(" ").take(1_200)
+                    }
+                    if (persistToChatStore) {
+                        val now = System.currentTimeMillis()
+                        runCatching {
+                            chatStore.append(StoredMessage(now, cleanInput, true, now))
+                            chatStore.append(StoredMessage(now + 1, text, false, now + 1))
+                        }
+                    }
+                    return KayaConversationReply(
+                        text = text,
+                        style = KayAiSpeechStyle.NEUTRAL,
+                        actionNotes = notes.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10),
+                        plan = plan,
+                        durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
+                    )
+                }
+                KayaSkillConfirmationGate.Reply.CANCEL -> {
+                    KayaSkillConfirmationGate.clear()
+                    val text = "Theek hai, cancel kar diya."
+                    if (persistToChatStore) {
+                        val now = System.currentTimeMillis()
+                        runCatching {
+                            chatStore.append(StoredMessage(now, cleanInput, true, now))
+                            chatStore.append(StoredMessage(now + 1, text, false, now + 1))
+                        }
+                    }
+                    return KayaConversationReply(
+                        text = text,
+                        style = KayAiSpeechStyle.NEUTRAL,
+                        plan = plan,
+                        durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
+                    )
+                }
+                else -> KayaSkillConfirmationGate.clear()
+            }
+        }
+
         onProgress("Soch rahi hoon…")
         val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory, onProgress)
         val taskKind = KayaTaskTemplates.kind(cleanInput)
@@ -118,13 +178,19 @@ object FeatureAiService {
         // must never run actions or persist chat turns for an interrupted/stale voice turn.
         coroutineContext.ensureActive()
         val actionParsed = KayAiActionEngine.parse(rawResponse)
+        val activeSkill = runCatching { LocalSkills.matchSkill(appContext, cleanInput) }.getOrNull()
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
         coroutineContext.ensureActive()
         val agentStartedAt = System.currentTimeMillis()
         var agentCycle = 1
         if (actionParsed.actions.isNotEmpty()) onProgress("Phone action chala rahi hoon…")
-        var actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput, finishTask = false)
+        var actionNotes = KayAiActionEngine.executeAll(
+            appContext, actionParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
+        )
+        val skillGatePending = activeSkill != null &&
+            KayaSkillConfirmationGate.pendingFor(cleanInput, activeSkill.id) != null
         while (
+            !skillGatePending &&
             KayaScreenTaskState.snapshot().status == "Running" &&
             KayaAgentLoop.shouldContinue(agentCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
         ) {
@@ -141,7 +207,9 @@ object FeatureAiService {
             val replanRaw = generateConversationResponseWithSources(appContext, replanHistory, onProgress).first
             val replanParsed = KayAiActionEngine.parse(replanRaw)
             if (replanParsed.actions.isEmpty()) break
-            actionNotes = actionNotes + KayAiActionEngine.executeAll(appContext, replanParsed.actions, cleanInput, finishTask = false)
+            actionNotes = actionNotes + KayAiActionEngine.executeAll(
+                appContext, replanParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
+            )
         }
         val loopStatus = KayaScreenTaskState.snapshot()
         if (loopStatus.status == "Running") {
@@ -152,7 +220,10 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.
-        var candidateText = KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
+        var candidateText = if (skillGatePending && activeSkill != null) {
+            "Skill '${activeSkill.name}' ko call, message, email ya delete jaisa step karna hai. " +
+                "Pehle confirm karo — \"haan\" bolo to main aage badhun, ya \"cancel\" bolo."
+        } else KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
         // Tool-using agent loop: after real phone actions run, feed the observations
         // back to the model so the user gets a completed final answer, not "wait".
         val hasProblemNotes = actionNotes.any { note ->
@@ -234,6 +305,7 @@ object FeatureAiService {
         val latestUserIndex = boundedHistory.indexOfLast { it.role == "user" }
         val runtime = KayAiAgentRuntime(appContext)
         val spokenText = if (latestUserIndex >= 0) boundedHistory[latestUserIndex].text else ""
+        val activeSkill = runCatching { LocalSkills.matchSkill(appContext, spokenText) }.getOrNull()
         val latestUserText = LocalSkills.expand(appContext, spokenText)
         val previousUserTexts = boundedHistory.dropLast(1).filter { it.role == "user" }.map { it.text }
         val liveSearchQuery = KayaWebSearch.contextualSearchQuery(previousUserTexts, latestUserText)
@@ -242,7 +314,7 @@ object FeatureAiService {
             // Fall through to key-less web search below instead of blocking the user.
         }
         val plan = KayAiAgentPlanner.plan(latestUserText)
-        val brainContext = runtime.buildSystemContext(latestUserText)
+        val brainContext = runtime.buildSystemContext(latestUserText, activeSkill)
         // Auto web search: latest/current questions (or location follow-ups to a live request)
         // search the internet key-lessly and ground the answer. Never answer current facts from guesses.
         val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research

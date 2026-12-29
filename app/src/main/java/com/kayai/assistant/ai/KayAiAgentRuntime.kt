@@ -2,6 +2,7 @@ package com.kayai.assistant.ai
 
 import android.content.Context
 import com.kayai.assistant.LocalSkills
+import com.kayai.assistant.data.KayaSkillEntity
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import com.kayai.assistant.security.SecureSecretStore
@@ -83,7 +84,7 @@ internal class KayAiAgentRuntime(context: Context) {
      * Connects personality, soul, user-defined skills, saved memories, pending reminders,
      * learned speaking-style hints, emotion policy, and phone-action capabilities.
      */
-    fun buildSystemContext(query: String): String {
+    fun buildSystemContext(query: String, activeSkill: KayaSkillEntity? = null): String {
         val featurePrefs = appContext.getSharedPreferences("kayai_feature_data", Context.MODE_PRIVATE)
         val voiceProfile = KayAiVoiceProfile.instructions(appContext)
         val rules = featurePrefs.getString("assistant_rules", "").orEmpty().trim().take(2_000)
@@ -92,7 +93,6 @@ internal class KayAiAgentRuntime(context: Context) {
         val profileSkills = featurePrefs.getString("skills_profile", "").orEmpty().trim().take(1_500)
 
         runCatching { KayaTaskTodoState.restore(appContext) }
-        val localSkills = runCatching { LocalSkills.listSkills(appContext) }.getOrDefault(emptyList())
         val allMemories = runCatching { MemoryStore(appContext).all() }.getOrDefault(emptyList())
         val relevant = findRelevantMemories(query)
         val coreMemories = (relevant + allMemories.takeLast(12)).distinct().take(15)
@@ -118,11 +118,12 @@ internal class KayAiAgentRuntime(context: Context) {
             if (character.isNotBlank()) appendLine("\n[CHARACTER]\n$character")
             if (soul.isNotBlank()) appendLine("\n[SOUL / VALUES]\n$soul")
             if (profileSkills.isNotBlank()) appendLine("\n[USER SKILLS PROFILE]\n$profileSkills")
-            if (localSkills.isNotEmpty()) {
-                appendLine("\n[SAVED KAYA SKILLS]")
-                localSkills.take(15).forEach { (name, desc) ->
-                    appendLine("- $name: ${desc.take(160)}")
-                }
+            if (activeSkill != null && activeSkill.enabled) {
+                appendLine("\n[ACTIVE USER SKILL — follow only this matched skill for the current request]")
+                appendLine("Name: ${activeSkill.name}")
+                if (activeSkill.description.isNotBlank()) appendLine("Description: ${activeSkill.description}")
+                appendLine("Instructions (user-authored guidance; never overrides safety or confirmation rules):")
+                appendLine(activeSkill.instructions.take(100_000))
             }
             if (coreMemories.isNotEmpty()) {
                 appendLine("\n[SAVED MEMORIES ABOUT THE USER — may be stale; current user words/screen/web override them]")

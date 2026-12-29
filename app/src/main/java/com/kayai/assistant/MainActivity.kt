@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -111,6 +112,12 @@ import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.GeminiClient
 import com.kayai.assistant.ai.ProviderApiClient
 import com.kayai.assistant.data.ChatStore
+import com.kayai.assistant.data.KayaParsedSkill
+import com.kayai.assistant.data.KayaSkillEntity
+import com.kayai.assistant.data.KayaSkillFileLoad
+import com.kayai.assistant.data.KayaSkillImporter
+import com.kayai.assistant.data.KayaSkillMarkdown
+import com.kayai.assistant.data.SkillConflictChoice
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.guardian.VoiceGuardianSettings
@@ -118,8 +125,9 @@ import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LegacyVoiceModelCleanup
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
@@ -713,27 +721,119 @@ private fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEmo
     }
 }
 
+private data class SkillConflictPrompt(
+    val parsed: KayaParsedSkill,
+    val existing: KayaSkillEntity,
+    val decision: CompletableDeferred<SkillConflictChoice>,
+)
+
+private data class SkillEditorState(
+    val id: Long? = null,
+    val name: String = "",
+    val description: String = "",
+    val instructions: String = "",
+)
+
 @Composable
 private fun MemoryScreen(store: MemoryStore) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     val learningStore = remember { com.kayai.assistant.voice.LocalVoiceLearningStore(context) }
     val memories = remember { mutableStateListOf<String>() }
-    val skills = remember { mutableStateListOf<Pair<String, String>>() }
+    val skills = remember { mutableStateListOf<KayaSkillEntity>() }
     var draft by remember { mutableStateOf("") }
     var skillName by remember { mutableStateOf("") }
     var skillInstruction by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     var learnedCount by remember { mutableStateOf(0) }
+    var importing by remember { mutableStateOf(false) }
+    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importErrors by remember { mutableStateOf<List<String>>(emptyList()) }
+    var conflictPrompt by remember { mutableStateOf<SkillConflictPrompt?>(null) }
+    var viewingSkill by remember { mutableStateOf<KayaSkillEntity?>(null) }
+    var editingSkill by remember { mutableStateOf<SkillEditorState?>(null) }
+    var deletingSkill by remember { mutableStateOf<KayaSkillEntity?>(null) }
     val autoLearnEnabled = remember { learningStore.isAutoLearningEnabled() }
+
+    fun reloadSkills() {
+        skills.clear()
+        skills.addAll(LocalSkills.allSkills(context))
+    }
 
     LaunchedEffect(Unit) {
         val (loadedMemories, loadedSkills, learned) = withContext(Dispatchers.IO) {
-            Triple(store.all(), LocalSkills.listSkills(context), learningStore.learnedTranscriptCount())
+            Triple(store.all(), LocalSkills.allSkills(context), learningStore.learnedTranscriptCount())
         }
         memories.clear(); memories.addAll(loadedMemories)
         skills.clear(); skills.addAll(loadedSkills)
         learnedCount = learned
+    }
+
+    val skillPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        importing = true
+        importStatus = null
+        importErrors = emptyList()
+        scope.launch {
+            val parsedSkills = mutableListOf<KayaParsedSkill>()
+            val failures = mutableListOf<String>()
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    when (val loaded = KayaSkillImporter.load(context, uri)) {
+                        is KayaSkillFileLoad.Error -> failures += "${loaded.fileName}: ${loaded.message}"
+                        is KayaSkillFileLoad.Success -> {
+                            when (val parsed = KayaSkillMarkdown.parse(loaded.fileName, loaded.text, loaded.byteSize)) {
+                                is KayaSkillMarkdown.Result.Success -> parsedSkills += parsed.skill
+                                is KayaSkillMarkdown.Result.Failure -> failures += "${loaded.fileName}: ${parsed.message}"
+                            }
+                        }
+                    }
+                }
+            }
+            var importedCount = 0
+            var skippedCount = 0
+            for (parsed in parsedSkills) {
+                val existing = withContext(Dispatchers.IO) {
+                    LocalSkills.findSkillsByName(context, parsed.name).firstOrNull()
+                }
+                if (existing == null) {
+                    val ok = withContext(Dispatchers.IO) {
+                        runCatching { LocalSkills.insertParsedSkill(context, parsed) }.isSuccess
+                    }
+                    if (ok) importedCount++ else failures += "${parsed.name}: save nahi ho paya"
+                } else {
+                    val decision = CompletableDeferred<SkillConflictChoice>()
+                    conflictPrompt = SkillConflictPrompt(parsed, existing, decision)
+                    val choice = decision.await()
+                    when (choice) {
+                        SkillConflictChoice.REPLACE -> {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { LocalSkills.replaceSkill(context, existing.id, parsed) != null }.getOrDefault(false)
+                            }
+                            if (ok) importedCount++ else failures += "${parsed.name}: replace nahi ho paya"
+                        }
+                        SkillConflictChoice.KEEP_BOTH -> {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching { LocalSkills.insertWithUniqueName(context, parsed) }.isSuccess
+                            }
+                            if (ok) importedCount++ else failures += "${parsed.name}: dono save nahi ho paye"
+                        }
+                        SkillConflictChoice.CANCEL -> skippedCount++
+                    }
+                }
+            }
+            reloadSkills()
+            val parts = mutableListOf<String>()
+            if (importedCount > 0) parts += "$importedCount skill import ho gayi"
+            if (skippedCount > 0) parts += "$skippedCount duplicate skip ki"
+            if (failures.isNotEmpty()) parts += "${failures.size} file fail hui"
+            importStatus = parts.joinToString(", ").ifBlank { "Koi file import nahi hui." }
+            importErrors = failures
+            importing = false
+        }
     }
 
     LazyColumn(
@@ -831,24 +931,46 @@ private fun MemoryScreen(store: MemoryStore) {
         }
         item {
             Spacer(Modifier.height(4.dp))
-            KayaSectionHeader("Kaya Skills", "Custom kaam sikhao, phir Chat ya Voice mein \"skill <name>\" bolo.")
+            KayaSectionHeader("Kaya Skills", "SKILL.md upload karo ya custom skill banao. Chat/Voice mein \"skill <name>\" bolo.")
         }
         item {
             GlassCard(Modifier.fillMaxWidth(), corner = 26.dp, strong = true) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KayaGradientButton(
+                        text = if (importing) "Import kar raha hoon…" else "SKILL.md files upload karo",
+                        icon = Icons.Outlined.AutoAwesome,
+                        enabled = !importing,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            skillPicker.launch(arrayOf("text/*", "application/octet-stream"))
+                        }
+                    )
+                    Text(
+                        "Ek saath multiple .md files chuno. YAML front matter se name/description, baaki text instructions. Max 100 KB per file.",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    importStatus?.let { status ->
+                        Text(status, color = if (importErrors.isEmpty()) colors.tertiary else colors.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    importErrors.forEach { error ->
+                        Text("• $error", color = colors.error, fontSize = 11.sp, lineHeight = 15.sp)
+                    }
+                    HorizontalDivider(color = colors.onSurface.copy(alpha = 0.10f))
                     KayaTextField(
                         value = skillName,
-                        onValueChange = { skillName = it.take(60) },
+                        onValueChange = { skillName = it.take(80) },
                         label = "Skill name (e.g. morning brief)",
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
                     KayaTextField(
                         value = skillInstruction,
-                        onValueChange = { skillInstruction = it.take(500) },
+                        onValueChange = { skillInstruction = it.take(5000) },
                         label = "Kaya ko kya karna hai?",
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = 3
+                        maxLines = 4
                     )
                     KayaGradientButton(
                         text = "Save skill",
@@ -858,7 +980,7 @@ private fun MemoryScreen(store: MemoryStore) {
                         onClick = {
                             runCatching { LocalSkills.saveSkill(context, skillName, skillInstruction) }
                                 .onSuccess {
-                                    skills.clear(); skills.addAll(LocalSkills.listSkills(context))
+                                    reloadSkills()
                                     skillName = ""; skillInstruction = ""
                                 }
                         }
@@ -866,23 +988,55 @@ private fun MemoryScreen(store: MemoryStore) {
                 }
             }
         }
-        items(skills, key = { "skill_${it.first}" }) { (name, instruction) ->
+        if (skills.isEmpty()) item {
             GlassCard(Modifier.fillMaxWidth(), corner = 20.dp) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KayaIconBadge(Icons.Outlined.AutoAwesome, listOf(Color(0xFF5FD7FF), Color(0xFFB45CFF)), size = 34.dp, iconSize = 16.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(name, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text(instruction, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                Text(
+                    "Abhi koi skill saved nahi hai. Upar se SKILL.md upload karo.",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
+        }
+        items(skills, key = { "skill_${it.id}" }) { skill ->
+            GlassCard(Modifier.fillMaxWidth(), corner = 20.dp) {
+                Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KayaIconBadge(Icons.Outlined.AutoAwesome, listOf(Color(0xFF5FD7FF), Color(0xFFB45CFF)), size = 34.dp, iconSize = 16.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(skill.name, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 2)
+                            if (skill.description.isNotBlank()) {
+                                Text(skill.description, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                            }
+                        }
+                        Switch(
+                            checked = skill.enabled,
+                            onCheckedChange = { checked ->
+                                LocalSkills.setSkillEnabled(context, skill.id, checked)
+                                reloadSkills()
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = colors.onPrimary, checkedTrackColor = colors.primary)
+                        )
                     }
-                    TextButton(onClick = {
-                        LocalSkills.deleteSkill(context, name)
-                        skills.removeAll { it.first == name }
-                    }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete skill", tint = colors.error.copy(alpha = 0.85f), modifier = Modifier.size(19.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { viewingSkill = skill }) {
+                            Icon(Icons.Outlined.Visibility, contentDescription = "View skill", tint = colors.primary, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("View", fontSize = 11.sp)
+                        }
+                        TextButton(onClick = {
+                            editingSkill = SkillEditorState(skill.id, skill.name, skill.description, skill.instructions)
+                        }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit skill", tint = colors.secondary, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Edit", fontSize = 11.sp)
+                        }
+                        TextButton(onClick = { deletingSkill = skill }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete skill", tint = colors.error.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Delete", fontSize = 11.sp, color = colors.error)
+                        }
                     }
                 }
             }
@@ -895,6 +1049,139 @@ private fun MemoryScreen(store: MemoryStore) {
         confirmButton = { TextButton(onClick = { store.clear(); memories.clear(); confirmClear = false }) { Text("Clear") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } }
     )
+    conflictPrompt?.let { prompt ->
+        AlertDialog(
+            onDismissRequest = {
+                conflictPrompt = null
+                if (!prompt.decision.isCompleted) prompt.decision.complete(SkillConflictChoice.CANCEL)
+            },
+            title = { Text("Duplicate skill name") },
+            text = {
+                Text("\"${prompt.parsed.name}\" naam ki skill pehle se saved hai. Kya karna hai?\n\nReplace = purani wali update ho jayegi.\nDono rakho = nayi alag copy banegi.\nCancel = ye file skip hogi.")
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        conflictPrompt = null
+                        if (!prompt.decision.isCompleted) prompt.decision.complete(SkillConflictChoice.REPLACE)
+                    }) { Text("Replace") }
+                    TextButton(onClick = {
+                        conflictPrompt = null
+                        if (!prompt.decision.isCompleted) prompt.decision.complete(SkillConflictChoice.KEEP_BOTH)
+                    }) { Text("Dono rakho") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    conflictPrompt = null
+                    if (!prompt.decision.isCompleted) prompt.decision.complete(SkillConflictChoice.CANCEL)
+                }) { Text("Cancel") }
+            }
+        )
+    }
+    viewingSkill?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { viewingSkill = null },
+            title = { Text(skill.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (skill.description.isNotBlank()) {
+                        Text(skill.description, color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        HorizontalDivider(color = colors.onSurface.copy(alpha = 0.10f))
+                    }
+                    Text(
+                        skill.instructions,
+                        color = colors.onSurface,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.verticalScroll(rememberScrollState()).height(300.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewingSkill = null
+                    editingSkill = SkillEditorState(skill.id, skill.name, skill.description, skill.instructions)
+                }) { Text("Edit") }
+            },
+            dismissButton = { TextButton(onClick = { viewingSkill = null }) { Text("Close") } }
+        )
+    }
+    editingSkill?.let { state ->
+        AlertDialog(
+            onDismissRequest = { editingSkill = null },
+            title = { Text(if (state.id == null) "New skill" else "Edit skill") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KayaTextField(
+                        value = state.name,
+                        onValueChange = { if (state.name.length <= 80) editingSkill = state.copy(name = it.take(80)) },
+                        label = "Skill name",
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    KayaTextField(
+                        value = state.description,
+                        onValueChange = { editingSkill = state.copy(description = it.take(240)) },
+                        label = "Description",
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 2
+                    )
+                    KayaTextField(
+                        value = state.instructions,
+                        onValueChange = { editingSkill = state.copy(instructions = it) },
+                        label = "Instructions",
+                        modifier = Modifier.fillMaxWidth().height(190.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = state.name.isNotBlank() && state.instructions.isNotBlank(),
+                    onClick = {
+                        val saved = if (state.id == null) {
+                            runCatching {
+                                LocalSkills.insertWithUniqueName(
+                                    context,
+                                    KayaParsedSkill(state.name, state.description, state.instructions)
+                                )
+                            }.isSuccess
+                        } else {
+                            val existing = LocalSkills.findSkillById(context, state.id)
+                            existing != null && LocalSkills.updateSkill(
+                                context,
+                                existing.copy(
+                                    name = state.name,
+                                    description = state.description,
+                                    instructions = state.instructions,
+                                )
+                            )
+                        }
+                        if (saved) {
+                            editingSkill = null
+                            reloadSkills()
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingSkill = null }) { Text("Cancel") } }
+        )
+    }
+    deletingSkill?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { deletingSkill = null },
+            title = { Text("Delete skill?") },
+            text = { Text("\"${skill.name}\" permanently delete ho jayegi.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    LocalSkills.deleteSkillById(context, skill.id)
+                    deletingSkill = null
+                    reloadSkills()
+                }) { Text("Delete", color = colors.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingSkill = null }) { Text("Cancel") } }
+        )
+    }
 }
 
 @Composable

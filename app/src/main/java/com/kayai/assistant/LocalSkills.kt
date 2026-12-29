@@ -1,13 +1,18 @@
 package com.kayai.assistant
 
 import android.content.Context
+import com.kayai.assistant.data.KayaParsedSkill
+import com.kayai.assistant.data.KayaSkillDatabase
+import com.kayai.assistant.data.KayaSkillEntity
+import com.kayai.assistant.data.KayaSkillMatcher
 import com.kayai.assistant.data.MemoryStore
+import com.kayai.assistant.data.SkillConflictChoice
 import com.kayai.assistant.notifications.NotificationEventStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import com.kayai.assistant.security.SecureSecretStore
 import org.json.JSONArray
 
-/** On-device skills that answer without calling any AI provider. Returns null when not matched. */
+/** On-device skills backed by Room. Also keeps legacy voice/text skill commands working. */
 internal object LocalSkills {
     private val remember = Regex("^(?:yaad rakho|yaad rakhna|remember that)\\s+(.+)$", RegexOption.IGNORE_CASE)
     private val reminder = Regex("^(\\d{1,4})\\s+(minute|min|ghante|ghanta)s?\\s+(?:baad|me|mein)\\s+yaad\\s+dila(?:o|na| dena)\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -16,33 +21,185 @@ internal object LocalSkills {
     private val daily = Regex("^roz\\s+(\\d{1,2})\\s+baje\\s+digest$", RegexOption.IGNORE_CASE)
     const val DIGEST = "Morning digest"
 
-    private fun skills(context: Context) = context.getSharedPreferences("kayai_skills", Context.MODE_PRIVATE)
+    private const val OLD_SKILLS_PREFS = "kayai_skills"
+    private const val ROOM_MIGRATION_PREFS = "kayai_skills_room"
+    private const val ROOM_MIGRATION_DONE = "migrated_v1"
 
+    private fun dao(context: Context) = KayaSkillDatabase.get(context).skillDao()
+
+    /** One-time copy of skills saved in SharedPreferences by older app versions. */
+    private fun ensureMigrated(context: Context) {
+        val app = context.applicationContext
+        val roomPrefs = app.getSharedPreferences(ROOM_MIGRATION_PREFS, Context.MODE_PRIVATE)
+        if (roomPrefs.getBoolean(ROOM_MIGRATION_DONE, false)) return
+        synchronized(this) {
+            if (roomPrefs.getBoolean(ROOM_MIGRATION_DONE, false)) return
+            val old = app.getSharedPreferences(OLD_SKILLS_PREFS, Context.MODE_PRIVATE).all
+            val now = System.currentTimeMillis()
+            var offset = 0L
+            old.forEach { (rawName, rawValue) ->
+                val name = rawName.trim().take(80)
+                val instruction = (rawValue as? String).orEmpty().trim().take(100_000)
+                if (name.isNotBlank() && instruction.isNotBlank()) {
+                    val existing = dao(app).findByName(name)
+                    if (existing.isEmpty()) {
+                        dao(app).insert(
+                            KayaSkillEntity(
+                                name = name,
+                                description = "Saved skill",
+                                instructions = instruction,
+                                enabled = true,
+                                createdAt = now + offset,
+                                updatedAt = now + offset,
+                            )
+                        )
+                        offset++
+                    }
+                }
+            }
+            roomPrefs.edit().putBoolean(ROOM_MIGRATION_DONE, true).apply()
+        }
+    }
+
+    fun allSkills(context: Context): List<KayaSkillEntity> {
+        ensureMigrated(context)
+        return dao(context).getAll()
+    }
+
+    /** Enabled skills as name -> instructions (used by older callers). */
     fun listSkills(context: Context): List<Pair<String, String>> =
-        skills(context).all.entries
-            .mapNotNull { (k, v) -> (v as? String)?.takeIf { it.isNotBlank() }?.let { k to it } }
-            .sortedBy { it.first }
+        allSkills(context).filter { it.enabled }.map { it.name to it.instructions }
 
-    fun saveSkill(context: Context, name: String, instruction: String) {
-        val cleanName = name.trim().lowercase().take(60)
-        val cleanInstruction = instruction.trim().take(1_000)
+    fun findSkillsByName(context: Context, name: String): List<KayaSkillEntity> {
+        ensureMigrated(context)
+        val clean = name.trim()
+        if (clean.isBlank()) return emptyList()
+        return dao(context).findByName(clean)
+    }
+
+    fun findSkillById(context: Context, id: Long): KayaSkillEntity? {
+        ensureMigrated(context)
+        return dao(context).findById(id)
+    }
+
+    fun insertParsedSkill(context: Context, parsed: KayaParsedSkill): KayaSkillEntity {
+        ensureMigrated(context)
+        val now = System.currentTimeMillis()
+        val entity = KayaSkillEntity(
+            name = parsed.name.trim().take(80),
+            description = parsed.description.trim().take(240),
+            instructions = parsed.instructions.trim().take(100_000),
+            enabled = true,
+            createdAt = now,
+            updatedAt = now,
+        )
+        val id = dao(context).insert(entity)
+        return entity.copy(id = id)
+    }
+
+    /** Gives a duplicate name a new suffix instead of ever overwriting an older skill. */
+    fun insertWithUniqueName(context: Context, parsed: KayaParsedSkill): KayaSkillEntity {
+        val unique = uniqueName(context, parsed.name)
+        return insertParsedSkill(context, parsed.copy(name = unique))
+    }
+
+    fun replaceSkill(context: Context, existingId: Long, parsed: KayaParsedSkill): KayaSkillEntity? {
+        ensureMigrated(context)
+        val existing = dao(context).findById(existingId) ?: return null
+        val updated = existing.copy(
+            name = parsed.name.trim().take(80),
+            description = parsed.description.trim().take(240),
+            instructions = parsed.instructions.trim().take(100_000),
+            enabled = true,
+            updatedAt = System.currentTimeMillis(),
+        )
+        dao(context).update(updated)
+        return updated
+    }
+
+    /**
+     * Applies an upload/manual-save conflict choice. No existing row is touched
+     * unless the user explicitly chose Replace.
+     */
+    fun importWithConflictChoice(
+        context: Context,
+        parsed: KayaParsedSkill,
+        existing: KayaSkillEntity?,
+        choice: SkillConflictChoice,
+    ): KayaSkillEntity? {
+        return when (choice) {
+            SkillConflictChoice.REPLACE -> if (existing != null) replaceSkill(context, existing.id, parsed)
+                else insertParsedSkill(context, parsed)
+            SkillConflictChoice.KEEP_BOTH -> insertWithUniqueName(context, parsed)
+            SkillConflictChoice.CANCEL -> null
+        }
+    }
+
+    fun updateSkill(context: Context, skill: KayaSkillEntity): Boolean {
+        ensureMigrated(context)
+        val cleanName = skill.name.trim().take(80)
+        val cleanInstruction = skill.instructions.trim().take(100_000)
+        if (cleanName.isBlank() || cleanInstruction.isBlank()) return false
+        return dao(context).update(
+            skill.copy(
+                name = cleanName,
+                description = skill.description.trim().take(240),
+                instructions = cleanInstruction,
+                updatedAt = System.currentTimeMillis(),
+            )
+        ) > 0
+    }
+
+    fun setSkillEnabled(context: Context, id: Long, enabled: Boolean) {
+        ensureMigrated(context)
+        val existing = dao(context).findById(id) ?: return
+        if (existing.enabled != enabled) {
+            dao(context).update(existing.copy(enabled = enabled, updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    private fun uniqueName(context: Context, requested: String): String {
+        val base = requested.trim().ifBlank { "Untitled skill" }.take(80)
+        if (findSkillsByName(context, base).isEmpty()) return base
+        val stem = base.take(68)
+        for (index in 2..999) {
+            val candidate = "$stem ($index)"
+            if (findSkillsByName(context, candidate).isEmpty()) return candidate
+        }
+        return "$stem (${System.currentTimeMillis() % 100000})"
+    }
+
+    /** Legacy/manual save: never overwrites an existing same-named skill. */
+    fun saveSkill(context: Context, name: String, instruction: String): String {
+        val cleanName = name.trim().take(80)
+        val cleanInstruction = instruction.trim().take(100_000)
         require(cleanName.isNotBlank() && cleanInstruction.isNotBlank()) { "Skill name and instruction required." }
-        skills(context).edit().putString(cleanName, cleanInstruction).apply()
+        val saved = insertWithUniqueName(
+            context,
+            KayaParsedSkill(cleanName, "Custom skill", cleanInstruction),
+        )
+        return saved.name
     }
 
     fun deleteSkill(context: Context, name: String) {
-        skills(context).edit().remove(name.trim().lowercase()).apply()
+        findSkillsByName(context, name).forEach { dao(context).deleteById(it.id) }
     }
 
-    /** Turns "skill <name>" and "research <topic>" into the full AI request. */
+    fun deleteSkillById(context: Context, id: Long) {
+        ensureMigrated(context)
+        dao(context).deleteById(id)
+    }
+
+    /** Returns the single enabled skill matching an explicit "skill <name>" or the request text. */
+    fun matchSkill(context: Context, request: String): KayaSkillEntity? =
+        runCatching { KayaSkillMatcher.match(allSkills(context), request) }.getOrNull()
+
+    /** Turns "research <topic>" into the full AI request. Skill context is attached separately. */
     fun expand(context: Context, text: String): String {
         val clean = text.trim().trimEnd('.', '!', '?', '।')
         if (clean.startsWith("research ", true)) {
             return "Research this on the web in detail (a long answer is wanted). Compare several sources, " +
                 "name them, and say what is uncertain: " + clean.substring(9)
-        }
-        if (clean.startsWith("skill ", true)) {
-            return skills(context).getString(clean.substring(6).lowercase(), null) ?: text
         }
         return text
     }
@@ -97,8 +254,8 @@ internal object LocalSkills {
         newSkill.matchEntire(text)?.let {
             val (name, prompt) = it.destructured
             return runCatching {
-                saveSkill(context, name, prompt)
-                "Skill save ho gaya. Chalane ke liye boliye: skill ${name.trim().lowercase()}"
+                val savedName = saveSkill(context, name, prompt)
+                "Skill save ho gaya: ${savedName}. Chalane ke liye boliye: skill ${savedName.lowercase()}"
             }.getOrElse { error ->
                 "Skill save nahi hua: ${error.message ?: "invalid skill"}"
             }
@@ -125,6 +282,10 @@ internal object LocalSkills {
         return when (text.lowercase()) {
             "meri yaadein", "what do you remember" ->
                 MemoryStore(context).all().takeLast(10).joinToString("\n").ifBlank { "Abhi koi memory saved nahi hai." }
+            "meri skills", "my skills", "kaya skills" ->
+                allSkills(context).joinToString("\n") { skill ->
+                    "${if (skill.enabled) "ON" else "OFF"} - ${skill.name}: ${skill.description}"
+                }.ifBlank { "Abhi koi skill saved nahi hai." }
             "mere reminders" ->
                 ReminderScheduler.all(context).joinToString("\n") { it.title }.ifBlank { "Koi reminder pending nahi hai." }
             "usage report" -> report(context)

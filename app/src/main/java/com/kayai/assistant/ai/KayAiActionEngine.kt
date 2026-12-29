@@ -4,6 +4,8 @@ import android.content.Context
 import com.kayai.assistant.LocalSkills
 import com.kayai.assistant.PhoneActionDispatcher
 import com.kayai.assistant.PhoneControl
+import com.kayai.assistant.data.KayaSkillEntity
+import com.kayai.assistant.data.KayaSkillSafety
 import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.reminders.ReminderScheduler
 
@@ -61,6 +63,7 @@ object KayAiActionEngine {
         - For SEND_WHATSAPP / SEND_SMS / CALL, briefly confirm in natural speech that you are opening or asking confirmation before sending.
         - Save only genuinely useful, lasting facts with REMEMBER; do not save transient chat noise or secrets/passwords.
         - For 3+ step tasks, emit a TODO plan first and update statuses as steps finish. Mark completed only after real verification.
+        - When an uploaded user skill is active and its instructions involve call, message, email, delete or another external action, ask the user for explicit confirmation before emitting action tags for that work.
     """.trimIndent()
 
     fun parse(response: String): KayAiActionParseResult {
@@ -79,8 +82,21 @@ object KayAiActionEngine {
         actions: List<KayAiActionCommand>,
         userRequest: String = "",
         finishTask: Boolean = true,
+        activeSkill: KayaSkillEntity? = null,
+        skillConfirmed: Boolean = false,
     ): List<String> {
         if (actions.isEmpty()) return emptyList()
+        if (activeSkill != null && !skillConfirmed &&
+            KayaSkillSafety.actionsNeedConfirmation(activeSkill, actions.map { it.type })
+        ) {
+            KayaSkillConfirmationGate.remember(activeSkill, userRequest, actions)
+            return emptyList()
+        }
+        val authorizationText = if (activeSkill == null) {
+            userRequest
+        } else {
+            userRequest + "\n" + activeSkill.name + "\n" + activeSkill.description + "\n" + activeSkill.instructions
+        }
         val notes = mutableListOf<String>()
         KayaScreenTaskState.start(userRequest, actions.size)
         KayaScreenTaskState.persist(context)
@@ -95,7 +111,7 @@ object KayAiActionEngine {
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
             KayaScreenTaskState.persist(context)
             com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
-            if (!isAuthorizedByUser(action, userRequest)) {
+            if (!isAuthorizedByUser(action, authorizationText)) {
                 rejectedCount++
                 completed = false
                 continue
@@ -406,8 +422,8 @@ object KayAiActionEngine {
                         val name = action.payload.substringBefore("|").trim()
                         val instruction = action.payload.substringAfter("|", "").trim()
                         if (name.isNotBlank() && instruction.isNotBlank()) {
-                            LocalSkills.saveSkill(context, name, instruction)
-                            notes += "Naya skill seekh liya: $name"
+                            val savedName = LocalSkills.saveSkill(context, name, instruction)
+                            notes += "Naya skill seekh liya: $savedName"
                         }
                     }
                 }
