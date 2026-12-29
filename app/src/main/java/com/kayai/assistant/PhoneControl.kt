@@ -37,6 +37,27 @@ internal object PhoneControl {
     private val hindiWa = Regex("^$WA\\s+(?:पे|पर|pe|par)\\s+(?:(?:मेरा|मेरे|mera|mere)\\s+(?:दोस्त|dost)\\s+(?:है\\s+|hai\\s+)?)?(.+?)\\s+(?:को|ko|उसको|usko)\\s+(?:(?:message|मैसेज)\\s+(?:कर\\s*(?:दे|दो)|karo|kar de|kar do)[,\\s]+)?(.+?)(?:\\s+(?:लिख\\s*(?:के|कर)|likh ?ke))?(?:\\s+(?:भेज\\s*(?:दे|दो)|भेजो|bhej de|bhej do|bhejo))?$", RegexOption.IGNORE_CASE)
     private val playRe = Regex("^(?:(?:youtube|यूट्यूब)\\s+(?:पे|पर|में|pe|par|me)\\s+)?(.*?)\\s*(?:प्ले\\s*कर(?:\\s*(?:दो|दे))?|play\\s*(?:karo|kar do|kar de)|चलाओ|चला\\s*(?:दो|दे)|chalao|baja do|बजाओ|बजा\\s*(?:दो|दे)|lagao|लगाओ|लगा\\s*(?:दो|दे)|dikhao|दिखाओ)$", RegexOption.IGNORE_CASE)
 
+    /**
+     * Extracts the song/search phrase from a compound sentence like
+     * "youtube kholo aur gana play karo" or "youtube open karke arijit singh ka gana chalao".
+     */
+    internal fun songQueryFromCompoundCommand(raw: String): String {
+        var text = raw.lowercase()
+        val filler = listOf(
+            "youtube", "यूट्यूब", "युट्यूब", "yt",
+            "kholo", "khol", "khol kar", "kholke", "open", "karke", "karke", "karo", "kar do", "kar de",
+            "chalu", "start", "launch", "aur", "or", "and", "phir", "fir", "then",
+            "usme", "usmein", "us par", "uspe", "me", "mein", "pe", "par",
+            "play", "chalao", "chala do", "chala", "baja do", "bajao", "baja", "bajaao", "lagao", "laga do",
+            "gaana", "gana", "गाना", "सॉन्ग", "song", "songs", "video", "वीडियो", "music", "म्यूजिक",
+            "koi", "kuch", "please", "zara", "jara", "hey", "ok", "kaya"
+        ).sortedByDescending { it.length }
+        filler.forEach { word ->
+            text = text.replace(Regex("(?<![a-z0-9])" + Regex.escape(word) + "(?![a-z0-9])"), " ")
+        }
+        return text.replace(Regex("\\s+"), " ").trim().trim('-', ',', '.', '!', '?', '।')
+    }
+
     fun hasPendingConfirmation(): Boolean {
         val p = pending ?: return false
         val age = System.currentTimeMillis() - p.at
@@ -151,9 +172,20 @@ internal object PhoneControl {
         // Support English "play X on youtube" too.
         Regex("^(?:play|search|chalao)\\s+(.+?)\\s+(?:on|in)\\s+(?:youtube|यूट्यूब)$", RegexOption.IGNORE_CASE)
             .matchEntire(trimmed)?.let { return play(context, it.groupValues[1], preferYouTube = true) }
+        // Compound request: "YouTube kholo aur gana play karo" / "open youtube and play arijit singh".
+        // Strip the open/play wrapper so only the song/search phrase remains instead of
+        // searching YouTube for the literal command words.
+        val hasOpenIntent = listOf("khol", "open", "chalu", "start", "launch", "खोल", "चालू").any { it in lowerTrimmed }
         playRe.matchEntire(trimmed)?.let { m ->
-            val song = hasYouTubeWord || listOf("गाना", "सॉन्ग", "song", "gana", "gaana", "video", "वीडियो").any { it in lowerTrimmed }
-            if (song) return play(context, m.groupValues[1].ifBlank { "hindi songs" }, preferYouTube = hasYouTubeWord)
+            val songWord = listOf("गाना", "सॉन्ग", "song", "gana", "gaana", "video", "वीडियो", "music", "म्यूजिक").any { it in lowerTrimmed }
+            val playIntent = songWord || listOf("play", "chalao", "bajao", "baja do", "chala do", "baja", "बजाओ", "चलाओ", "प्ले").any { it in lowerTrimmed }
+            if (playIntent) {
+                val rawQuery = m.groupValues[1]
+                val cleaned = if (hasYouTubeWord && hasOpenIntent) {
+                    songQueryFromCompoundCommand(rawQuery)
+                } else rawQuery.trim()
+                return play(context, cleaned.ifBlank { "hindi songs" }, preferYouTube = hasYouTubeWord)
+            }
         }
         callRe.firstNotNullOfOrNull { it.matchEntire(input) }?.let { return call(context, it.groupValues[1]) }
         smsRe.firstNotNullOfOrNull { it.matchEntire(input) }?.let { return ask(context, it.groupValues[1], it.groupValues[2], "SMS", ::sendSms) }

@@ -219,8 +219,24 @@ private fun KayAiApp() {
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
     LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 
-    // Automatically activate floating Kaya overlay when leaving the app (if enabled & permitted),
-    // and cleanly stop it when returning so the in-app mic never clashes with the overlay mic.
+    // An active live-voice turn keeps running when another app opens (e.g. YouTube).
+    // A microphone-type foreground service keeps Android from muting capture in background,
+    // while the same in-app session continues seamlessly (no stop + second mic loop).
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+        val activity = context as? android.app.Activity
+        if (activity?.isChangingConfigurations == true) return@LifecycleEventEffect
+        val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (KayaLiveSessionState.inAppLive && hasMic && !MayaOverlayService.isRunning) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, MayaOverlayService::class.java).setAction(MayaOverlayService.ACTION_CONTINUE_LIVE)
+                )
+            }
+        }
+    }
+    // Idle background overlay still activates when leaving the app (if enabled & permitted),
+    // but never replaces an active live-voice session.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         val activity = context as? android.app.Activity
         if (activity?.isChangingConfigurations == true) return@LifecycleEventEffect
@@ -228,14 +244,25 @@ private fun KayAiApp() {
             .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
         val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasOverlay = android.provider.Settings.canDrawOverlays(context)
+        if (KayaLiveSessionState.inAppLive) {
+            if (hasMic && !MayaOverlayService.isRunning) {
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, MayaOverlayService::class.java).setAction(MayaOverlayService.ACTION_CONTINUE_LIVE)
+                    )
+                }
+            }
+            return@LifecycleEventEffect
+        }
         if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !MayaOverlayService.isRunning) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, MayaOverlayService::class.java))
             }
         }
     }
-    // The overlay exists only while the app is background/minimized.
-    // Returning to any screen in this app stops it immediately.
+    // Returning to Kaya stops only the background keep-alive/overlay service;
+    // the in-app live session itself stays active without any gap.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         if (MayaOverlayService.isRunning) {
             runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }

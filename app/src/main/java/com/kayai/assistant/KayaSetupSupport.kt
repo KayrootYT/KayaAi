@@ -182,3 +182,13 @@ internal object KayaShortcuts {
         }
     }
 }
+
+/**
+ * Tracks the in-app KayaSharedVoiceSession so opening another app (YouTube, Maps, etc.)
+ * can continue the same live turn in the background instead of stopping the microphone
+ * and starting a second competing session.
+ */
+internal object KayaLiveSessionState {
+    @Volatile var inAppLive: Boolean = false
+    @Volatile var session: com.kayai.assistant.voice.KayaSharedVoiceSession? = null
+}

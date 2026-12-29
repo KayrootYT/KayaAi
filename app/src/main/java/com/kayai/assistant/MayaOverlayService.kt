@@ -54,6 +54,7 @@ class MayaOverlayService : Service() {
     private var lastReplyEmotion = KayAiEmotion.NEUTRAL
     private var overlayState = OverlayState.IDLE
     private var lastNotificationKey = ""
+    private var isContinuation = false
     private val hideCaption = Runnable { captionView?.visibility = View.GONE }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,7 +75,42 @@ class MayaOverlayService : Service() {
             return START_STICKY
         }
         if (intent?.action == STOP) {
+            if (isContinuation) {
+                KayaLiveSessionState.session?.stop()
+                KayaLiveSessionState.inAppLive = false
+                isContinuation = false
+            }
             stopOverlay()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_CONTINUE_LIVE) {
+            // Keep the already-running in-app voice session alive in the background.
+            // Never create a second KayaSharedVoiceSession here: that would clash for the mic.
+            if (container != null || session != null) return START_STICKY
+            isContinuation = true
+            isRunning = true
+            val channelName = "maya_overlay"
+            if (Build.VERSION.SDK_INT >= 26) {
+                getSystemService(NotificationManager::class.java)
+                    .createNotificationChannel(NotificationChannel(channelName, "Kaya background overlay", NotificationManager.IMPORTANCE_LOW))
+            }
+            val note = buildOverlayNotification("Kaya live hai", "Voice session background me chal rahi hai", showApprove = false)
+            val foregroundOk = runCatching {
+                if (Build.VERSION.SDK_INT >= 30) startForeground(7, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                else startForeground(7, note)
+            }.isSuccess
+            if (!foregroundOk) {
+                isContinuation = false
+                isRunning = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            runCatching {
+                wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KayaAi:VoiceOverlay")
+                    .apply { setReferenceCounted(false); acquire() }
+            }
+            lastNotificationKey = ""
             return START_NOT_STICKY
         }
         val prefs = getSharedPreferences(OVERLAY_PREFS, MODE_PRIVATE)
@@ -611,6 +647,7 @@ class MayaOverlayService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        isContinuation = false
         main.removeCallbacksAndMessages(null)
         runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
         wakeLock = null
@@ -766,6 +803,7 @@ class MayaOverlayService : Service() {
 
     companion object {
         const val STOP = "com.kayai.assistant.OVERLAY_STOP"
+        const val ACTION_CONTINUE_LIVE = "com.kayai.assistant.CONTINUE_LIVE"
         const val APPROVE_TASK = "com.kayai.assistant.OVERLAY_APPROVE_TASK"
         const val OVERLAY_PREFS = "kayai_overlay_prefs"
         const val KEY_AUTO_ON_BACKGROUND = "auto_on_background"

@@ -68,6 +68,13 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             onState = { newState ->
                 state = newState
                 if (newState != KayaVoiceState.ERROR) errorText = null
+                KayaLiveSessionState.inAppLive = when (newState) {
+                    KayaVoiceState.LISTENING,
+                    KayaVoiceState.THINKING,
+                    KayaVoiceState.SPEAKING,
+                    KayaVoiceState.INTERRUPTED -> true
+                    else -> KayaLiveSessionState.session?.isActive() == true
+                }
             },
             onRecognized = { text ->
                 heard = text
@@ -138,20 +145,13 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     }
 
     DisposableEffect(session) {
-        onDispose { session.release() }
-    }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        // When the app leaves the foreground (Home button, or a voice command opens an app like
-        // YouTube), MainActivity starts the floating MayaOverlayService. Stop this in-app session
-        // first so the overlay's own mic/TTS loop does not clash with it.
-        val activity = context as? android.app.Activity
-        if (activity?.isChangingConfigurations == true) return@LifecycleEventEffect
-        val autoOverlay = context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE)
-            .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
-        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val hasOverlay = android.provider.Settings.canDrawOverlays(context)
-        if (autoOverlay && hasMic && hasOverlay) {
-            session.stop()
+        KayaLiveSessionState.session = session
+        onDispose {
+            if (KayaLiveSessionState.session === session) {
+                KayaLiveSessionState.session = null
+                KayaLiveSessionState.inAppLive = false
+            }
+            session.release()
         }
     }
 
