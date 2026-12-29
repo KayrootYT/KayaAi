@@ -65,7 +65,7 @@ internal class KayaApexAvatarHandle {
  * The scene renders the particle/topographic Apex avatar fully offline (no remote assets).
  */
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-private class ApexAvatarWebView(context: Context) : WebView(context) {
+internal class ApexAvatarWebView(context: Context) : WebView(context) {
     private var pageReady = false
     private var desiredMode = "idle"
     private var desiredLevel = 0f
