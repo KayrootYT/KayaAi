@@ -398,7 +398,11 @@ private fun WelcomePage(onNext: () -> Unit) {
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(76.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.fillMaxWidth().height(76.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             AnimatedVisibility(visible = opened, enter = fadeIn(tween(400)) + slideInHorizontally(tween(400)) { 22 }) {
                 KayaOnboardingPill("Aage badho", onClick = onNext)
             }
