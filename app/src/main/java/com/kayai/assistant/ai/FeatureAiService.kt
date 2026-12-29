@@ -144,8 +144,13 @@ object FeatureAiService {
         var candidateText = KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
         // Tool-using agent loop: after real phone actions run, feed the observations
         // back to the model so the user gets a completed final answer, not "wait".
+        val hasProblemNotes = actionNotes.any { note ->
+            val lower = note.lowercase()
+            lower.contains("nahi") || lower.contains("fail") || lower.contains("blocked") ||
+                lower.contains("off hai") || lower.contains("safe/clear") || lower.contains("invalid")
+        }
         if (actionNotes.isNotEmpty() &&
-            (candidateText.isBlank() || KayaPersonaTracker.isProgressOnly(candidateText))
+            (candidateText.isBlank() || KayaPersonaTracker.isProgressOnly(candidateText) || hasProblemNotes)
         ) {
             onProgress("Final answer taiyaar kar rahi hoon…")
             val observed = completeWithObservation(
@@ -187,7 +192,7 @@ object FeatureAiService {
         return KayaConversationReply(
             text = finalText,
             style = personaStyle,
-            actionNotes = actionNotes,
+            actionNotes = actionNotes.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10),
             plan = plan,
             durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
             webSources = webSources
@@ -329,7 +334,9 @@ object FeatureAiService {
             "user",
             "Phone/tool results (real observations from just now):\n${observation.take(2_500)}\n\n" +
                 "Ab user ko seedha final answer do jo in results par based ho. " +
-                "Progress narration ('wait', 'check karke batata hoon'), action tags ya tags mat likho."
+                "Jo steps sach mein hue unhi ko confirm karo; jo fail/reject/block hua use saaf batao — " +
+                "jhoothi success claim mat karo. Progress narration ('wait', 'check karke batata hoon'), " +
+                "action tags ya tags mat likho."
         )
         return try {
             callProvider(provider, key, preferences, turns, webSearch = false).trim()

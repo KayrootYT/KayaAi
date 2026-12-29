@@ -82,6 +82,7 @@ object KayAiActionEngine {
         KayaScreenTaskState.start(userRequest, actions.size)
         KayaScreenTaskState.persist(context)
         var completed = true
+        var rejectedCount = 0
         for ((index, action) in actions.withIndex()) {
             KayaScreenTaskState.awaitIfPaused()
             if (KayaScreenTaskState.cancelled) {
@@ -92,7 +93,7 @@ object KayAiActionEngine {
             KayaScreenTaskState.persist(context)
             com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
             if (!isAuthorizedByUser(action, userRequest)) {
-                notes += "Maine is action ko nahi chalaya, kyunki user request mein iska clear instruction nahi tha."
+                rejectedCount++
                 completed = false
                 continue
             }
@@ -396,6 +397,9 @@ object KayAiActionEngine {
             // The bounded agent loop owns final completion; keep it Running between cycles.
             KayaScreenTaskState.verify(if (completed) "Step complete — checking next screen state" else "Step needs attention")
         }
+        if (rejectedCount > 0) {
+            notes += "Kuch steps request ke hisaab se safe/clear na hone ki wajah se nahi chalaye."
+        }
         KayaScreenTaskState.persist(context)
         val finalSnapshot = KayaScreenTaskState.snapshot()
         com.kayai.assistant.device.KayaScreenAgentPolicy.record(
@@ -404,7 +408,7 @@ object KayAiActionEngine {
             finalSnapshot.status,
             finalSnapshot.step
         )
-        return notes
+        return notes.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     /**
@@ -412,35 +416,69 @@ object KayAiActionEngine {
      * never be able to create a new device side effect that the user did not ask for.
      */
     private fun isAuthorizedByUser(action: KayAiActionCommand, request: String): Boolean {
-        val q = request.lowercase().trim()
+        val q = request.lowercase(java.util.Locale.ROOT).trim()
         if (q.isBlank()) return false
-        fun has(vararg words: String) = words.any { it in q }
+        fun has(vararg words: String) = words.any { q.contains(it) }
+        val taskIntent = hasTaskIntent(q)
+        // During a multi-step screen task the model legitimately needs navigation actions
+        // (tap/type/scroll/verify) even if the original request never used those words.
+        val screenTaskRunning = runCatching { KayaScreenTaskState.snapshot().status == "Running" }.getOrDefault(false)
         return when (action.type) {
-            "OPEN_APP" -> has("open", "khol", "launch", "start", "app")
-            "OPEN_URL", "BROWSER_SEARCH" -> has("open", "search", "browse", "browser", "kholo", "खोलो", "खोज")
-            "SET_ALARM" -> has("alarm", "अलार्म", "wake", "uth")
-            "REMINDER" -> has("remind", "reminder", "याद दिला")
-            "CALL" -> has("call", "phone", "dial", "कॉल", "फोन")
-            "SEND_WHATSAPP" -> has("whatsapp")
-            "SEND_SMS" -> has("sms", "message", "संदेश")
-            "YOUTUBE_PLAY" -> has("youtube", "song", "video", "gaana", "गाना")
-            "CLICK_TEXT" -> has("click", "tap", "press", "button", "दबाओ", "क्लिक")
-            "CLICK_DESCRIPTION" -> has("click", "tap", "press", "icon", "दबाओ", "क्लिक")
-            "CLICK_POINT" -> has("click", "tap", "point", "coordinate", "दबाओ", "क्लिक")
-            "SCROLL" -> has("scroll", "स्क्रॉल", "ऊपर", "नीचे")
-            "TYPE_TEXT" -> has("type", "write", "enter", "likho", "लिखो", "टाइप")
-            "GLOBAL_ACTION" -> has("back", "home", "recent", "notification", "वापस", "होम")
-            "PRESS_ENTER" -> has("enter", "submit", "search", "send", "खोज", "भेज")
-            "CONFIRM_ACTION" -> has("confirm", "book", "buy", "pay", "payment", "checkout", "order", "पक्का", "बुक", "पेमेंट")
-            "WAIT" -> has("wait", "ruko", "रुको", "loading", "load")
-            "VERIFY_TEXT" -> has("verify", "check", "ensure", "check karo", "verify karo", "सत्यापित")
-            "CAPTURE_AND_ANALYZE" -> has("see", "dekh", "look", "analyze", "screen", "स्क्रीन")
-            "TORCH" -> has("torch", "flashlight", "टॉर्च")
-            "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "mute")
-            "SETTINGS" -> has("settings", "setting", "wifi", "bluetooth", "accessibility", "सेटिंग")
-            "REMEMBER" -> has("remember", "yaad rakh", "याद रख")
-            "LEARN_SKILL" -> has("learn", "skill", "sikhao", "सीख")
+            // High-impact actions keep explicit intent checks.
+            "SEND_WHATSAPP" -> has("whatsapp", "व्हाट्सएप", "वाट्सएप")
+            "SEND_SMS" -> has("sms", "message", "msg", "text", "संदेश", "मैसेज")
+            "CALL" -> has("call", "phone", "dial", "कॉल", "फोन", "फ़ोन")
+            "REMEMBER" -> has("remember", "yaad rakh", "yaad kar", "save", "याद रख")
+            "LEARN_SKILL" -> has("learn", "skill", "sikhao", "seekh", "सीख", "कौशल")
+            "CONFIRM_ACTION" -> has(
+                "confirm", "book", "buy", "pay", "payment", "checkout", "order",
+                "पक्का", "बुक", "पेमेंट", "ऑर्डर", "खरीद"
+            )
+            "SET_ALARM" -> has("alarm", "अलार्म", "wake", "uth", "उठ", "जगा", "baje", "बजे")
+            "REMINDER" -> has("remind", "reminder", "yaad dila", "yaad dil", "याद दिला")
+            "TORCH" -> has("torch", "flashlight", "टॉर्च", "roshni", "रोशनी")
+            "VOLUME" -> has("volume", "sound", "awaz", "आवाज", "आवाज़", "mute", "unmute")
+            "SETTINGS" -> has(
+                "settings", "setting", "wifi", "wi-fi", "bluetooth", "accessibility",
+                "सेटिंग", "वाईफाई", "ब्लूटूथ"
+            )
+            "YOUTUBE_PLAY" -> has(
+                "youtube", "song", "video", "gaana", "gana", "music", "play", "bajao",
+                "chalao", "suno", "गाना", "वीडियो", "संगीत", "बजाओ"
+            )
+            "OPEN_URL", "BROWSER_SEARCH" -> has(
+                "open", "khol", "search", "browse", "browser", "website", "link", "google",
+                "dhoond", "dhundo", "khoj", "खोल", "खोज", "ढूंढ", "वेबसाइट", "लिंक"
+            )
+            "OPEN_APP" -> taskIntent || has(
+                "open", "khol", "launch", "start", "app", "chalao", "chalu", "band",
+                "खोल", "चालू", "बंद", "ऐप"
+            )
+            // Navigation / screen-interaction steps are part of completing any user task.
+            "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
+            "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
+            "LONG_PRESS", "SWIPE", "FIND_UI" -> taskIntent || screenTaskRunning || has(
+                "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
+                "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
+            )
             else -> false
         }
+    }
+
+    /** True when the user's message is asking Kaya to DO something rather than only chat/ask. */
+    private fun hasTaskIntent(q: String): Boolean {
+        val taskWords = listOf(
+            "open", "launch", "start", "play", "set ", " call", "call ", "dial", "message", "send",
+            "sms", "whatsapp", "search", "find ", "browse", "download", "install", "book", "order",
+            "buy", "pay", "click", "tap ", "type ", "scroll", "torch", "volume", "alarm", "remind",
+            "turn on", "turn off", "switch on", "switch off", "mute", "unmute", "camera", "photo",
+            "record", "navigate", "khol", "chalao", "chalu", "band karo", "band kar", "bajao",
+            "banao", "bana do", "bana de", "bana ", "kar do", "kar de", "lagao", "laga do",
+            "bhejo", "bhej do", "dhoond", "dhundo", "khojo", "khoj ", "dikhao", "dikha do",
+            "nikaal", "jalao", "bujhao", "badhao", "ghatao", "type kar", "likh do", "likhde",
+            "खोल", "चालू", "बंद", "चलाओ", "बजाओ", "बनाओ", "बना दो", "कर दो", "लगाओ", "भेजो",
+            "ढूंढ", "खोज", "दिखाओ", "निकाल", "जलाओ", "बुझाओ", "बढ़ाओ", "टाइप", "लिख दो"
+        )
+        return taskWords.any { q.contains(it) }
     }
 }

@@ -124,7 +124,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         " • Web se mila: " + result.webSources.first().title.take(60)
                     } else ""
                     val actionSummary = if (result.actionNotes.isNotEmpty()) {
-                        " • " + result.actionNotes.joinToString(" | ")
+                        " • " + result.actionNotes.distinct().take(4).joinToString(" | ")
                     } else ""
                     KayaVoiceReply(
                         speech = result.text,

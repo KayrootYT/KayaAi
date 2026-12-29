@@ -453,13 +453,15 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                 )
                 val displayText = buildString {
                     append(result.text)
-                    if (result.actionNotes.isNotEmpty()) {
+                    val notes = result.actionNotes.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+                    if (notes.isNotEmpty()) {
                         append("\n\n")
-                        append(result.actionNotes.joinToString("\n") { "• $it" })
+                        append(notes.take(6).joinToString("\n") { "• $it" })
                     }
-                    if (result.webSources.isNotEmpty()) {
-                        append("\n\nWeb sources:\n")
-                        append(result.webSources.joinToString("\n") { "• ${it.title} — ${it.url}" })
+                    val sources = result.webSources.distinctBy { it.url }.take(3)
+                    if (sources.isNotEmpty()) {
+                        append("\n\nSources:\n")
+                        append(sources.joinToString("\n") { "• ${it.title.take(80)} — ${it.url}" })
                     }
                 }
                 val reply = ChatMessage(

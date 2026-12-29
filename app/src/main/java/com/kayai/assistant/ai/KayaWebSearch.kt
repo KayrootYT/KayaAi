@@ -31,12 +31,17 @@ object KayaWebSearch {
         "internet se dhundo", "google karo", "online dekho", "look up",
     )
     private val LATEST_KEYWORDS = listOf(
-        "latest", "aaj ki khabar", "aaj ka", "breaking", "taaza", "abhi ka", "current", "news",
-        "mausam kaisa", "weather today", "aaj ka mausam", "stock price", "bhav", "rate kya",
+        "latest", "aaj ki khabar", "aaj ka mausam", "aaj ka rate", "aaj ka bhav", "aaj ka match",
+        "aaj ka result", "aaj ka score", "aaj ka news", "breaking", "taaza", "current", "news",
+        "mausam kaisa", "weather today", "stock price", "bhav", "rate kya",
         "khel ka score", "match score", "result kab", "chunav", "election result",
         "temperature", "temp kitna", "taapman", "तापमान", "garmi kitni",
         "weather", "forecast", "mausam", "मौसम", "बारिश", "बारिस", "rain today", "rain tomorrow",
         "will it rain", "humidity", "wind speed", "sunrise", "sunset",
+    )
+
+    private val TemporalFollowUp = listOf(
+        "aaj", "latest", "news", "match", "score", "price", "rate", "bhav", "khabar", "result",
     )
 
     private val WEATHER_KEYWORDS = listOf(
@@ -53,8 +58,18 @@ object KayaWebSearch {
         if (latest.isBlank() || shouldSearch(latest)) return latest
         val priorLiveRequest = previousUserTexts.asReversed().firstOrNull { shouldSearch(it) }
             ?: return latest
-        val weatherFollowUp = WEATHER_KEYWORDS.any { priorLiveRequest.lowercase().contains(it) } &&
-            latest.split(Regex("\\s+")).size <= 7
+        val casualChat = setOf(
+            "lol", "lmao", "haha", "hahaha", "hehe", "ok", "okay", "haan", "han", "acha", "accha",
+            "theek", "thik", "thanks", "thank", "shukriya", "hmm", "hmmm", "suno", "arre", "arey",
+            "kya", "kya hua", "good", "nice", "cool", "great", "hi", "hello", "hey", "bye",
+        )
+        val normalizedLatest = latest.lowercase().trim().trimEnd('.', '!', '?', '।', ',')
+        val followUpCue = Regex("\\b(yahan|wahan|mein|me|ka|ki|kitna|kitni|kya|kaisa|kaisi|how|what|will|aaj|kal|abhi)\b")
+        val weatherFollowUp = normalizedLatest !in casualChat &&
+            latest.split(Regex("\\s+")).size <= 7 &&
+            (WEATHER_KEYWORDS.any { priorLiveRequest.lowercase().contains(it) } ||
+                TemporalFollowUp.any { normalised -> priorLiveRequest.lowercase().contains(normalised) }) &&
+            followUpCue.containsMatchIn(normalizedLatest)
         return if (weatherFollowUp) "$priorLiveRequest; location/context: $latest" else latest
     }
 
