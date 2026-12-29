@@ -95,8 +95,8 @@ internal object PhoneControl {
             if (!opened) return "YouTube nahi khul paya."
             val hasA11y = KayAiAccessibilityService.instance != null
             if (hasA11y) {
-                autoTapFirstYouTubeVideo()
-                return "YouTube par $cleanQuery play kar rahi hoon."
+                autoTapFirstYouTubeVideo(cleanQuery)
+                return "YouTube par $cleanQuery search karke top result play kar rahi hoon."
             }
             // Best-effort fallback without accessibility.
             runCatching { context.startActivity(Intent(playSearch).setPackage("com.google.android.youtube")) }
@@ -107,7 +107,7 @@ internal object PhoneControl {
                 return "$cleanQuery chala rahi hoon."
             }
             if (runCatching { context.startActivity(Intent(playSearch).setPackage("com.google.android.youtube")) }.isSuccess) {
-                autoTapFirstYouTubeVideo()
+                autoTapFirstYouTubeVideo(cleanQuery)
                 return "YouTube par $cleanQuery play kar rahi hoon."
             }
         }
@@ -118,24 +118,83 @@ internal object PhoneControl {
 
         if (!opened) return "Gaana play nahi ho paya."
         val willAutoTap = KayAiAccessibilityService.instance != null
-        if (willAutoTap) autoTapFirstYouTubeVideo()
+        if (willAutoTap) autoTapFirstYouTubeVideo(cleanQuery)
         return if (willAutoTap) "YouTube par $cleanQuery play kar rahi hoon."
         else "YouTube par $cleanQuery khol diya. Automatic video tap karne ke liye Accessibility ON kar do."
     }
 
-    private fun autoTapFirstYouTubeVideo() {
+    /**
+     * Screen-aware YouTube completion loop:
+     * 1. waits for the search results to render and reads the visible result list,
+     * 2. taps the topmost result (or the next distinct row if the top tap did not start playback),
+     * 3. verifies the player actually started (pause/seek controls visible) before finishing,
+     * 4. falls back to typing/submitting the search if YouTube opened on Home instead of results.
+     */
+    private fun autoTapFirstYouTubeVideo(query: String) {
         if (KayAiAccessibilityService.instance == null) return
         val handler = Handler(Looper.getMainLooper())
-        var tries = 0
+        var ticks = 0
+        var resultIndex = 0
+        var tapsAtThisResult = 0
+        var searchPhase = 0 // 0 = waiting/playing results, 1 = opened search, 2 = typed query
+        var searchAttempts = 0
+        var cooldown = 0
         lateinit var attempt: Runnable
         attempt = Runnable {
             val service = KayAiAccessibilityService.instance ?: return@Runnable
-            if (service.clickFirstYouTubeVideo()) return@Runnable
-            // Scroll a bit to bring results into view, then retry.
-            if (tries == 4 || tries == 8) runCatching { service.scrollScreen(true) }
-            if (++tries < 14) handler.postDelayed(attempt, 700L)
+            if (!service.isYouTubeForeground()) {
+                if (++ticks < 34) handler.postDelayed(attempt, 700L)
+                return@Runnable
+            }
+            if (service.isYouTubePlaying()) return@Runnable
+            // Player page visible but paused/buffering: do not tap related-video rows.
+            if (service.isYouTubePlayerVisible()) {
+                service.tapYouTubePlayIfPaused()
+                if (++ticks < 34) handler.postDelayed(attempt, 700L)
+                return@Runnable
+            }
+            if (cooldown > 0) {
+                cooldown--
+                if (++ticks < 34) handler.postDelayed(attempt, 700L)
+                return@Runnable
+            }
+            if (service.hasYouTubeResults()) {
+                searchPhase = 0
+                val clicked = service.clickYouTubeResult(resultIndex)
+                if (clicked) {
+                    tapsAtThisResult++
+                    cooldown = 4
+                    if (tapsAtThisResult >= 3) {
+                        // Top card did not navigate (e.g. an inline preview); try the next row.
+                        tapsAtThisResult = 0
+                        resultIndex++
+                    }
+                } else if (resultIndex > 0) {
+                    resultIndex = 0
+                }
+            } else if (ticks >= 4 && searchPhase == 0 && searchAttempts < 2) {
+                // YouTube opened on Home/browse instead of results: perform the search visually.
+                searchAttempts++
+                if (service.openYouTubeSearch()) {
+                    searchPhase = 1
+                    ticks = 0
+                }
+            } else if (searchPhase == 1) {
+                if (service.typeIntoYouTubeSearch(query)) {
+                    searchPhase = 2
+                    ticks = 0
+                }
+            } else if (searchPhase == 2) {
+                if (service.submitYouTubeSearch()) {
+                    searchPhase = 0
+                    ticks = 0
+                    resultIndex = 0
+                    tapsAtThisResult = 0
+                }
+            }
+            if (++ticks < 34) handler.postDelayed(attempt, 700L)
         }
-        handler.postDelayed(attempt, 1_600L)
+        handler.postDelayed(attempt, 1_300L)
     }
 
     fun run(context: Context, text: String): String? {

@@ -244,6 +244,216 @@ class KayAiAccessibilityService : AccessibilityService() {
         return found
     }
 
+    private fun isYouTubePkg(pkg: String): Boolean =
+        pkg == "com.google.android.youtube" ||
+            pkg == "com.google.android.apps.youtube.music" ||
+            pkg.contains("youtube", ignoreCase = true)
+
+    private fun youtubeRoot(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!isYouTubePkg(pkg) || isSensitivePackage(pkg)) return null
+        return root
+    }
+
+    /** True when YouTube (or YouTube Music) currently owns the active screen. */
+    fun isYouTubeForeground(): Boolean {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        return isYouTubePkg(pkg) && !isSensitivePackage(pkg)
+    }
+
+    /**
+     * Reads the visible YouTube player controls to decide whether playback has actually started.
+     * Checks for a paused/play button label, seek bar, or player time counter.
+     */
+    fun isYouTubePlaying(): Boolean {
+        val root = youtubeRoot() ?: return false
+        var playing = false
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || playing || depth > 14 || !node.isVisibleToUser) return
+            val desc = (node.contentDescription?.toString().orEmpty() + " " + node.text?.toString().orEmpty())
+                .replace(Regex("\\s+"), " ").trim().lowercase()
+            val cls = node.className?.toString().orEmpty().lowercase()
+            val looksPlaying = desc.contains("pause video") ||
+                desc == "pause" || desc.startsWith("pause ") ||
+                desc.contains("seek bar") || desc.contains("progress bar") ||
+                cls.contains("seekbar") ||
+                Regex("\\d{1,2}:\\d{2}\\s*/\\s*\\d{1,2}:\\d{2}").containsMatchIn(desc) ||
+                (desc.contains("remaining") && desc.any { it.isDigit() })
+            if (looksPlaying) {
+                playing = true
+                return
+            }
+            for (i in 0 until node.childCount) {
+                if (playing) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+        return playing
+    }
+
+    /**
+     * True once the watch/Shorts player surface is visible (even while buffering or paused),
+     * so the search loop does not mistake "related videos" for search results and tap them.
+     */
+    fun isYouTubePlayerVisible(): Boolean {
+        val root = youtubeRoot() ?: return false
+        var visible = false
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || visible || depth > 14 || !node.isVisibleToUser) return
+            val desc = (node.contentDescription?.toString().orEmpty() + " " + node.text?.toString().orEmpty())
+                .replace(Regex("\\s+"), " ").trim().lowercase()
+            val cls = node.className?.toString().orEmpty().lowercase()
+            val isPlayer = desc.contains("pause video") || desc.contains("play video") ||
+                desc == "pause" ||
+                desc.contains("seek bar") || desc.contains("video paused") ||
+                desc.contains("remaining") || cls.contains("seekbar") ||
+                Regex("\\d{1,2}:\\d{2}\\s*/\\s*\\d{1,2}:\\d{2}").containsMatchIn(desc) ||
+                desc.contains("subscribe") && desc.contains("views")
+            if (isPlayer) {
+                visible = true
+                return
+            }
+            for (i in 0 until node.childCount) {
+                if (visible) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+        return visible
+    }
+
+    /** On a paused watch screen, taps the play button so the song actually starts. */
+    fun tapYouTubePlayIfPaused(): Boolean {
+        val root = youtubeRoot() ?: return false
+        if (isYouTubePlaying()) return true
+        val playNode = findVisibleNode(root) { node ->
+            val label = (node.contentDescription?.toString().orEmpty() + " " + node.text?.toString().orEmpty())
+                .replace(Regex("\\s+"), " ").trim().lowercase()
+            label == "play video" || label == "play" || label == "resume" || label == "resume video"
+        } ?: return false
+        return clickNodeOrParent(playNode)
+    }
+
+    private data class YouTubeCandidate(
+        val node: AccessibilityNodeInfo,
+        val top: Int,
+        val height: Int,
+    )
+
+    private fun youtubeResultCandidates(): List<YouTubeCandidate> {
+        val root = youtubeRoot() ?: return emptyList()
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val found = mutableListOf<YouTubeCandidate>()
+        val excluded = setOf(
+            "search", "voice search", "search youtube", "filters", "filter", "home", "shorts",
+            "subscriptions", "you", "create", "menu", "more options", "back", "navigate up",
+            "notifications", "cast", "account", "sign in", "allow", "cancel", "skip ad",
+            "play", "pause", "next", "previous", "shuffle", "repeat"
+        )
+        fun boundsOf(node: AccessibilityNodeInfo): Rect = Rect().also { node.getBoundsInScreen(it) }
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 16 || found.size >= 40) return
+            if (!node.isVisibleToUser || node.isPassword) return
+            val text = node.text?.toString().orEmpty().trim()
+            val descText = node.contentDescription?.toString().orEmpty().trim()
+            val combined = (descText + " " + text).replace(Regex("\\s+"), " ").trim()
+            if (combined.length in 8..300) {
+                val lower = combined.lowercase()
+                val nodeBounds = boundsOf(node)
+                var clickable: AccessibilityNodeInfo? = node
+                var hops = 0
+                while (clickable != null && !clickable.isClickable && hops < 8) {
+                    clickable = clickable.parent
+                    hops++
+                }
+                val cardBounds = if (clickable != null) boundsOf(clickable) else nodeBounds
+                val isNavOrChrome = excluded.any { lower == it || lower.startsWith("$it ") } &&
+                    !lower.contains("views") && !lower.contains("ago") && !Regex("\\d+:\\d+").containsMatchIn(lower)
+                val looksAd = lower.contains("sponsored") || lower.startsWith("ad ")
+                val looksLikeVideoMeta = Regex("\\b(views?|subscribers?|ago|minutes?|seconds?|mins?)\\b").containsMatchIn(lower) ||
+                    Regex("\\d+:\\d{2}").containsMatchIn(lower)
+                val hasClickableCard = clickable != null &&
+                    cardBounds.width() > screenW * 0.55f &&
+                    cardBounds.height() in (screenH * 45 / 1000)..(screenH * 42 / 100) &&
+                    cardBounds.top > (screenH * 0.13f).toInt() &&
+                    cardBounds.bottom < (screenH * 0.94f).toInt()
+                val hasTitleShape = combined.length >= 12 && !isNavOrChrome && !looksAd
+                if (hasTitleShape && (looksLikeVideoMeta || hasClickableCard)) {
+                    found += YouTubeCandidate(node, cardBounds.top, cardBounds.height())
+                }
+            }
+            for (i in 0 until node.childCount) {
+                if (found.size >= 40) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+        // Keep the topmost distinct cards; one result row may expose several text nodes.
+        return found
+            .sortedWith(compareBy<YouTubeCandidate> { it.top }.thenByDescending { it.height })
+            .fold(mutableListOf<YouTubeCandidate>()) { acc, item ->
+                if (acc.none { kotlin.math.abs(it.top - item.top) < 24 }) acc += item
+                acc
+            }
+    }
+
+    /** True when at least one top-of-results video card is visible right now. */
+    fun hasYouTubeResults(): Boolean = youtubeResultCandidates().isNotEmpty()
+
+    /**
+     * Picks a result from the observed YouTube search list and taps it. Index selects the
+     * topmost (0), next distinct row (1), etc. Uses node action then gesture fallback.
+     */
+    fun clickYouTubeResult(index: Int = 0): Boolean {
+        if (!isYouTubeForeground()) return false
+        val candidates = youtubeResultCandidates()
+        val candidate = candidates.getOrNull(index) ?: return false
+        return clickNodeOrParent(candidate.node)
+    }
+
+    /** Opens YouTube's search field from the home/browse screen. */
+    fun openYouTubeSearch(): Boolean {
+        val root = youtubeRoot() ?: return false
+        val node = findVisibleNode(root) { candidate ->
+            val label = (candidate.contentDescription?.toString().orEmpty() + " " +
+                candidate.text?.toString().orEmpty()).trim().lowercase()
+            if (label.contains("voice search") || label.contains("voice-search")) return@findVisibleNode false
+            (label == "search" || label == "search youtube" || label == "search youtube videos" ||
+                label.startsWith("search ")) && candidate.isClickable
+        } ?: return false
+        return clickNodeOrParent(node)
+    }
+
+    /** Types the query into the currently visible/focused YouTube search input. */
+    fun typeIntoYouTubeSearch(query: String): Boolean {
+        val root = youtubeRoot() ?: return false
+        if (query.isBlank() || looksSensitive(query)) return false
+        val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf {
+            it.isVisibleToUser && !it.isPassword
+        } ?: findVisibleNode(root) { node ->
+            (node.isEditable || node.className?.toString()?.contains("EditText", ignoreCase = true) == true) &&
+                node.isVisibleToUser && !node.isPassword
+        } ?: return false
+        val label = field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty()
+        if (com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label)) return false
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+        }
+        val wrote = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (wrote) runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        return wrote
+    }
+
+    /** Submits the typed YouTube search query via the keyboard IME action. */
+    fun submitYouTubeSearch(): Boolean {
+        if (!isYouTubeForeground()) return false
+        return pressEnter()
+    }
+
     /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
     fun clickFirstYouTubeVideo(): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
