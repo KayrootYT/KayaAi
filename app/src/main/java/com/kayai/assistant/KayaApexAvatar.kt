@@ -265,6 +265,11 @@ internal fun KayaApexAvatar(
     }
 }
 
+private fun bump(v: Float): Float {
+    val a = 1f - v * v
+    return if (a <= 0f) 0f else a * a
+}
+
 private fun DrawScope.drawApexScene(
     w: Float,
     h: Float,
@@ -287,363 +292,599 @@ private fun DrawScope.drawApexScene(
     fun sy(yUp: Float) = baseY - yUp * unit
 
     // ------------------------------------------------------------------
-    // Deep navy full-screen backdrop with slow topographic energy waves.
+    // Deep navy backdrop with a soft central glow.
     // ------------------------------------------------------------------
+    drawRect(
+        Brush.verticalGradient(
+            listOf(Color(0xFF050D22), Color(0xFF081A3D), Color(0xFF030814)),
+            startY = 0f,
+            endY = h,
+        ),
+        size = Size(w, h),
+    )
+    drawCircle(
+        Brush.radialGradient(
+            listOf(
+                Color(0xFF0A6EE0).copy(alpha = (0.20f + 0.10f * energy).coerceIn(0f, 0.4f)),
+                Color(0xFF0A4CA8).copy(alpha = 0.08f),
+                Color.Transparent,
+            ),
+            center = Offset(cx, baseY - unit * 0.03f),
+            radius = unit * 0.72f,
+        ),
+        radius = unit * 0.72f,
+        center = Offset(cx, baseY - unit * 0.03f),
+    )
+
     if (tall) {
-        drawRect(
-            Brush.verticalGradient(
-                listOf(Color(0xFF07112B), Color(0xFF0A1C40), Color(0xFF040A18)),
-                startY = 0f,
-                endY = h,
-            ),
-            size = Size(w, h),
-        )
-        drawCircle(
-            Brush.radialGradient(
-                listOf(
-                    Color(0xFF0A7CFF).copy(alpha = 0.24f),
-                    Color(0xFF0A7CFF).copy(alpha = 0.08f),
-                    Color.Transparent,
-                ),
-                center = Offset(cx, baseY),
-                radius = unit * 0.70f,
-            ),
-            radius = unit * 0.70f,
-            center = Offset(cx, baseY),
-        )
-        val waveGrow = smoothEdge(0.50f, 1f, asm)
+        val waveGrow = smoothEdge(0.42f, 1f, asm)
         if (waveGrow > 0.01f) {
-            for (i in 0 until 6) {
-                val path = Path()
-                val base = h * (0.58f + i * 0.042f)
-                var x = -8f
-                var first = true
-                while (x <= w + 8f) {
-                    val nx = x / w
-                    val y = base +
-                        sin(nx * 6.2f * twoPi + t * (0.38f + i * 0.05f) + i * 1.35f) * (unit * 0.050f) +
-                        sin(nx * 13.0f * twoPi - t * 0.42f + i * 0.7f) * (unit * 0.018f)
-                    if (first) {
-                        path.moveTo(x, y)
-                        first = false
-                    } else {
-                        path.lineTo(x, y)
-                    }
-                    x += w / 28f
+            // Sparse star dust across the sky.
+            for (i in 0 until 70) {
+                val rx = hash(i, 91.73f)
+                val ry = hash(i, 45.31f)
+                val px = rx * w
+                val py = ry * h * 0.86f + sin(t * 0.25f + i) * unit * 0.004f
+                val tw = 0.45f + 0.55f * sin(t * (0.8f + rx * 1.6f) + ry * 20f)
+                val a = ((0.14f + 0.34f * ry) * tw * waveGrow).coerceIn(0f, 1f)
+                if (a > 0.02f) {
+                    drawCircle(
+                        color = (if (i % 9 == 0) Color(0xFFFFB347) else Color(0xFF7FE4FF)).copy(alpha = a),
+                        radius = unit * (0.0009f + 0.0016f * rx),
+                        center = Offset(px, py),
+                    )
                 }
-                val alpha = ((0.24f - i * 0.024f) * waveGrow * (0.85f + 0.35f * energy))
-                    .coerceIn(0f, 1f)
-                val color = if (i == 2 || i == 4) Color(0xFFFF9A1F) else Color(0xFF2BB8FF)
-                drawPath(
-                    path = path,
-                    color = color.copy(alpha = alpha),
-                    style = Stroke(width = unit * 0.0036f, cap = StrokeCap.Round),
-                )
+            }
+            // Particle mountain waves behind the shoulders on both sides.
+            for (side in 0..1) {
+                val dir = if (side == 0) -1f else 1f
+                for (layer in 0 until 4) {
+                    val ridge = Path()
+                    val dots = 38
+                    val phase = layer * 1.4f + side * 2.1f
+                    for (j in 0 until dots) {
+                        val u = j / (dots - 1f)
+                        val x = dir * (0.14f + u * 0.66f)
+                        val ridgeY = -0.02f - layer * 0.064f - u * 0.16f +
+                            sin(u * 7.4f + t * (0.38f + 0.07f * layer) + phase) * 0.055f +
+                            sin(u * 15.2f - t * 0.34f + layer * 1.3f + side) * 0.019f
+                        val px = sx(x)
+                        val py = sy(ridgeY)
+                        if (j == 0) ridge.moveTo(px, py) else ridge.lineTo(px, py)
+                        val s1 = hash(layer * 97 + j * 3 + side * 41, 12.9898f)
+                        val s2 = hash(layer * 31 + j * 7 + side * 13, 78.233f)
+                        val jitterX = (s1 - 0.5f) * 0.022f * unit
+                        val jitterY = (s2 - 0.5f) * 0.028f * unit
+                        val tw = 0.45f + 0.55f * sin(t * (1.1f + 1.8f * s1) + j * 0.9f + layer)
+                        val isGold = (layer == 1 || layer == 3) && s2 > 0.55f || s1 > 0.93f
+                        val col = when {
+                            isGold -> Color(0xFFFFA62B)
+                            s1 > 0.72f -> Color(0xFFBFEFFF)
+                            else -> Color(0xFF2EC8FF)
+                        }
+                        val alpha = ((0.28f + 0.42f * tw) * waveGrow * (0.72f + 0.28f * energy))
+                            .coerceIn(0f, 1f)
+                        drawCircle(
+                            color = col.copy(alpha = (alpha * if (isGold) 0.95f else 0.8f).coerceIn(0f, 1f)),
+                            radius = unit * (0.0014f + 0.0024f * s2),
+                            center = Offset(px + jitterX, py + jitterY),
+                        )
+                        if (j % 3 == 0) {
+                            drawCircle(
+                                color = col.copy(alpha = (alpha * 0.55f).coerceIn(0f, 1f)),
+                                radius = unit * (0.0028f + 0.0030f * s1),
+                                center = Offset(px - jitterX * 0.7f, py - jitterY * 0.5f),
+                            )
+                        }
+                    }
+                    drawPath(
+                        path = ridge,
+                        color = if (layer == 1 || layer == 3) {
+                            Color(0xFFFF9A1F).copy(alpha = 0.10f * waveGrow)
+                        } else {
+                            Color(0xFF2BB8FF).copy(alpha = 0.12f * waveGrow)
+                        },
+                        style = Stroke(width = unit * 0.0030f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                }
             }
         }
     }
 
-    // Soft holographic halo behind the bust.
+    // ------------------------------------------------------------------
+    // Soft holographic halo behind the bust and sonar rings.
+    // ------------------------------------------------------------------
+    val haloAlpha = ((0.30f + 0.16f * energy) * flicker).coerceIn(0f, 0.5f)
     drawCircle(
         Brush.radialGradient(
             listOf(
-                Color(0xFF0A7CFF).copy(alpha = ((0.28f + 0.14f * energy) * flicker).coerceIn(0f, 0.5f)),
+                Color(0xFF0A7CFF).copy(alpha = haloAlpha),
                 Color(0xFF35E6FF).copy(alpha = 0.10f),
                 Color.Transparent,
             ),
-            center = Offset(cx, baseY - unit * 0.06f),
-            radius = unit * 0.58f,
+            center = Offset(cx, baseY - unit * 0.05f),
+            radius = unit * 0.62f,
         ),
-        radius = unit * 0.58f,
-        center = Offset(cx, baseY - unit * 0.06f),
+        radius = unit * 0.62f,
+        center = Offset(cx, baseY - unit * 0.05f),
     )
 
-    // Expanding sound rings while speaking / listening.
     val ringStrength = speak * 0.55f + listen * 0.22f
     if (ringStrength > 0.02f) {
         val ringCenter = Offset(cx, baseY - unit * 0.03f)
-        for (i in 0 until 4) {
-            val phase = frac(t * (0.26f + 0.22f * lvl) + i / 4f)
-            val radius = unit * (0.22f + phase * 0.56f)
-            val alpha = ((1f - phase) * ringStrength * 0.72f).coerceIn(0f, 1f)
+        for (i in 0 until 5) {
+            val phase = frac(t * (0.22f + 0.20f * lvl) + i / 5f)
+            val radius = unit * (0.24f + phase * 0.62f)
+            val alpha = ((1f - phase) * ringStrength * 0.62f).coerceIn(0f, 1f)
             drawCircle(
-                color = Color(0xFF35C8FF).copy(alpha = alpha),
+                color = Color(0xFF35C8FF).copy(alpha = alpha * 0.45f),
                 radius = radius,
                 center = ringCenter,
-                style = Stroke(width = unit * 0.0055f),
+                style = Stroke(width = unit * 0.011f),
+            )
+            drawCircle(
+                color = Color(0xFF9FEFFF).copy(alpha = alpha),
+                radius = radius,
+                center = ringCenter,
+                style = Stroke(width = unit * 0.0030f),
             )
         }
     }
 
     // ------------------------------------------------------------------
-    // Silhouette: head, jaw, neck and shoulders.
+    // Bust silhouette: head, jaw, neck, broad shoulders and torso.
     // ------------------------------------------------------------------
     val body = Path().apply {
-        moveTo(sx(0f), sy(0.32f))
-        cubicTo(sx(0.085f), sy(0.32f), sx(0.128f), sy(0.235f), sx(0.128f), sy(0.135f))
-        cubicTo(sx(0.128f), sy(0.085f), sx(0.112f), sy(0.045f), sx(0.094f), sy(0.015f))
-        cubicTo(sx(0.078f), sy(-0.005f), sx(0.064f), sy(-0.03f), sx(0.062f), sy(-0.065f))
-        cubicTo(sx(0.060f), sy(-0.10f), sx(0.10f), sy(-0.125f), sx(0.17f), sy(-0.16f))
-        cubicTo(sx(0.28f), sy(-0.21f), sx(0.36f), sy(-0.31f), sx(0.36f), sy(-0.46f))
-        lineTo(sx(0.36f), sy(-1.60f))
-        lineTo(sx(-0.36f), sy(-1.60f))
-        lineTo(sx(-0.36f), sy(-0.46f))
-        cubicTo(sx(-0.36f), sy(-0.31f), sx(-0.28f), sy(-0.21f), sx(-0.17f), sy(-0.16f))
-        cubicTo(sx(-0.10f), sy(-0.125f), sx(-0.06f), sy(-0.10f), sx(-0.062f), sy(-0.065f))
-        cubicTo(sx(-0.064f), sy(-0.03f), sx(-0.078f), sy(-0.005f), sx(-0.094f), sy(0.015f))
-        cubicTo(sx(-0.112f), sy(0.045f), sx(-0.128f), sy(0.085f), sx(-0.128f), sy(0.135f))
-        cubicTo(sx(-0.128f), sy(0.235f), sx(-0.085f), sy(0.32f), sx(0f), sy(0.32f))
+        moveTo(sx(0f), sy(0.345f))
+        cubicTo(sx(0.060f), sy(0.345f), sx(0.102f), sy(0.315f), sx(0.120f), sy(0.262f))
+        cubicTo(sx(0.134f), sy(0.222f), sx(0.136f), sy(0.166f), sx(0.128f), sy(0.118f))
+        cubicTo(sx(0.123f), sy(0.084f), sx(0.106f), sy(0.054f), sx(0.086f), sy(0.030f))
+        cubicTo(sx(0.072f), sy(0.014f), sx(0.064f), sy(-0.004f), sx(0.061f), sy(-0.034f))
+        cubicTo(sx(0.059f), sy(-0.068f), sx(0.064f), sy(-0.104f), sx(0.080f), sy(-0.132f))
+        cubicTo(sx(0.104f), sy(-0.164f), sx(0.176f), sy(-0.180f), sx(0.280f), sy(-0.208f))
+        cubicTo(sx(0.392f), sy(-0.238f), sx(0.474f), sy(-0.318f), sx(0.492f), sy(-0.452f))
+        cubicTo(sx(0.504f), sy(-0.560f), sx(0.510f), sy(-0.800f), sx(0.512f), sy(-1.700f))
+        lineTo(sx(-0.512f), sy(-1.700f))
+        cubicTo(sx(-0.510f), sy(-0.800f), sx(-0.504f), sy(-0.560f), sx(-0.492f), sy(-0.452f))
+        cubicTo(sx(-0.474f), sy(-0.318f), sx(-0.392f), sy(-0.238f), sx(-0.280f), sy(-0.208f))
+        cubicTo(sx(-0.176f), sy(-0.180f), sx(-0.104f), sy(-0.164f), sx(-0.080f), sy(-0.132f))
+        cubicTo(sx(-0.064f), sy(-0.104f), sx(-0.059f), sy(-0.068f), sx(-0.061f), sy(-0.034f))
+        cubicTo(sx(-0.064f), sy(-0.004f), sx(-0.072f), sy(0.014f), sx(-0.086f), sy(0.030f))
+        cubicTo(sx(-0.106f), sy(0.054f), sx(-0.123f), sy(0.084f), sx(-0.128f), sy(0.118f))
+        cubicTo(sx(-0.136f), sy(0.166f), sx(-0.134f), sy(0.222f), sx(-0.120f), sy(0.262f))
+        cubicTo(sx(-0.102f), sy(0.315f), sx(-0.060f), sy(0.345f), sx(0f), sy(0.345f))
         close()
     }
 
-    // Interior deep-blue volume.
+    val edgeAlpha = smoothEdge(0.16f, 0.70f, asm)
+    val interiorEndY = sy(if (tall) -1.02f else -0.78f)
+
     drawPath(
         path = body,
         brush = Brush.verticalGradient(
-            listOf(
-                Color(0xFF0B3278).copy(alpha = 0.72f * reveal),
-                Color(0xFF071B46).copy(alpha = 0.62f * reveal),
-                Color(0xFF030B1D).copy(alpha = 0.46f * reveal),
-            ),
-            startY = sy(0.32f),
-            endY = sy(-1.40f),
+            0.0f to Color(0xFF0D4192).copy(alpha = (0.84f * edgeAlpha).coerceIn(0f, 1f)),
+            0.42f to Color(0xFF0A2A66).copy(alpha = (0.78f * edgeAlpha).coerceIn(0f, 1f)),
+            0.72f to Color(0xFF06183C).copy(alpha = (0.58f * edgeAlpha).coerceIn(0f, 1f)),
+            1.0f to Color(0xFF041026).copy(alpha = 0f),
+            startY = sy(0.36f),
+            endY = interiorEndY,
         ),
         style = androidx.compose.ui.graphics.drawscope.Fill,
     )
 
     clipPath(body) {
+        // soft inner blue depth glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(
+                    Color(0xFF1278FF).copy(alpha = (0.22f + 0.10f * energy) * edgeAlpha),
+                    Color(0xFF0A3C96).copy(alpha = 0.08f * edgeAlpha),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, sy(0.10f)),
+                radius = unit * 0.55f,
+            ),
+            radius = unit * 0.55f,
+            center = Offset(cx, sy(0.10f)),
+        )
+
         // --------------------------------------------------------------
-        // Animated cyan topographic contour lines.
+        // Dense topographic cyan contour mesh across the whole bust.
         // --------------------------------------------------------------
-        val contourAlpha = smoothEdge(0.40f, 0.88f, asm)
+        val contourAlpha = smoothEdge(0.32f, 0.90f, asm)
         if (contourAlpha > 0.01f) {
-            var yBase = baseY - 0.33f * unit
-            val yEnd = baseY + 0.80f * unit
-            val step = 0.040f * unit
+            val yTop = 0.344f
+            val yBottom = if (tall) -1.12f else -0.72f
+            val stepY = 0.0125f
+            var yBase = yTop
             var idx = 0
-            while (yBase <= yEnd) {
-                val path = Path()
-                var x = -0.41f
-                var first = true
-                while (x <= 0.41f) {
-                    val y = yBase +
-                        sin(x * 24f + t * 0.8f + idx * 0.35f) * (0.010f * unit) +
-                        sin(x * 11f - t * 0.5f + idx * 1.1f) * (0.006f * unit)
-                    val px = sx(x)
-                    if (first) {
-                        path.moveTo(px, y)
-                        first = false
-                    } else {
-                        path.lineTo(px, y)
+            while (yBase >= yBottom) {
+                val bottomFade = if (tall) smoothEdge(-1.10f, -0.74f, yBase) else 1f
+                if (bottomFade > 0.01f) {
+                    val path = Path()
+                    var x = -0.53f
+                    var first = true
+                    val wavePhase1 = t * (0.65f + 0.35f * lvl) + idx * 0.24f
+                    val wavePhase2 = t * 0.52f - idx * 0.17f
+                    while (x <= 0.53f) {
+                        var yy = yBase
+                        if (yBase > -0.075f && yBase < 0.36f && abs(x) < 0.155f) {
+                            val hx = (x / 0.138f).coerceIn(-1f, 1f)
+                            val arch = kotlin.math.sqrt((1f - hx * hx).coerceAtLeast(0f))
+                            val faceUp = ((yBase - 0.145f) / 0.150f).coerceIn(-1f, 1f)
+                            yy += 0.036f * arch * faceUp
+                            yy += 0.021f * bump(x / 0.036f) * bump((yBase - 0.128f) / 0.085f)
+                            yy -= 0.010f * bump((abs(x) - 0.052f) / 0.028f) * bump((yBase - 0.176f) / 0.034f)
+                            yy -= 0.007f * bump(x / 0.040f) * bump((yBase - 0.046f) / 0.030f)
+                        }
+                        yy += sin(x * 26f + wavePhase1 + yBase * 26f) * 0.0042f
+                        yy += sin(x * 13f - wavePhase2 + yBase * 41f) * 0.0023f
+
+                        val px = sx(x)
+                        val py = sy(yy)
+                        if (first) {
+                            path.moveTo(px, py)
+                            first = false
+                        } else {
+                            path.lineTo(px, py)
+                        }
+                        x += 0.033f
                     }
-                    x += 0.025f
+                    val baseAlpha = when {
+                        idx % 5 == 0 -> 0.56f
+                        idx % 3 == 0 -> 0.36f
+                        else -> 0.22f
+                    }
+                    val headBoost = if (yBase > -0.04f) 1.22f else 1f
+                    val a = (contourAlpha * bottomFade * baseAlpha * headBoost * (0.78f + 0.34f * energy) * flicker)
+                        .coerceIn(0f, 1f)
+                    if (a > 0.01f) {
+                        if (idx % 5 == 0) {
+                            drawPath(
+                                path = path,
+                                color = Color(0xFF1FA8FF).copy(alpha = a * 0.38f),
+                                style = Stroke(width = unit * 0.0085f, cap = StrokeCap.Round),
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = (if (idx % 7 == 0) Color(0xFF8CEBFF) else Color(0xFF35D6FF)).copy(alpha = a),
+                            style = Stroke(
+                                width = unit * if (idx % 5 == 0) 0.0029f else 0.0021f,
+                                cap = StrokeCap.Round,
+                            ),
+                        )
+                    }
                 }
-                val alpha = (contourAlpha * (if (idx % 4 == 0) 0.62f else 0.30f) *
-                    (0.82f + 0.26f * energy)).coerceIn(0f, 1f)
-                drawPath(
-                    path = path,
-                    color = Color(0xFF35E6FF).copy(alpha = alpha),
-                    style = Stroke(width = unit * 0.0028f, cap = StrokeCap.Round),
-                )
-                yBase += step
+                yBase -= stepY
                 idx++
             }
         }
 
         // --------------------------------------------------------------
-        // Amber / yellow face heat-map with wavy scan lines.
+        // Sparkling energy dust inside the body.
+        // --------------------------------------------------------------
+        if (contourAlpha > 0.01f) {
+            for (i in 0 until 90) {
+                val rx = hash(i, 17.31f)
+                val ry = hash(i, 63.97f)
+                val bx = (rx - 0.5f) * 0.92f
+                val by = 0.32f - ry * 1.05f
+                val insideFace = by > 0.005f && by < 0.285f &&
+                    (bx * bx) / (0.092f * 0.092f) + ((by - 0.14f) * (by - 0.14f)) / (0.132f * 0.132f) < 1f
+                if (!insideFace) {
+                    val tw = 0.35f + 0.65f * abs(sin(t * (1.0f + 2.2f * rx) + i * 1.9f))
+                    val driftX = sin(t * (0.5f + 0.6f * ry) + i) * 0.008f
+                    val driftY = cos(t * (0.4f + 0.5f * rx) + i * 1.3f) * 0.007f
+                    val col = when {
+                        rx > 0.90f -> Color(0xFFFFB347)
+                        ry > 0.72f -> Color(0xFFD6F8FF)
+                        else -> Color(0xFF35D6FF)
+                    }
+                    val a = (contourAlpha * tw * (0.42f + 0.35f * energy)).coerceIn(0f, 1f)
+                    if (a > 0.03f) {
+                        drawCircle(
+                            color = col.copy(alpha = a),
+                            radius = unit * (0.0014f + 0.0024f * ry),
+                            center = Offset(sx(bx + driftX), sy(by + driftY)),
+                        )
+                    }
+                }
+            }
+        }
+
+        // --------------------------------------------------------------
+        // Amber / gold face heat-map with rippling scan lines.
         // --------------------------------------------------------------
         val faceCx = sx(0f)
-        val faceCy = sy(0.118f)
-        val faceRx = 0.105f * unit
-        val faceRy = 0.145f * unit
-        val facePower = (0.30f + 0.70f * smoothEdge(0.52f, 1f, asm)) *
-            (0.78f + 0.35f * lvl) * flicker
-        drawOval(
-            brush = Brush.radialGradient(
-                listOf(
-                    Color(0xFFFFF3A0).copy(alpha = (0.95f * facePower).coerceIn(0f, 1f)),
-                    Color(0xFFFFB01F).copy(alpha = (0.78f * facePower).coerceIn(0f, 1f)),
-                    Color(0xFFFF5A0A).copy(alpha = (0.38f * facePower).coerceIn(0f, 1f)),
-                    Color.Transparent,
+        val faceCy = sy(0.142f)
+        val faceRx = 0.096f * unit
+        val faceRy = 0.132f * unit
+        val faceReveal = smoothEdge(0.45f, 0.96f, asm)
+        val facePower = ((0.55f + 0.45f * faceReveal) * (0.80f + 0.38f * lvl + 0.10f * speak) * flicker)
+            .coerceIn(0f, 1f)
+        if (facePower > 0.01f) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    listOf(
+                        Color(0xFFFFF8C4).copy(alpha = (0.95f * facePower).coerceIn(0f, 1f)),
+                        Color(0xFFFFCF3A).copy(alpha = (0.86f * facePower).coerceIn(0f, 1f)),
+                        Color(0xFFFF9A1F).copy(alpha = (0.66f * facePower).coerceIn(0f, 1f)),
+                        Color(0xFFFF5A0A).copy(alpha = (0.34f * facePower).coerceIn(0f, 1f)),
+                        Color(0xFFFF4A00).copy(alpha = 0f),
+                    ),
+                    center = Offset(faceCx, faceCy - faceRy * 0.15f),
+                    radius = faceRy * 1.28f,
                 ),
-                center = Offset(faceCx, faceCy),
-                radius = faceRy * 1.05f,
-            ),
-            topLeft = Offset(faceCx - faceRx, faceCy - faceRy),
-            size = Size(faceRx * 2f, faceRy * 2f),
-        )
-        val faceClip = Path().apply {
-            addOval(Rect(faceCx - faceRx, faceCy - faceRy, faceCx + faceRx, faceCy + faceRy))
-        }
-        clipPath(faceClip) {
-            var fy = faceCy - faceRy
-            var fi = 0
-            while (fy <= faceCy + faceRy) {
-                val path = Path()
-                var fx = faceCx - faceRx
-                var first = true
-                while (fx <= faceCx + faceRx) {
-                    val fy2 = fy + sin(fx * 0.055f + t * (1.5f + 1.2f * lvl) + fi * 0.8f) *
-                        (0.0045f * unit)
-                    if (first) {
-                        path.moveTo(fx, fy2)
-                        first = false
-                    } else {
-                        path.lineTo(fx, fy2)
+                topLeft = Offset(faceCx - faceRx, faceCy - faceRy),
+                size = Size(faceRx * 2f, faceRy * 2f),
+            )
+            val faceClip = Path().apply {
+                addOval(Rect(faceCx - faceRx, faceCy - faceRy, faceCx + faceRx, faceCy + faceRy))
+            }
+            clipPath(faceClip) {
+                val scanStep = 0.0092f * unit
+                var fy = faceCy - faceRy
+                var fi = 0
+                while (fy <= faceCy + faceRy) {
+                    val path = Path()
+                    var fx = faceCx - faceRx
+                    var first = true
+                    while (fx <= faceCx + faceRx) {
+                        val nx = (fx - faceCx) / faceRx
+                        val arch = kotlin.math.sqrt((1f - nx * nx).coerceAtLeast(0f))
+                        val fy2 = fy +
+                            sin(fx * 0.058f + t * (1.4f + 1.1f * lvl) + fi * 0.75f) * (0.0042f * unit) +
+                            arch * sin(t * 1.7f + fi * 0.55f) * (0.0028f * unit)
+                        if (first) {
+                            path.moveTo(fx, fy2)
+                            first = false
+                        } else {
+                            path.lineTo(fx, fy2)
+                        }
+                        fx += faceRx * 0.14f
                     }
-                    fx += faceRx * 0.18f
+                    val a = (facePower * (if (fi % 2 == 0) 0.60f else 0.30f)).coerceIn(0f, 1f)
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFFFF3BC).copy(alpha = a),
+                        style = Stroke(width = unit * 0.0020f, cap = StrokeCap.Round),
+                    )
+                    fy += scanStep
+                    fi++
                 }
-                val alpha = (facePower * (if (fi % 2 == 0) 0.42f else 0.22f)).coerceIn(0f, 1f)
-                drawPath(
-                    path = path,
-                    color = Color(0xFFFFF6C8).copy(alpha = alpha),
-                    style = Stroke(width = unit * 0.0022f),
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            Color(0xFFFFF6A8).copy(alpha = (0.42f * facePower * (0.8f + 0.4f * lvl)).coerceIn(0f, 1f)),
+                            Color.Transparent,
+                        ),
+                        center = Offset(faceCx, faceCy),
+                        radius = faceRx * 0.85f,
+                    ),
+                    radius = faceRx * 0.85f,
+                    center = Offset(faceCx, faceCy),
                 )
-                fy += 0.011f * unit
-                fi++
             }
         }
 
         // --------------------------------------------------------------
-        // Golden energy filaments running up the neck.
+        // Golden energy filaments branching down the neck to the chest.
         // --------------------------------------------------------------
-        val neckAlpha = smoothEdge(0.35f, 0.85f, asm)
+        val neckAlpha = smoothEdge(0.28f, 0.84f, asm)
         if (neckAlpha > 0.01f) {
-            val neckTop = baseY - 0.005f * unit
-            val neckBottom = baseY + 0.26f * unit
-            for (k in 0 until 3) {
-                val path = Path()
-                var yy = neckTop
-                var first = true
-                while (yy <= neckBottom) {
-                    val yUp = (baseY - yy) / unit
-                    val baseX = (k - 1) * 0.023f +
-                        sin(yUp * 38f + t * 1.4f + k) * 0.010f +
-                        sin(yUp * 82f - t * 1.8f + k * 1.7f) * 0.005f
-                    val xx = sx(baseX)
-                    if (first) {
-                        path.moveTo(xx, yy)
-                        first = false
-                    } else {
-                        path.lineTo(xx, yy)
+            val orbY = -0.302f
+            for (side in 0..1) {
+                val sgn = if (side == 0) -1f else 1f
+                for (k in 0 until 3) {
+                    val startX = sgn * (0.016f + k * 0.015f)
+                    val startY = -0.012f - k * 0.030f
+                    val path = Path()
+                    val steps = 22
+                    var first = true
+                    for (st in 0..steps) {
+                        val f = st / steps.toFloat()
+                        val yUp = startY + (orbY - startY) * f
+                        val converge = (1f - f) * (1f - f)
+                        val wiggle = sin(yUp * 56f + t * 1.7f + k * 1.3f + side * 2.2f) * 0.011f * (1f - f * 0.65f) +
+                            sin(yUp * 112f - t * 2.1f + k * 1.9f) * 0.0045f * (1f - f * 0.5f)
+                        val x = startX * converge + wiggle + sgn * 0.004f * (1f - f) * f
+                        val px = sx(x)
+                        val py = sy(yUp)
+                        if (first) {
+                            path.moveTo(px, py)
+                            first = false
+                        } else {
+                            path.lineTo(px, py)
+                        }
                     }
-                    yy += 0.012f * unit
+                    val a = (neckAlpha * (0.78f + 0.22f * lvl)).coerceIn(0f, 1f)
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFFF8A1F).copy(alpha = 0.20f * a),
+                        style = Stroke(width = unit * 0.017f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFF0A826).copy(alpha = 0.62f * a),
+                        style = Stroke(width = unit * 0.0052f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    drawPath(
+                        path = path,
+                        color = Color(0xFFFFE6A0).copy(alpha = 0.92f * a),
+                        style = Stroke(width = unit * 0.0019f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    )
+                    val emberPhase = frac(t * 0.36f + k * 0.31f + side * 0.5f)
+                    val ef = emberPhase
+                    val eyUp = startY + (orbY - startY) * ef
+                    val eX = startX * (1f - ef) * (1f - ef) + sgn * 0.004f * (1f - ef) * ef
+                    val eA = a * (0.55f + 0.45f * sin(ef * PI.toFloat()))
+                    drawCircle(
+                        color = Color(0xFFFFF2C0).copy(alpha = (0.85f * eA).coerceIn(0f, 1f)),
+                        radius = unit * 0.0048f,
+                        center = Offset(sx(eX), sy(eyUp)),
+                    )
                 }
-                val ga = ((0.45f + 0.35f * lvl) * neckAlpha).coerceIn(0f, 1f)
-                drawPath(
-                    path = path,
-                    color = Color(0xFFFFB01F).copy(alpha = ga * 0.32f),
-                    style = Stroke(width = unit * 0.014f, cap = StrokeCap.Round),
-                )
-                drawPath(
-                    path = path,
-                    color = Color(0xFFFFC94D).copy(alpha = ga),
-                    style = Stroke(width = unit * 0.0045f, cap = StrokeCap.Round),
-                )
             }
         }
     }
 
-    // Glowing cyan silhouette edge.
-    val edgeAlpha = smoothEdge(0.20f, 0.68f, asm)
+    // ------------------------------------------------------------------
+    // Glowing cyan rim around head, neck and shoulders (fades down torso).
+    // ------------------------------------------------------------------
     if (edgeAlpha > 0.01f) {
+        val rimStart = sy(0.352f)
+        val rimEnd = sy(if (tall) -0.92f else -0.66f)
+        fun rimBrush(alpha: Float, color: Color) = Brush.verticalGradient(
+            0.0f to color.copy(alpha = alpha.coerceIn(0f, 1f)),
+            0.42f to color.copy(alpha = (alpha * 0.95f).coerceIn(0f, 1f)),
+            0.72f to color.copy(alpha = (alpha * 0.45f).coerceIn(0f, 1f)),
+            1.0f to color.copy(alpha = 0f),
+            startY = rimStart,
+            endY = rimEnd,
+        )
+        val cyan = Color(0xFF35E6FF)
+        val core = Color(0xFFD4FAFF)
         drawPath(
             path = body,
-            color = Color(0xFF35E6FF).copy(alpha = 0.10f * edgeAlpha),
-            style = Stroke(width = unit * 0.036f, join = StrokeJoin.Round),
+            brush = rimBrush(0.10f * edgeAlpha * flicker, cyan),
+            style = Stroke(width = unit * 0.042f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         drawPath(
             path = body,
-            color = Color(0xFF35E6FF).copy(alpha = 0.22f * edgeAlpha),
-            style = Stroke(width = unit * 0.014f, join = StrokeJoin.Round),
+            brush = rimBrush(0.26f * edgeAlpha * flicker, cyan),
+            style = Stroke(width = unit * 0.019f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
         drawPath(
             path = body,
-            color = Color(0xFF9CF6FF).copy(alpha = (0.95f * edgeAlpha).coerceIn(0f, 1f)),
-            style = Stroke(
-                width = unit * 0.0055f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
+            brush = rimBrush(0.62f * edgeAlpha * flicker, Color(0xFF7FEFFF)),
+            style = Stroke(width = unit * 0.0085f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawPath(
+            path = body,
+            brush = rimBrush(0.98f * edgeAlpha * flicker, core),
+            style = Stroke(width = unit * 0.0036f, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 
     // ------------------------------------------------------------------
-    // Particle halo / assembly cloud.
+    // Particle fringe / halo around the head.
     // ------------------------------------------------------------------
-    val headCenterY = sy(0.155f)
-    for (i in 0 until 64) {
+    val particleReveal = smoothEdge(0.08f, 0.95f, asm)
+    val headCy = sy(0.150f)
+    for (i in 0 until 100) {
         val s1 = hash(i, 12.9898f)
         val s2 = hash(i, 78.233f)
         val s3 = hash(i, 37.719f)
-        val targetAng = s1 * twoPi + t * (0.04f + 0.08f * s2)
-        val targetR = unit * (0.19f + 0.22f * s3)
-        val tx = cx + cos(targetAng) * targetR * 0.95f
-        val ty = headCenterY + sin(targetAng) * targetR * 1.05f - unit * 0.01f
-
-        val cloudAng = s2 * twoPi + t * (0.6f + 1.1f * s3) + (1f - asm) * 2.2f
-        val cloudR = unit * (0.12f + 0.42f * s1) * (0.75f - 0.30f * asm)
+        val ang = s1 * twoPi + t * (0.03f + 0.06f * s2)
+        val spread = s2 * s2 * 0.068f
+        val tx = cx + cos(ang) * (0.130f + spread) * unit * 0.95f
+        val ty = headCy + sin(ang) * (0.198f + spread * 1.08f) * unit
+        val cloudAng = s2 * twoPi + t * (0.55f + 1.0f * s3) + (1f - asm) * 2.2f
+        val cloudR = unit * (0.10f + 0.36f * s1) * (0.72f - 0.28f * asm)
         val cxp = cx + cos(cloudAng) * cloudR
         val cyp = baseY - unit * 0.06f + sin(cloudAng) * cloudR
-
-        val e = smoothEdge(0.10f, 0.95f, asm)
+        val e = smoothEdge(0.05f, 0.90f, asm)
         val x = cxp + (tx - cxp) * e
         val y = cyp + (ty - cyp) * e
-        val twinkle = 0.65f + 0.35f * sin(t * (1.2f + 2f * s3) + s1 * 10f)
-        val alpha = ((if (e < 0.95f) 0.85f else 0.55f + 0.35f * energy) * twinkle)
+        val twinkle = 0.55f + 0.45f * sin(t * (1.3f + 2.4f * s3) + s1 * 11f)
+        val alpha = ((0.35f + 0.55f * particleReveal * (0.55f + 0.45f * energy)) * twinkle)
             .coerceIn(0f, 1f)
         val color = when {
-            s2 > 0.88f -> Color(0xFFFF9A1F)
-            s3 > 0.82f -> Color(0xFFD8F6FF)
-            else -> Color(0xFF35E6FF)
+            s2 > 0.90f -> Color(0xFFFFA62B)
+            s3 > 0.80f -> Color(0xFFD8F6FF)
+            else -> Color(0xFF35D6FF)
         }
-        val radius = unit * (0.0022f + 0.0028f * s1) * (0.8f + 0.5f * twinkle)
-        drawCircle(color.copy(alpha = alpha), radius = radius, center = Offset(x, y))
+        val radius = unit * (0.0013f + 0.0026f * s1) * (0.8f + 0.6f * twinkle)
+        drawCircle(
+            color = color.copy(alpha = (alpha * if (s2 > 0.90f) 0.95f else 0.82f).coerceIn(0f, 1f)),
+            radius = radius,
+            center = Offset(x, y),
+        )
+    }
+    // Wider distant halo dust.
+    for (i in 0 until 36) {
+        val s1 = hash(i + 500, 11.173f)
+        val s2 = hash(i + 500, 53.771f)
+        val ang = s1 * twoPi + t * (0.06f + 0.10f * s2)
+        val dist = unit * (0.24f + 0.28f * s1)
+        val x = cx + cos(ang) * dist * 0.92f
+        val y = headCy + sin(ang) * dist * 1.05f
+        val tw = 0.4f + 0.6f * sin(t * (0.9f + 1.7f * s2) + i * 2.1f)
+        val a = (particleReveal * (0.16f + 0.26f * s2) * tw).coerceIn(0f, 1f)
+        if (a > 0.02f && y > 0f && y < h && x > 0f && x < w) {
+            drawCircle(
+                color = (if (s2 > 0.86f) Color(0xFFFFB347) else Color(0xFF59DBFF)).copy(alpha = a),
+                radius = unit * (0.0011f + 0.0018f * s1),
+                center = Offset(x, y),
+            )
+        }
     }
 
     // ------------------------------------------------------------------
-    // Chest energy orb + soft vertical beam.
+    // Chest energy orb: particle cluster + soft vertical beam.
     // ------------------------------------------------------------------
-    val orbCenter = Offset(sx(0f), sy(-0.315f))
-    val orbPulse = 1f + 0.12f * sin(t * 2.4f) + 0.35f * lvl
-    drawCircle(
-        brush = Brush.radialGradient(
-            listOf(
-                Color(0xFFE8FCFF).copy(alpha = 0.95f),
-                Color(0xFF7FE8FF).copy(alpha = 0.72f),
-                Color(0xFF0A7CFF).copy(alpha = 0.26f),
-                Color.Transparent,
+    val orbCenter = Offset(sx(0f), sy(-0.302f))
+    val orbPulse = 1f + 0.10f * sin(t * 2.4f) + 0.32f * lvl
+    val orbReveal = smoothEdge(0.30f, 0.90f, asm)
+    if (orbReveal > 0.01f) {
+        val beam = Path().apply {
+            moveTo(orbCenter.x - unit * 0.020f, orbCenter.y)
+            lineTo(orbCenter.x + unit * 0.020f, orbCenter.y)
+            lineTo(orbCenter.x + unit * 0.004f, sy(0.02f))
+            lineTo(orbCenter.x - unit * 0.004f, sy(0.02f))
+            close()
+        }
+        drawPath(
+            path = beam,
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color(0xFF7FE8FF).copy(alpha = (0.20f * orbPulse * orbReveal).coerceAtMost(0.42f)),
+                    Color(0xFF35B8FF).copy(alpha = 0.05f * orbReveal),
+                    Color.Transparent,
+                ),
+                startY = orbCenter.y,
+                endY = sy(0.02f),
             ),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(
+                    Color(0xFFE8FCFF).copy(alpha = 0.75f * orbReveal),
+                    Color(0xFF7FE8FF).copy(alpha = 0.55f * orbReveal),
+                    Color(0xFF0A7CFF).copy(alpha = 0.22f * orbReveal),
+                    Color.Transparent,
+                ),
+                center = orbCenter,
+                radius = unit * 0.16f * orbPulse,
+            ),
+            radius = unit * 0.16f * orbPulse,
             center = orbCenter,
-            radius = unit * 0.17f * orbPulse,
-        ),
-        radius = unit * 0.17f * orbPulse,
-        center = orbCenter,
-    )
-    drawCircle(
-        color = Color(0xFFE8FCFF).copy(alpha = 0.95f),
-        radius = unit * 0.016f * (0.9f + 0.3f * orbPulse),
-        center = orbCenter,
-    )
-    val beam = Path().apply {
-        moveTo(orbCenter.x - unit * 0.032f, orbCenter.y)
-        lineTo(orbCenter.x + unit * 0.032f, orbCenter.y)
-        lineTo(orbCenter.x + unit * 0.004f, sy(0.04f))
-        lineTo(orbCenter.x - unit * 0.004f, sy(0.04f))
-        close()
+        )
+        for (i in 0 until 34) {
+            val s1 = hash(i + 900, 21.37f)
+            val s2 = hash(i + 900, 67.11f)
+            val s3 = hash(i + 900, 39.53f)
+            val a = s2 * twoPi + t * (0.5f + 1.1f * s3)
+            val rr = unit * (0.004f + 0.044f * s1 * s1) * orbPulse
+            val tw = 0.5f + 0.5f * sin(t * (1.6f + 2.2f * s3) + i * 1.7f)
+            val col = when {
+                s3 > 0.85f -> Color(0xFFFFE39A)
+                s3 > 0.55f -> Color(0xFFE8FCFF)
+                else -> Color(0xFF5CD8FF)
+            }
+            drawCircle(
+                color = col.copy(alpha = (orbReveal * (0.45f + 0.5f * tw)).coerceIn(0f, 1f)),
+                radius = unit * (0.0016f + 0.0032f * s2),
+                center = Offset(orbCenter.x + cos(a) * rr, orbCenter.y + sin(a) * rr * 0.9f),
+            )
+        }
+        drawCircle(
+            color = Color(0xFFF2FDFF).copy(alpha = 0.98f * orbReveal),
+            radius = unit * 0.0105f * (0.9f + 0.25f * orbPulse),
+            center = orbCenter,
+        )
     }
-    drawPath(
-        path = beam,
-        brush = Brush.verticalGradient(
-            listOf(
-                Color(0xFF7FE8FF).copy(alpha = (0.22f * orbPulse).coerceAtMost(0.45f)),
-                Color.Transparent,
-            ),
-            startY = orbCenter.y,
-            endY = sy(0.04f),
-        ),
-    )
 }
 
 /**

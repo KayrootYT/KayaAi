@@ -212,7 +212,7 @@ private fun KayAiApp() {
             .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
         val hasMic = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasOverlay = android.provider.Settings.canDrawOverlays(context)
-        if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !liveVoiceOpen && !MayaOverlayService.isRunning) {
+        if (onboardingCompleted && autoOverlay && hasMic && hasOverlay && !MayaOverlayService.isRunning) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, MayaOverlayService::class.java))
             }

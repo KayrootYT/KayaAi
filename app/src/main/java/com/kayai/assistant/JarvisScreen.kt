@@ -141,8 +141,18 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         onDispose { session.release() }
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        // The active session is handed to MayaOverlayService by MainActivity
-        // when navigation/backgrounding occurs; do not kill it on focus loss.
+        // When the app leaves the foreground (Home button, or a voice command opens an app like
+        // YouTube), MainActivity starts the floating MayaOverlayService. Stop this in-app session
+        // first so the overlay's own mic/TTS loop does not clash with it.
+        val activity = context as? android.app.Activity
+        if (activity?.isChangingConfigurations == true) return@LifecycleEventEffect
+        val autoOverlay = context.getSharedPreferences(MayaOverlayService.OVERLAY_PREFS, android.content.Context.MODE_PRIVATE)
+            .getBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, true)
+        val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasOverlay = android.provider.Settings.canDrawOverlays(context)
+        if (autoOverlay && hasMic && hasOverlay) {
+            session.stop()
+        }
     }
 
     var pendingPreset by remember { mutableStateOf<Pair<String, String>?>(null) }
