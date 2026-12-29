@@ -370,6 +370,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         level = level,
                         modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
                         subtitle = if (state == KayaVoiceState.SPEAKING) reply else "",
+                        showHud = false,
+                        showCaption = false,
                         onTap = { toggleMic() }
                     )
                 } else {

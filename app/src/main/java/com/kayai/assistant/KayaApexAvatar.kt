@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -73,11 +72,56 @@ internal class ApexAvatarWebView(context: Context) : WebView(context) {
     private var lastSentMode = ""
     private var lastSentLevel = -1f
     private var lastSentSubtitle = ""
+    private var desiredHudVisible = true
+    private var desiredCaptionVisible = true
+    private var lastHudVisible = true
+    private var lastCaptionVisible = true
     private var interactive = true
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+    private var moved = false
     var tapListener: (() -> Unit)? = null
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        return interactive && super.dispatchTouchEvent(event)
+    private fun touchSlopPx(): Float = 12f * resources.displayMetrics.density
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!interactive) return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                downAt = android.os.SystemClock.uptimeMillis()
+                moved = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.x - downX) > touchSlopPx() || abs(event.y - downY) > touchSlopPx()) {
+                    moved = true
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved && android.os.SystemClock.uptimeMillis() - downAt < 700L) {
+                    performClick()
+                    post { tapListener?.invoke() }
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> return true
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    fun setOverlayVisibility(showHud: Boolean, showCaption: Boolean) {
+        desiredHudVisible = showHud
+        desiredCaptionVisible = showCaption
+        pushVisibility(force = false)
     }
 
     fun setInteractive(enabled: Boolean) {
@@ -89,6 +133,7 @@ internal class ApexAvatarWebView(context: Context) : WebView(context) {
         fun onReady() {
             post {
                 pageReady = true
+                pushVisibility(force = true)
                 pushState(force = true)
                 pushSubtitle(force = true)
             }
@@ -101,8 +146,7 @@ internal class ApexAvatarWebView(context: Context) : WebView(context) {
     }
 
     init {
-        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        setBackgroundColor(android.graphics.Color.rgb(5, 10, 24))
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
@@ -124,6 +168,7 @@ internal class ApexAvatarWebView(context: Context) : WebView(context) {
                 postDelayed({
                     if (!pageReady) {
                         pageReady = true
+                        pushVisibility(force = true)
                         pushState(force = true)
                         pushSubtitle(force = true)
                     }
@@ -183,6 +228,24 @@ internal class ApexAvatarWebView(context: Context) : WebView(context) {
             )
         }
     }
+
+    private fun pushVisibility(force: Boolean) {
+        if (!pageReady) return
+        if (force || desiredHudVisible != lastHudVisible) {
+            lastHudVisible = desiredHudVisible
+            evaluateJavascript(
+                "window.KayaAvatar&&KayaAvatar.setHudVisible(${if (desiredHudVisible) "true" else "false"})",
+                null
+            )
+        }
+        if (force || desiredCaptionVisible != lastCaptionVisible) {
+            lastCaptionVisible = desiredCaptionVisible
+            evaluateJavascript(
+                "window.KayaAvatar&&KayaAvatar.setCaptionVisible(${if (desiredCaptionVisible) "true" else "false"})",
+                null
+            )
+        }
+    }
 }
 
 /**
@@ -197,6 +260,8 @@ internal fun KayaApexAvatar(
     subtitle: String? = null,
     handle: KayaApexAvatarHandle? = null,
     interactive: Boolean = true,
+    showHud: Boolean = true,
+    showCaption: Boolean = true,
     onTap: (() -> Unit)? = null,
 ) {
     val resolvedHandle = handle ?: remember { KayaApexAvatarHandle() }
@@ -206,6 +271,7 @@ internal fun KayaApexAvatar(
         },
         update = { view ->
             view.setInteractive(interactive)
+            view.setOverlayVisibility(showHud, showCaption)
             view.tapListener = onTap
             view.applyState(state, level)
             view.applySubtitle(subtitle.orEmpty())
@@ -223,7 +289,7 @@ internal fun KayaApexAvatar(
  * that drives Home / Live Voice when Apex is the selected character.
  */
 @Composable
-internal fun KayaApexAvatarScreen(onBack: () -> Unit) {
+internal fun KayaApexAvatarScreen(onBack: () -> Unit, onOpenLiveVoice: () -> Unit = {}) {
     BackHandler(onBack = onBack)
     val colors = MaterialTheme.colorScheme
     val handle = remember { KayaApexAvatarHandle() }
@@ -250,13 +316,7 @@ internal fun KayaApexAvatarScreen(onBack: () -> Unit) {
             state = demoState,
             level = demoLevel,
             handle = handle,
-            onTap = {
-                demoState = when (demoState) {
-                    KayaVoiceState.IDLE -> KayaVoiceState.LISTENING
-                    KayaVoiceState.LISTENING -> KayaVoiceState.SPEAKING
-                    else -> KayaVoiceState.IDLE
-                }
-            },
+            onTap = onOpenLiveVoice,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -286,7 +346,7 @@ internal fun KayaApexAvatarScreen(onBack: () -> Unit) {
                     fontSize = 15.sp
                 )
                 Text(
-                    "Tap avatar ya state chuno. Yehi live WebGL avatar Home / Voice screen par Apex character ke saath chalta hai.",
+                    "Tap avatar to start live voice, ya neeche state chuno. Yehi live WebGL avatar Home / Voice screen par Apex character ke saath chalta hai.",
                     color = colors.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
@@ -319,6 +379,11 @@ internal fun KayaApexAvatarScreen(onBack: () -> Unit) {
                         fontSize = 13.sp
                     )
                 }
+                KayaGradientButton(
+                    text = "Start Live Voice",
+                    onClick = onOpenLiveVoice,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

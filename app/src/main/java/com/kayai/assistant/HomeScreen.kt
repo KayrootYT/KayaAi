@@ -222,6 +222,8 @@ internal fun HomeScreen(
                                 state = KayaVoiceState.IDLE,
                                 level = 0.12f,
                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                showHud = false,
+                                showCaption = false,
                                 onTap = { openVoice() }
                             )
                         } else {

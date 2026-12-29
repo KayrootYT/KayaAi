@@ -132,12 +132,12 @@
     '  float n2 = fbm(vec2(p.x * 10.0 - t * 0.06, p.y * 11.0 + t * 0.03) + n1 * 1.7);',
     '  float ribbon = pow(1.0 - abs(fract(n2 * 5.5 + p.y * 6.0 - t * 0.07) - 0.5) * 2.0, 5.0);',
     '  float sideMask = smoothstep(0.04, 0.26, abs(p.x) + 0.10);',
-    '  float waveMask = smoothstep(0.12, -0.34, p.y) * (0.30 + 0.70 * sideMask) * assembled;',
+    '  float waveMask = (1.0 - smoothstep(-0.34, 0.12, p.y)) * (0.30 + 0.70 * sideMask) * assembled;',
     '  vec3 waveCol = mix(vec3(0.04, 0.52, 1.0), vec3(1.0, 0.52, 0.10), smoothstep(0.58, 0.84, n2));',
     '  col += waveCol * ribbon * waveMask * (0.48 + 0.30 * lvl + 0.12 * sin(t * 1.1 + n1 * 10.0));',
     '',
     '  float d = bustSDF(p);',
-    '  float inside = smoothstep(0.004, -0.004, d);',
+    '  float inside = 1.0 - smoothstep(-0.004, 0.004, d);',
     '  float cyanEdge = exp(-abs(d) * 72.0);',
     '  float outerGlow = exp(-max(d, 0.0) * 22.0);',
     '',
@@ -173,11 +173,11 @@
     '  float drift = t * (0.12 + 0.35 * r2);',
     '  vec2 cpos = ofs + 0.24 * vec2(sin(drift + r1 * 6.2), cos(drift * 0.8 + r1 * 4.1));',
     '  float dd = length(f - cpos);',
-    '  float dotShape = smoothstep(0.085, 0.0, dd) * step(0.50, r1);',
+    '  float dotShape = (1.0 - smoothstep(0.0, 0.085, dd)) * step(0.50, r1);',
     '  float dsw = bustSDF(psw);',
-    '  float nearSil = smoothstep(0.17, 0.0, abs(dsw - 0.012));',
-    '  float hairZone = smoothstep(0.18, 0.03, length((p - vec2(0.0, 0.19)) / vec2(0.155, 0.235))) * smoothstep(-0.02, 0.09, p.y) * (1.0 - inside);',
-    '  float cloudMask = smoothstep(0.56, 0.08, length(p - vec2(0.0, 0.02)));',
+    '  float nearSil = 1.0 - smoothstep(0.0, 0.17, abs(dsw - 0.012));',
+    '  float hairZone = (1.0 - smoothstep(0.03, 0.18, length((p - vec2(0.0, 0.19)) / vec2(0.155, 0.235)))) * smoothstep(-0.02, 0.09, p.y) * (1.0 - inside);',
+    '  float cloudMask = 1.0 - smoothstep(0.08, 0.56, length(p - vec2(0.0, 0.02)));',
     '  float haloMask = clamp(nearSil * 0.9 + hairZone * 0.75, 0.0, 1.0);',
     '  float pMask = mix(haloMask, cloudMask * 0.85, scatter);',
     '  vec3 pCol = mix(vec3(0.18, 0.82, 1.0), vec3(1.0, 0.62, 0.18), step(0.90, r2));',
@@ -189,7 +189,7 @@
     '  // ------------------------------------------------------------------',
     '  vec2 fq = (p - vec2(0.0, 0.118)) / vec2(0.092, 0.132);',
     '  float faceR = length(fq * vec2(1.0, 0.97));',
-    '  float faceMask = smoothstep(1.02, 0.72, faceR) * inside;',
+    '  float faceMask = (1.0 - smoothstep(0.72, 1.02, faceR)) * inside;',
     '  float faceCore = exp(-faceR * 1.35);',
     '  float facePower = (0.70 + 0.52 * lvl + 0.10 * sin(t * 2.1)) * (0.30 + 0.70 * smoothstep(0.52, 1.0, uAssemble));',
     '  float fwave = p.y * 72.0',
@@ -201,10 +201,10 @@
     '  col += faceCol * faceMask * faceCore * fline * facePower * 1.40;',
     '',
     '  // Gold energy filaments running up the neck.',
-    '  float neckMask = smoothstep(0.105, 0.015, abs(p.x)) * smoothstep(-0.34, -0.27, p.y) * smoothstep(0.075, -0.01, p.y) * inside;',
+    '  float neckMask = (1.0 - smoothstep(0.015, 0.105, abs(p.x))) * smoothstep(-0.34, -0.27, p.y) * (1.0 - smoothstep(-0.01, 0.075, p.y)) * inside;',
     '  float branchX = 0.032 * sin(p.y * 38.0 + t * 1.2) + 0.014 * sin(p.y * 82.0 - t * 1.6);',
-    '  float branch = smoothstep(0.012, 0.0, abs(abs(p.x) - abs(branchX)))',
-    '               + 0.65 * smoothstep(0.008, 0.0, abs(p.x - 0.5 * branchX));',
+    '  float branch = (1.0 - smoothstep(0.0, 0.012, abs(abs(p.x) - abs(branchX))))',
+    '               + 0.65 * (1.0 - smoothstep(0.0, 0.008, abs(p.x - 0.5 * branchX)));',
     '  vec3 gold = vec3(1.0, 0.60, 0.12);',
     '  col += gold * branch * neckMask * (0.52 + 0.62 * lvl + 0.16 * sin(t * 3.0 + p.y * 30.0));',
     '',
@@ -221,8 +221,8 @@
     '  // Expanding sound rings around the bust while speaking.',
     '  float rad = length(p - vec2(0.0, 0.02));',
     '  float phase = fract(rad * 3.15 - t * (0.32 + 0.32 * lvl));',
-    '  float ringLine = smoothstep(0.015, 0.0, min(phase, 1.0 - phase));',
-    '  float ringFade = smoothstep(0.68, 0.12, rad);',
+    '  float ringLine = 1.0 - smoothstep(0.0, 0.015, min(phase, 1.0 - phase));',
+    '  float ringFade = 1.0 - smoothstep(0.12, 0.68, rad);',
     '  float rings = ringLine * ringFade;',
     '  col += vec3(0.18, 0.72, 1.0) * rings * (0.62 * uSpeak + 0.16 * uListen) * (0.55 + 0.5 * lvl) * (1.0 - 0.82 * inside);',
     '',
@@ -289,13 +289,24 @@
     speakAmt: 0,
     listenAmt: 0,
     subtitle: '',
-    lastHud: ''
+    lastHud: '',
+    hudVisible: true,
+    captionVisible: true
   };
 
+  function viewportCssSize() {
+    var rw = canvas.clientWidth || canvas.getBoundingClientRect().width || window.innerWidth || 0;
+    var rh = canvas.clientHeight || canvas.getBoundingClientRect().height || window.innerHeight || 0;
+    return [rw, rh];
+  }
+
   function resize() {
+    var size = viewportCssSize();
+    var cw = size[0] || 360;
+    var ch = size[1] || 640;
     var dpr = Math.min(window.devicePixelRatio || 1, 1.35);
-    var w = Math.round((window.innerWidth || 360) * dpr);
-    var h = Math.round((window.innerHeight || 640) * dpr);
+    var w = Math.round(cw * dpr);
+    var h = Math.round(ch * dpr);
     var maxSide = 860;
     var longest = Math.max(w, h);
     if (longest > maxSide) {
@@ -310,7 +321,12 @@
     gl.viewport(0, 0, w, h);
   }
   window.addEventListener('resize', resize);
+  if (window.ResizeObserver) {
+    try { new ResizeObserver(resize).observe(canvas); } catch (e) {}
+  }
   resize();
+  setTimeout(resize, 60);
+  setTimeout(resize, 250);
 
   function normalizeMode(m) {
     if (m === 'listening' || m === 'thinking' || m === 'speaking' || m === 'idle') return m;
@@ -338,7 +354,15 @@
   function setSubtitle(text) {
     api.subtitle = text || '';
     caption.textContent = api.subtitle;
-    caption.style.display = api.subtitle ? 'block' : 'none';
+    caption.style.display = (api.subtitle && api.captionVisible) ? 'block' : 'none';
+  }
+  function setHudVisible(v) {
+    api.hudVisible = !!v;
+    hud.style.display = api.hudVisible ? 'block' : 'none';
+  }
+  function setCaptionVisible(v) {
+    api.captionVisible = !!v;
+    caption.style.display = (api.captionVisible && api.subtitle) ? 'block' : 'none';
   }
   function currentHud() {
     if (api.assembling) {
@@ -358,6 +382,7 @@
       api.lastHud = text;
       hud.textContent = text;
     }
+    hud.style.display = api.hudVisible ? 'block' : 'none';
   }
 
   // Standalone browser preview: tap cycles states; replay assembly on double tap.
@@ -387,6 +412,8 @@
     setProgress: setProgress,
     setLevel: setLevel,
     setSubtitle: setSubtitle,
+    setHudVisible: setHudVisible,
+    setCaptionVisible: setCaptionVisible,
     replayAssembly: replayAssembly,
     getState: function () { return api.assembling ? 'assembling' : api.mode; }
   };
@@ -401,6 +428,8 @@
     prevMs = ms;
     var t = (ms - startMs) / 1000;
     demoClock += dt;
+    // Keep the drawing buffer in sync with Android WebView layout changes.
+    resize();
 
     if (api.assembling) {
       api.assemble += dt / 3.8;

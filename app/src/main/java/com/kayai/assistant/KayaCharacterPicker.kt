@@ -91,6 +91,8 @@ internal fun KayaCharacterPicker() {
                                     level = 0.15f,
                                     modifier = Modifier.fillMaxSize(),
                                     interactive = false,
+                                    showHud = false,
+                                    showCaption = false,
                                 )
                             } else {
                                 KayaHologramAvatar(

@@ -235,7 +235,14 @@ private fun KayAiApp() {
                 }
             }
         } else if (apexAvatarOpen) {
-            KayaApexAvatarScreen(onBack = { apexAvatarOpen = false })
+            KayaApexAvatarScreen(
+                onBack = { apexAvatarOpen = false },
+                onOpenLiveVoice = {
+                    apexAvatarOpen = false
+                    liveVoiceOpen = true
+                    destination = Destination.VOICE
+                }
+            )
         } else {
             KayaScenicBackdrop(Modifier.fillMaxSize()) {
                 Scaffold(
