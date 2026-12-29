@@ -399,6 +399,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
     val messages = remember { mutableStateListOf<ChatMessage>() }
     var draft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var busyStatus by remember { mutableStateOf("Kaya soch rahi hai…") }
     var error by remember { mutableStateOf<String?>(null) }
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
@@ -431,8 +432,14 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
         messages.add(userMessage)
         activeJob = scope.launch {
             busy = true
+            busyStatus = "Soch rahi hoon…"
             try {
-                val result = FeatureAiService.converse(context, cleanPrompt, persistToChatStore = true)
+                val result = FeatureAiService.converse(
+                    context,
+                    cleanPrompt,
+                    persistToChatStore = true,
+                    onProgress = { busyStatus = it }
+                )
                 val displayText = buildString {
                     append(result.text)
                     if (result.actionNotes.isNotEmpty()) {
@@ -545,7 +552,7 @@ private fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = null
                     if (busy) item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.primary)
-                            Text("Kaya soch rahi hai…", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                            Text(busyStatus, color = colors.onSurfaceVariant, fontSize = 12.sp)
                         }
                     }
                 }

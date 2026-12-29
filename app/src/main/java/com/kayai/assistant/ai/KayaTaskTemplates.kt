@@ -62,7 +62,7 @@ object KayaTaskTemplates {
                 Use Trip Workflow: ask for origin, destination, dates, traveler count, total/per-person budget, transport preference, stay preference, and activities.
                 Search and prepare a complete itinerary. Never reserve hotel/flight/activity or pay without explicit confirmation.
             """.trimIndent()
-            Kind.GENERIC -> "Use the current screen and complete safe on-screen steps. Stop at login, secrets, checkout, booking, payment or external commitments."
+            Kind.GENERIC -> "Answer the user's request directly and completely in this same reply. Use screen/phone action tags only when the user explicitly asks to operate the phone/app or asks about the current screen. Stop at login, secrets, checkout, booking, payment or external commitments."
         }
     }
 }

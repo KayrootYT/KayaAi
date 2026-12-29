@@ -157,43 +157,101 @@ object KayaPersonaTracker {
         return kept.joinToString(" ").trim().ifBlank { "Mujhe iska sahi jawab nahi mila." }
     }
 
-    /** Removes status narration so only a completed answer reaches the user. */
-    fun sanitizeProgress(text: String): String {
-        val progress = listOf(
-            "ruko", "ruk jao", "ruk ja", "ek minute", "wait",
-            "abhi batati hoon", "abhi batata hoon", "abhi batati hun", "abhi batata hun",
-            "abhi bataungi", "abhi bataunga",
-            "bata rahi hoon", "bata raha hoon", "bata rahi hun", "bata raha hun",
-            "dekh rahi hoon", "dekh raha hoon", "dekh rahi hun", "dekh raha hun",
-            "search kar rahi", "search kar raha", "check kar rahi", "check kar raha",
-            "abhi dekh rahi", "abhi check kar rahi", "abhi check karke batati hoon",
-            "abhi check karke batata hoon", "abhi check karke", "phir batati hoon", "phir batata hoon", "phir batati hun", "phir batata hun", "check karke batati",
-            "check karke batata", "dekh kar batati", "dekh kar batata", "main dekh rahi",
-            "i am checking", "i'm checking", "let me check", "one moment",
-        )
-        val sanitized = text.split(Regex("(?<=[.!?।,])\\s+|\\n+"))
-            .mapNotNull { sentence ->
-                var value = sentence.trim()
-                val comparable = value.lowercase(Locale.ROOT).trimEnd('.', '!', '?', '।', ',').trim()
-                val phrase = progress.firstOrNull {
-                    comparable == it || comparable.startsWith("$it ")
+    private val progressLeadIns = listOf(
+        "wait", "ruko", "ruk", "ek second", "ek minute", "one second", "one moment",
+        "just a second", "just a moment", "hold on", "chalo", "haan", "han", "ok", "okay",
+        "theek hai", "achha", "accha", "abhi", "main", "mai", "let me", "i'll", "i will",
+        "i am", "i'm", "just", "bas", "bus", "thoda", "zara", "please",
+    )
+
+    private val progressStarts = listOf(
+        "bata rahi", "bata raha", "bata rahi hun", "bata raha hun", "bata rahi hoon", "bata raha hoon",
+        "bataungi", "bataunga", "batata hoon", "batati hoon", "batate hain",
+        "dekh rahi", "dekh raha", "dekh rahe", "dekh kar batata", "dekh kar batati", "dekh ke batata", "dekh ke batati",
+        "dekhta hoon", "dekhti hoon", "dekh leta", "dekh leti", "dekh lunga", "dekh lungi",
+        "search kar raha", "search kar rahi", "search kar rahe", "search karke", "search kar ke",
+        "search karta", "search karti", "search karunga", "search karungi",
+        "search leta", "search leti", "search lunga", "search lungi",
+        "check kar raha", "check kar rahi", "check kar rahe", "check karke", "check kar ke",
+        "check karta", "check karti", "check karunga", "check karungi",
+        "check leta", "check leti", "check lunga", "check lungi",
+        "verify kar raha", "verify kar rahi", "verify karke", "verify raha", "verify rahi",
+        "pata kar raha", "pata kar rahi", "pata karke", "pata karta", "pata karti", "pata lagata", "pata lagati",
+        "khoj raha", "khoj rahi", "dhundh raha", "dhundh rahi",
+        "abhi dekh raha", "abhi dekh rahi", "abhi check kar raha", "abhi check kar rahi",
+        "abhi batata", "abhi batati", "abhi search kar", "phir batati", "phir batata",
+        "phir bataungi", "phir bataunga", "wait karo", "wait kijiye", "wait karna", "ek minute ruko", "ek second ruko",
+        "i am checking", "i'm checking", "i'll check", "i will check", "let me check", "let me look",
+        "let me find", "let me search", "checking", "searching", "looking it up", "looking into",
+        "one moment", "one second", "just a second", "just a moment", "hold on",
+        "give me a moment", "give me a second", "wait a moment", "wait a second",
+    )
+
+    private fun normalizedForProgress(sentence: String): String {
+        var comparable = sentence.trim().lowercase(Locale.ROOT)
+            .trimEnd('.', '!', '?', '।', ',', ':', ';')
+            .trim()
+        var changed = true
+        while (changed && comparable.isNotEmpty()) {
+            changed = false
+            for (lead in progressLeadIns) {
+                if (comparable == lead) {
+                    comparable = ""
+                    changed = true
+                    break
                 }
-                if (phrase == null) value
-                else {
-                    val start = value.lowercase(Locale.ROOT).indexOf(phrase)
-                    value.substring((start + phrase.length).coerceAtMost(value.length))
-                        .trimStart(' ', ',', ':', '—', '-', '.', '!', '?', '।')
-                        .takeIf { it.isNotBlank() }
+                if (comparable.startsWith("$lead ") || comparable.startsWith("$lead,") || comparable.startsWith("$lead:")) {
+                    comparable = comparable.substring(lead.length).trimStart(' ', ',', ':', '-', '—')
+                    changed = true
                 }
             }
-            .joinToString(" ").trim()
-        return sanitized.ifBlank { PROGRESS_FALLBACK }
+        }
+        return comparable
     }
 
-    /** True when the provider only acknowledged the request instead of answering it. */
+    private val waitOnlyTokens = listOf(
+        "wait", "ruko", "ruk", "ek second", "ek minute", "one second", "one moment",
+        "just a second", "just a moment", "hold on", "thoda wait", "wait karo",
+    )
+
+    private fun isProgressClause(sentence: String): Boolean {
+        val comparable = normalizedForProgress(sentence)
+        if (comparable.isBlank()) {
+            val lower = sentence.lowercase(Locale.ROOT)
+            return waitOnlyTokens.any { lower.contains(it) }
+        }
+        if (comparable in setOf("check", "search", "look", "dekh", "verify", "find", "dekhta", "dekhti", "checking", "searching")) {
+            return true
+        }
+        return progressStarts.any { start ->
+            comparable == start || comparable.startsWith("$start ") ||
+                comparable.startsWith("$start,") || comparable.startsWith("$start.")
+        }
+    }
+
+    /**
+     * Removes status narration and returns only the completed answer ("" when the whole
+     * reply was just "wait / check karke batata hoon" style narration).
+     */
+    fun stripProgress(text: String): String {
+        return text.split(Regex("(?<=[.!?।,])\\s+|\\n+"))
+            .filter { it.isNotBlank() }
+            .filterNot { isProgressClause(it) }
+            .joinToString(" ") { it.trim() }
+            .trim()
+    }
+
+    /** True when the model reply contains only a promise to check later, not an actual answer. */
     fun isProgressOnly(text: String): Boolean {
         val original = KayAiEmotionEngine.stripLeadingTag(text.trim())
-        return original.isNotEmpty() && original != PROGRESS_FALLBACK &&
-            sanitizeProgress(original) == PROGRESS_FALLBACK
+        if (original.isBlank()) return false
+        // If the reply contains action directives it is a real tool request, not filler.
+        if (KayAiActionEngine.parse(original).actions.isNotEmpty()) return false
+        return stripProgress(original).isBlank()
+    }
+
+    /** Removes status narration so only a completed answer reaches the user. */
+    fun sanitizeProgress(text: String): String {
+        return stripProgress(text).ifBlank { "Abhi iska actual result verify nahi ho paya." }
     }
 }

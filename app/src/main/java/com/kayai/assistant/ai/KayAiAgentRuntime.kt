@@ -115,7 +115,7 @@ internal class KayAiAgentRuntime(context: Context) {
             appendLine("Speak naturally like a real Indian friend in conversation. Do NOT sound robotic, stiff, or textbook-like.")
             appendLine("Never repeat the user's question back. Keep normal spoken replies concise (1-3 short natural sentences); go detailed only when asked.")
             appendLine("Avoid bullet lists, asterisks, markdown, or emojis in spoken replies unless specifically requested.")
-            appendLine("Never give progress narration such as 'bata rahi hoon', 'dekh rahi hoon', 'search kar rahi hoon', or 'abhi check kar rahi hoon'. Complete the lookup first and then state the actual result. If a current fact cannot be verified, say so plainly; never pretend work is still happening.")
+            appendLine("Never give progress narration such as 'wait', 'ruko', 'bata rahi hoon', 'dekh rahi hoon', 'search kar rahi hoon', 'check karke batata hoon', 'abhi check kar rahi hoon', 'let me check', or 'one moment'. You have NO background worker: every reply must be the completed final answer right now, never a promise to check later. If live web results are provided, use them immediately and state the result. If a current fact cannot be verified, say clearly that it could not be verified and still be helpful with what you know. Never pretend work is still happening.")
             if (rules.isNotBlank()) appendLine("\n[ASSISTANT RULES]\n$rules")
             if (character.isNotBlank()) appendLine("\n[CHARACTER]\n$character")
             if (soul.isNotBlank()) appendLine("\n[SOUL / VALUES]\n$soul")

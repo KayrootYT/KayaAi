@@ -59,7 +59,8 @@ object FeatureAiService {
     internal suspend fun converse(
         context: Context,
         userText: String,
-        persistToChatStore: Boolean = true
+        persistToChatStore: Boolean = true,
+        onProgress: (String) -> Unit = {}
     ): KayaConversationReply {
         val cleanInput = userText.trim()
         require(cleanInput.isNotEmpty()) { "Message cannot be empty." }
@@ -83,7 +84,8 @@ object FeatureAiService {
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
 
-        val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory)
+        onProgress("Soch rahi hoon…")
+        val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory, onProgress)
         val taskKind = KayaTaskTemplates.kind(cleanInput)
         if (taskKind != KayaTaskTemplates.Kind.GENERIC) {
             val reviewLines = webSources.take(6).map { source ->
@@ -109,6 +111,7 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         val agentStartedAt = System.currentTimeMillis()
         var agentCycle = 1
+        if (actionParsed.actions.isNotEmpty()) onProgress("Phone action chala rahi hoon…")
         var actionNotes = KayAiActionEngine.executeAll(appContext, actionParsed.actions, cleanInput, finishTask = false)
         while (
             KayaScreenTaskState.snapshot().status == "Running" &&
@@ -123,7 +126,8 @@ object FeatureAiService {
             }.getOrDefault("")
             if (screenNow.isBlank()) break
             val replanHistory = requestHistory + GeminiTurn("user", "Continue this screen task only: $cleanInput. Current screen: $screenNow")
-            val replanRaw = generateConversationResponseWithSources(appContext, replanHistory).first
+            onProgress("Agli screen step chal rahi hoon…")
+            val replanRaw = generateConversationResponseWithSources(appContext, replanHistory, onProgress).first
             val replanParsed = KayAiActionEngine.parse(replanRaw)
             if (replanParsed.actions.isEmpty()) break
             actionNotes = actionNotes + KayAiActionEngine.executeAll(appContext, replanParsed.actions, cleanInput, finishTask = false)
@@ -137,10 +141,27 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.
-        val baseText = KayaPersonaTracker.sanitizeProgress(
-            KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
-        ).ifBlank {
-            actionNotes.firstOrNull() ?: "Theek hai."
+        var candidateText = KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
+        // Tool-using agent loop: after real phone actions run, feed the observations
+        // back to the model so the user gets a completed final answer, not "wait".
+        if (actionNotes.isNotEmpty() &&
+            (candidateText.isBlank() || KayaPersonaTracker.isProgressOnly(candidateText))
+        ) {
+            onProgress("Final answer taiyaar kar rahi hoon…")
+            val observed = completeWithObservation(
+                appContext,
+                requestHistory,
+                "User request: $cleanInput\n" + actionNotes.joinToString("\n") { "- $it" }
+            )
+            if (observed.isNotBlank()) candidateText = observed
+        }
+        val strippedCandidate = KayaPersonaTracker.stripProgress(candidateText)
+        val baseText = if (strippedCandidate.isNotBlank()) {
+            strippedCandidate
+        } else if (actionNotes.isNotEmpty()) {
+            actionNotes.joinToString(". ").take(1_200)
+        } else {
+            KayaPersonaTracker.sanitizeProgress(candidateText)
         }
         val personaStyle = KayaPersonaTracker.adjust(appContext, cleanInput, emotionParsed.style)
         val finalText = KayAiEmotionEngine.stripLeadingTag(
@@ -178,7 +199,8 @@ object FeatureAiService {
 
     suspend fun generateConversationResponseWithSources(
         context: Context,
-        history: List<GeminiTurn>
+        history: List<GeminiTurn>,
+        onProgress: (String) -> Unit = {}
     ): Pair<String, List<KayaWebResult>> {
         require(history.isNotEmpty() && history.any { it.role == "user" && it.text.isNotBlank() }) {
             "Voice conversation is empty."
@@ -218,8 +240,9 @@ object FeatureAiService {
         }.getOrDefault("") else ""
         val groundedSearchQuery = if (locationContext.isBlank()) liveSearchQuery
         else "$liveSearchQuery current local weather at $locationContext"
-        val webResults = if (shouldFetchLiveInfo) {
-            runCatching { KayaWebSearch.search(groundedSearchQuery) }.getOrDefault(emptyList())
+        var webResults = if (shouldFetchLiveInfo) {
+            onProgress("Web par check kar rahi hoon…")
+            searchSafely(groundedSearchQuery)
         } else emptyList()
         val webContext = when {
             webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
@@ -234,32 +257,41 @@ object FeatureAiService {
         }
         val startedAt = System.currentTimeMillis()
         return try {
-            val firstResponse = callProvider(provider, key, preferences, boundedHistory, webSearch = research)
-            var answer = firstResponse.trim().takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("The selected AI provider returned an empty response.")
-
-            // Some models answer a live voice request with only a filler such as
-            // "Ruko, abhi batati hoon" and never provide the requested result.
-            // Ask once more for the actual answer before returning anything to TTS.
-            if (KayaPersonaTracker.isProgressOnly(answer)) {
-                val retryHistory = boundedHistory.toMutableList().apply {
-                    add(
-                        GeminiTurn(
-                            "user",
-                            "Your previous response only acknowledged the request. Do the actual task now and give the completed answer. Do not say 'wait', 'one moment', 'let me check', or any other progress update. If current information cannot be verified from the supplied context, clearly say so."
-                        )
+            var answer = callProvider(provider, key, preferences, boundedHistory, webSearch = research).trim()
+            var retries = 0
+            // Agentic recovery: if the model only promised "wait/check karke batata hoon"
+            // (no real action tags), run a live lookup if needed and force a final answer.
+            while (
+                retries < MAX_PROGRESS_RETRIES &&
+                answer.isNotBlank() &&
+                KayaPersonaTracker.isProgressOnly(answer) &&
+                KayAiActionEngine.parse(answer).actions.isEmpty()
+            ) {
+                retries++
+                if (webResults.isEmpty() && retries == 1) {
+                    onProgress("Web par check kar rahi hoon…")
+                    val found = searchSafely(liveSearchQuery)
+                    if (found.isNotEmpty()) webResults = found
+                }
+                onProgress("Result verify kar rahi hoon…")
+                val correction = buildString {
+                    if (webResults.isNotEmpty()) appendLine(KayaWebSearch.formatForBrain(webResults))
+                    appendLine(
+                        "[FINAL ANSWER REQUIRED NOW] Pichhla jawab sirf progress narration tha: '${answer.take(180)}'. " +
+                            "Tumhare paas background worker nahi hai — abhi isi reply mein final answer do. " +
+                            "Agar live info mil gayi hai to seedha result batao. Agar verify nahi ho saki to " +
+                            "saaf batao ki verify nahi ho paya aur jo pakka pata hai wahi batao. " +
+                            "'Wait', 'ruko', 'check karke batata hoon', 'dekh kar batati hoon' jaise shabd bilkul mat likho."
                     )
                 }
-                val retryResponse = callProvider(provider, key, preferences, retryHistory, webSearch = research)
-                answer = retryResponse.trim().takeIf { it.isNotBlank() }
-                    ?: throw IllegalStateException("The selected AI provider returned an empty response after retry.")
-                if (KayaPersonaTracker.isProgressOnly(answer)) {
-                    throw IllegalStateException("AI provider returned only a progress message twice; no completed answer was received.")
-                }
+                val retryHistory = boundedHistory + GeminiTurn("model", answer) + GeminiTurn("user", correction)
+                val retried = callProvider(provider, key, preferences, retryHistory, webSearch = research).trim()
+                if (retried.isNotBlank()) answer = retried
             }
-
+            val finalAnswer = answer.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("The selected AI provider returned an empty response.")
             runtime.record(provider.id, plan, startedAt, success = true)
-            answer to webResults
+            finalAnswer to webResults
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
@@ -283,6 +315,39 @@ object FeatureAiService {
             ?: throw IllegalStateException("The selected AI provider returned an empty response.")
     }
 
+    /** After real tool/action results, ask the brain for a short completed final answer. */
+    private suspend fun completeWithObservation(
+        appContext: Context,
+        history: List<GeminiTurn>,
+        observation: String
+    ): String {
+        val preferences = appContext.getSharedPreferences("kayai_ai_settings", Context.MODE_PRIVATE)
+        val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
+        val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
+        val key = SecureSecretStore(appContext).get(secretName) ?: return ""
+        val turns = history.takeLast(18) + GeminiTurn(
+            "user",
+            "Phone/tool results (real observations from just now):\n${observation.take(2_500)}\n\n" +
+                "Ab user ko seedha final answer do jo in results par based ho. " +
+                "Progress narration ('wait', 'check karke batata hoon'), action tags ya tags mat likho."
+        )
+        return try {
+            callProvider(provider, key, preferences, turns, webSearch = false).trim()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private suspend fun searchSafely(query: String): List<KayaWebResult> = try {
+        KayaWebSearch.search(query)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        emptyList()
+    }
+
     private suspend fun callProvider(
         provider: AiProvider,
         key: String,
@@ -292,10 +357,21 @@ object FeatureAiService {
     ): String {
         val model = preferences.getString("model_id.${provider.id}", provider.defaultModel)
             ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
-        return if (provider == AiProvider.GEMINI) {
+        suspend fun request(): String = if (provider == AiProvider.GEMINI) {
             GeminiClient(key, model, webSearch).generate(turns)
         } else {
             ProviderApiClient(provider, key, model).generate(turns)
         }
+        return try {
+            request()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: java.io.IOException) {
+            // One automatic retry for transient network drops/timeouts, never for auth/HTTP errors.
+            kotlinx.coroutines.delay(700L)
+            request()
+        }
     }
+
+    private const val MAX_PROGRESS_RETRIES = 2
 }
