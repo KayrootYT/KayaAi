@@ -64,7 +64,7 @@ object KayaWebSearch {
             "kya", "kya hua", "good", "nice", "cool", "great", "hi", "hello", "hey", "bye",
         )
         val normalizedLatest = latest.lowercase().trim().trimEnd('.', '!', '?', '।', ',')
-        val followUpCue = Regex("\\b(yahan|wahan|mein|me|ka|ki|kitna|kitni|kya|kaisa|kaisi|how|what|will|aaj|kal|abhi)\b")
+        val followUpCue = Regex("\\b(yahan|wahan|mein|me|ka|ki|kitna|kitni|kya|kaisa|kaisi|how|what|will|aaj|kal|abhi|batao|bata|batado|bataye|bataiye|uttarakhand|tell)\b")
         val weatherFollowUp = normalizedLatest !in casualChat &&
             latest.split(Regex("\\s+")).size <= 7 &&
             (WEATHER_KEYWORDS.any { priorLiveRequest.lowercase().contains(it) } ||
