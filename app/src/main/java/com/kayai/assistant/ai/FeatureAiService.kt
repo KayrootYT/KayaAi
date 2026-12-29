@@ -68,6 +68,7 @@ object FeatureAiService {
         if (KayaAgentLoop.isInterruptCommand(cleanInput)) {
             KayaScreenTaskState.cancel()
             KayaScreenTaskState.persist(appContext)
+            runCatching { KayaTaskTodoState.clear(appContext) }
             if (persistToChatStore) ChatStore(appContext).append(StoredMessage(System.currentTimeMillis(), cleanInput, true, System.currentTimeMillis()))
             return KayaConversationReply(
                 text = "Current screen task stop kar diya.",
@@ -83,6 +84,16 @@ object FeatureAiService {
         val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(22)
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
+        // A fresh request starts a fresh checklist; an in-flight task or explicit
+        // "continue/next" request keeps the existing plan for the agent loop.
+        runCatching {
+            val lowerInput = cleanInput.lowercase()
+            val continuation = listOf("continue", "aage", "next", "baaki", "jari", "carry on", "resume")
+                .any { lowerInput.startsWith(it) }
+            if (!continuation && KayaScreenTaskState.snapshot().status != "Running") {
+                KayaTaskTodoState.clear(appContext)
+            }
+        }
 
         onProgress("Soch rahi hoon…")
         val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory, onProgress)

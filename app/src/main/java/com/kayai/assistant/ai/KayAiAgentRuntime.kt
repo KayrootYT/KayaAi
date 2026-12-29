@@ -91,6 +91,7 @@ internal class KayAiAgentRuntime(context: Context) {
         val soul = featurePrefs.getString("soul_profile", "").orEmpty().trim().take(1_500)
         val profileSkills = featurePrefs.getString("skills_profile", "").orEmpty().trim().take(1_500)
 
+        runCatching { KayaTaskTodoState.restore(appContext) }
         val localSkills = runCatching { LocalSkills.listSkills(appContext) }.getOrDefault(emptyList())
         val allMemories = runCatching { MemoryStore(appContext).all() }.getOrDefault(emptyList())
         val relevant = findRelevantMemories(query)
@@ -124,8 +125,11 @@ internal class KayAiAgentRuntime(context: Context) {
                 }
             }
             if (coreMemories.isNotEmpty()) {
-                appendLine("\n[SAVED MEMORIES ABOUT THE USER]")
+                appendLine("\n[SAVED MEMORIES ABOUT THE USER — may be stale; current user words/screen/web override them]")
                 coreMemories.forEach { appendLine("- ${it.take(300)}") }
+            }
+            runCatching { KayaTaskTodoState.promptContext() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                appendLine("\n$it")
             }
             if (pendingReminders.isNotEmpty()) {
                 appendLine("\n[PENDING REMINDERS]")

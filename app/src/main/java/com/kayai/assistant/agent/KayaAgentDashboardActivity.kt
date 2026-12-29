@@ -68,6 +68,7 @@ import com.kayai.assistant.KayaTheme
 import com.kayai.assistant.KayaTopBar
 import com.kayai.assistant.KayAiAccessibilityService
 import com.kayai.assistant.ai.KayaScreenTaskState
+import com.kayai.assistant.ai.KayaTaskTodoState
 import com.kayai.assistant.device.KayaScreenAgentPolicy
 import com.kayai.assistant.device.KayaScreenCapture
 import com.kayai.assistant.device.KayaScreenCaptureService
@@ -118,6 +119,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) {
         KayaScreenTaskState.restore(context)
+        KayaTaskTodoState.restore(context)
         while (true) {
             refresh++
             val packageName = KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
@@ -148,6 +150,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
     }
 
     val task = remember(refresh) { KayaScreenTaskState.snapshot() }
+    val todos = remember(refresh) { KayaTaskTodoState.snapshot() }
     val history = remember(refresh) { KayaScreenAgentPolicy.history(context).take(16) }
     val taskHistory = remember(refresh) { KayaTaskHistory.list(context).take(10) }
     val activePackage = KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
@@ -267,6 +270,25 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
                 if (task.needsConfirmation) {
                     Button(onClick = { KayaScreenTaskState.approveConfirmation(); KayaScreenTaskState.persist(context); refresh++ }, modifier = Modifier.fillMaxWidth()) {
                         Text("Approve requested step")
+                    }
+                }
+            }
+        }
+
+        if (todos.isNotEmpty()) {
+            GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Task plan", color = Color.White, fontWeight = FontWeight.Bold)
+                    todos.forEach { item ->
+                        val (mark, color) = when (item.status) {
+                            KayaTaskTodoState.COMPLETED -> "✓" to Color(0xFF75E6C1)
+                            KayaTaskTodoState.IN_PROGRESS -> "▶" to Color(0xFFFFD17A)
+                            else -> "○" to Color(0xFFAAB6D0)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                            Text(mark, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(item.content, color = if (item.status == KayaTaskTodoState.COMPLETED) Color(0xFFAAB6D0) else Color.White, fontSize = 13.sp)
+                        }
                     }
                 }
             }

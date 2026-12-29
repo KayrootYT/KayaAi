@@ -198,6 +198,49 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesTodoAndForgetActionsAndUpdatesPlanInstructions() {
+        val result = KayAiActionEngine.parse(
+            "Pehle YouTube kholti hoon. [[KAYA_ACTION:TODO:completed:Open YouTube | in_progress:Search song | pending:Play and verify]] [[KAYA_ACTION:FORGET:old address]]"
+        )
+        assertEquals(2, result.actions.size)
+        assertEquals("TODO", result.actions[0].type)
+        assertEquals("FORGET", result.actions[1].type)
+        val instructions = KayAiActionEngine.instructions()
+        assertTrue(instructions.contains("TODO"))
+        assertTrue(instructions.contains("FORGET"))
+    }
+
+    @Test
+    fun todoParserNormalizesStatusesAndEnforcesOneActiveStep() {
+        val fresh = KayaTaskTodoState.parse("Open YouTube | Search song | Play song")
+        assertEquals(3, fresh.size)
+        assertEquals(KayaTaskTodoState.IN_PROGRESS, fresh[0].status)
+        assertEquals(KayaTaskTodoState.PENDING, fresh[1].status)
+        assertEquals(KayaTaskTodoState.PENDING, fresh[2].status)
+
+        val explicit = KayaTaskTodoState.parse(
+            "[x] Open YouTube | [~] Search song | [>] Play song | [ ] Verify playback"
+        )
+        assertEquals(KayaTaskTodoState.COMPLETED, explicit[0].status)
+        assertEquals(KayaTaskTodoState.IN_PROGRESS, explicit[1].status)
+        assertEquals(1, explicit.count { it.status == KayaTaskTodoState.IN_PROGRESS })
+        assertEquals(KayaTaskTodoState.PENDING, explicit[2].status)
+        assertEquals(KayaTaskTodoState.PENDING, explicit[3].status)
+
+        val noneActive = KayaTaskTodoState.parse("completed:Open YouTube | pending:Search song")
+        assertEquals(1, noneActive.count { it.status == KayaTaskTodoState.IN_PROGRESS })
+        assertEquals("Search song", noneActive.first { it.status == KayaTaskTodoState.IN_PROGRESS }.content)
+
+        val allDone = KayaTaskTodoState.parse("done:One | completed:Two")
+        assertTrue(allDone.all { it.status == KayaTaskTodoState.COMPLETED })
+        assertTrue(allDone.none { it.status == KayaTaskTodoState.IN_PROGRESS })
+
+        val withActiveForm = KayaTaskTodoState.parse("in_progress:Open app => Opening app")
+        assertEquals("Open app", withActiveForm.first().content)
+        assertEquals("Opening app", withActiveForm.first().activeForm)
+    }
+
+    @Test
     fun recognizesHindiAndHinglishStopPhrasesWithoutSubstringFalsePositives() {
         listOf("ruko zara", "ruk jao", "band kar do", "कृपया रुक जाओ", "बंद करो", "cancel kar do")
             .forEach { assertTrue("Expected stop phrase: $it", KayaAgentLoop.isInterruptCommand(it)) }

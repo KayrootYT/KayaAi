@@ -20,10 +20,10 @@ data class KayAiActionParseResult(
 
 object KayAiActionEngine {
     private val directive = Regex(
-        """\[\[KAYA_ACTION:([A-Z_]+):([^\]\r\n]{1,400})\]\]""",
+        """\[\[KAYA_ACTION:([A-Z_]+):([^\]\r\n]{1,800})\]\]""",
         RegexOption.IGNORE_CASE
     )
-    private val directiveLike = Regex("""\[\[KAYA_ACTION:[^\]\r\n]{0,420}\]\]""", RegexOption.IGNORE_CASE)
+    private val directiveLike = Regex("""\[\[KAYA_ACTION:[^\]\r\n]{0,820}\]\]""", RegexOption.IGNORE_CASE)
 
     fun instructions(): String = """
         Phone control & self-learning action tags (use ONLY when the user genuinely asks for an action or shares a lasting personal fact/preference):
@@ -52,12 +52,15 @@ object KayAiActionEngine {
         - Volume: [[KAYA_ACTION:VOLUME:UP]], [[KAYA_ACTION:VOLUME:DOWN]], or [[KAYA_ACTION:VOLUME:MUTE]]
         - Settings screen: [[KAYA_ACTION:SETTINGS:WIFI]] (WIFI, BLUETOOTH, GENERAL, ALARMS, ACCESSIBILITY)
         - Save a lasting fact about the user to Memory: [[KAYA_ACTION:REMEMBER:User's name is Aman]]
+        - Forget saved memories matching a topic: [[KAYA_ACTION:FORGET:old office address]]
+        - Update the multi-step task plan (one status per step): [[KAYA_ACTION:TODO:completed:Open YouTube | in_progress:Search Arijit Singh | pending:Play song and verify]]
         - Save a new reusable skill when user teaches one: [[KAYA_ACTION:LEARN_SKILL:morning brief|Aaj ke reminders aur notes batao]]
         Rules:
         - Emit action tags at the END of your reply; never mention or explain the tags to the user.
         - Never pretend an action succeeded if you did not emit the matching tag.
         - For SEND_WHATSAPP / SEND_SMS / CALL, briefly confirm in natural speech that you are opening or asking confirmation before sending.
         - Save only genuinely useful, lasting facts with REMEMBER; do not save transient chat noise or secrets/passwords.
+        - For 3+ step tasks, emit a TODO plan first and update statuses as steps finish. Mark completed only after real verification.
     """.trimIndent()
 
     fun parse(response: String): KayAiActionParseResult {
@@ -376,6 +379,29 @@ object KayAiActionEngine {
                             notes += "Yaad rakh liya: $fact"
                         }
                     }
+                    "TODO" -> {
+                        if (KayaTaskTodoState.applyPayload(context, action.payload)) {
+                            notes += KayaTaskTodoState.summary()
+                        } else {
+                            notes += "Plan update valid nahi tha, isliye task plan update nahi hua."
+                            completed = false
+                        }
+                    }
+                    "FORGET" -> {
+                        val query = action.payload.trim().take(300)
+                        val matches = if (query.length >= 2) {
+                            MemoryStore(context).all().filter { memory ->
+                                memory.contains(query, ignoreCase = true) ||
+                                    query.contains(memory, ignoreCase = true)
+                            }
+                        } else emptyList()
+                        if (matches.isEmpty()) {
+                            notes += "Memory mein is topic ka koi saved note nahi mila."
+                        } else {
+                            matches.forEach { MemoryStore(context).remove(it) }
+                            notes += "Memory se hata diya: ${matches.size} note(s)."
+                        }
+                    }
                     "LEARN_SKILL" -> {
                         val name = action.payload.substringBefore("|").trim()
                         val instruction = action.payload.substringAfter("|", "").trim()
@@ -429,7 +455,13 @@ object KayAiActionEngine {
             "SEND_SMS" -> has("sms", "message", "msg", "text", "संदेश", "मैसेज")
             "CALL" -> has("call", "phone", "dial", "कॉल", "फोन", "फ़ोन")
             "REMEMBER" -> has("remember", "yaad rakh", "yaad kar", "save", "याद रख")
+            "FORGET" -> has(
+                "forget", "bhool", "bhul", "yaad se hata", "yaad se hatao", "remove memory",
+                "delete memory", "clear memory", "mat yaad", "भूल", "याद से हटा", "याद से मिटा"
+            )
             "LEARN_SKILL" -> has("learn", "skill", "sikhao", "seekh", "सीख", "कौशल")
+            // A plan checklist is advisory metadata only; it has no device side effect.
+            "TODO" -> true
             "CONFIRM_ACTION" -> has(
                 "confirm", "book", "buy", "pay", "payment", "checkout", "order",
                 "पक्का", "बुक", "पेमेंट", "ऑर्डर", "खरीद"

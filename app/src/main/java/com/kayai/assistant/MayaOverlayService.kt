@@ -582,9 +582,12 @@ class MayaOverlayService : Service() {
                 val task = KayaScreenTaskState.snapshot()
                 val activeTask = task.task.isNotBlank() && task.status != "Idle" && task.status != "Complete" && task.status != "Stopped"
                 if (activeTask) {
+                    val activeTodo = com.kayai.assistant.ai.KayaTaskTodoState.snapshot()
+                        .firstOrNull { it.status == com.kayai.assistant.ai.KayaTaskTodoState.IN_PROGRESS }
+                        ?.content
                     val text = if (task.needsConfirmation && task.verification.isNotBlank()) {
                         "Approve dabao: ${task.verification.take(45)}"
-                    } else "${task.status}: ${task.task.take(45)}"
+                    } else "${task.status}: ${(activeTodo ?: task.task).take(45)}"
                     if (task.needsConfirmation) {
                         showCaption(text, keepOpen = true)
                         actions.visibility = View.VISIBLE
