@@ -87,7 +87,8 @@ internal fun HomeScreen(
     askChat: (String) -> Unit,
     onOpenVoiceStudio: (String) -> Unit = { openVoice() },
     onOpenMemory: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onOpenApexAvatar: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -211,17 +212,27 @@ internal fun HomeScreen(
                             )
                     )
                     val orbPalette = rememberGlassPalette()
+                    val heroCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
                     Box(
                         Modifier.size(228.dp).clickable { openVoice() },
                         contentAlignment = Alignment.Center
                     ) {
-                        KayaHologramAvatar(
-                            male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
-                            state = KayaVoiceState.IDLE,
-                            level = 0.12f,
-                            accent = Color(0xFF6FE7FF),
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (heroCharacter == KayaAvatarCharacter.APEX) {
+                            KayaApexAvatar(
+                                state = KayaVoiceState.IDLE,
+                                level = 0.12f,
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                onTap = { openVoice() }
+                            )
+                        } else {
+                            KayaHologramAvatar(
+                                male = heroCharacter == KayaAvatarCharacter.MALE,
+                                state = KayaVoiceState.IDLE,
+                                level = 0.12f,
+                                accent = Color(0xFF6FE7FF),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                     // Liquid Glass lens rim around the orb
                     Box(
@@ -255,6 +266,13 @@ internal fun HomeScreen(
                     color = colors.primary.copy(alpha = 0.92f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassPill(
+                    label = "✦ Apex Energy Avatar",
+                    accent = Color(0xFF35DCFF),
+                    active = true,
+                    onClick = onOpenApexAvatar
                 )
             } else {
                 GlassCard(Modifier.fillMaxWidth().clickable { brief = "" }, corner = 24.dp, strong = true) {

@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Kaya Apex Avatar</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#050a18;touch-action:none;-webkit-user-select:none;user-select:none}
+  #gl{position:absolute;inset:0;width:100%;height:100%;display:block;background:#050a18}
+  #hud{
+    position:absolute;top:max(14px,env(safe-area-inset-top));right:16px;
+    font-family:"SFMono-Regular",ui-monospace,Menlo,Consolas,"Roboto Mono",monospace;
+    font-size:clamp(9px,2.6vw,15px);letter-spacing:.08em;font-weight:700;
+    color:#35dcff;text-shadow:0 0 6px rgba(0,200,255,.95),0 0 18px rgba(0,150,255,.65);
+    pointer-events:none;white-space:nowrap;z-index:3;
+  }
+  #caption{
+    position:absolute;left:0;right:0;bottom:max(18px,calc(env(safe-area-inset-bottom) + 12px));
+    text-align:center;padding:0 18px;box-sizing:border-box;
+    font-family:Roboto,"Noto Sans",Arial,sans-serif;font-weight:800;
+    font-size:clamp(15px,4.4vw,25px);line-height:1.25;color:#fff;
+    -webkit-text-stroke:.7px rgba(0,0,0,.85);
+    text-shadow:0 2px 4px rgba(0,0,0,.95),0 0 12px rgba(0,0,0,.65);
+    pointer-events:none;z-index:3;display:none;
+  }
+  #fallback{
+    position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+    color:#7fe8ff;font-family:monospace;font-size:14px;text-align:center;padding:24px;z-index:2;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud">ASSEMBLING... 0%</div>
+<div id="caption"></div>
+<div id="fallback">WebGL unavailable on this device.</div>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('gl');
+  var hud = document.getElementById('hud');
+  var caption = document.getElementById('caption');
+  var fallback = document.getElementById('fallback');
+
+  var gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
+        || canvas.getContext('experimental-webgl');
+  if (!gl) {
+    fallback.style.display = 'flex';
+    canvas.style.display = 'none';
+    return;
+  }
+
+  var VERT = [
+    'attribute vec2 aPos;',
+    'void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }'
+  ].join('\n');
+
+  var FRAG = [
+    'precision highp float;',
+    'uniform vec2 uRes;',
+    'uniform float uTime;',
+    'uniform float uLevel;',
+    'uniform float uAssemble;',
+    'uniform float uSpeak;',
+    'uniform float uListen;',
+    '',
+    'float hash21(vec2 p){',
+    '  p = fract(p * vec2(123.34, 456.21));',
+    '  p += dot(p, p + 45.32);',
+    '  return fract(p.x * p.y);',
+    '}',
+    'float vnoise(vec2 p){',
+    '  vec2 i = floor(p);',
+    '  vec2 f = fract(p);',
+    '  f = f * f * (3.0 - 2.0 * f);',
+    '  float a = hash21(i);',
+    '  float b = hash21(i + vec2(1.0, 0.0));',
+    '  float c = hash21(i + vec2(0.0, 1.0));',
+    '  float d = hash21(i + vec2(1.0, 1.0));',
+    '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);',
+    '}',
+    'float fbm(vec2 p){',
+    '  float v = 0.0;',
+    '  float a = 0.5;',
+    '  for (int i = 0; i < 3; i++) {',
+    '    v += a * vnoise(p);',
+    '    p = p * 2.03 + vec2(17.1, 9.2);',
+    '    a *= 0.5;',
+    '  }',
+    '  return v;',
+    '}',
+    'float sdEllipse(vec2 p, vec2 r){',
+    '  return (length(p / r) - 1.0) * min(r.x, r.y);',
+    '}',
+    'float sdCapsule(vec2 p, vec2 a, vec2 b, float r){',
+    '  vec2 pa = p - a;',
+    '  vec2 ba = b - a;',
+    '  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);',
+    '  return length(pa - ba * h) - r;',
+    '}',
+    'float smin(float a, float b, float k){',
+    '  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);',
+    '  return mix(b, a, h) - k * h * (1.0 - h);',
+    '}',
+    'float bustSDF(vec2 p){',
+    '  float head = sdEllipse(p - vec2(0.0, 0.135), vec2(0.128, 0.185));',
+    '  float jaw = sdEllipse(p - vec2(0.0, 0.052), vec2(0.094, 0.092));',
+    '  float neck = sdCapsule(p, vec2(0.0, -0.085), vec2(0.0, 0.015), 0.060);',
+    '  float shoulders = sdEllipse(p - vec2(0.0, -0.42), vec2(0.36, 0.30));',
+    '  float d = smin(head, jaw, 0.045);',
+    '  d = smin(d, neck, 0.055);',
+    '  d = smin(d, shoulders, 0.075);',
+    '  return d;',
+    '}',
+    '',
+    'void main(){',
+    '  vec2 frag = gl_FragCoord.xy;',
+    '  float unit = uRes.y;',
+    '  vec2 p = (frag - 0.5 * uRes) / unit;',
+    '  float t = uTime;',
+    '  float lvl = clamp(uLevel, 0.0, 1.0);',
+    '  float assembled = smoothstep(0.55, 1.0, uAssemble);',
+    '',
+    '  // Deep navy background with a soft blue core glow.',
+    '  vec3 col = mix(vec3(0.010, 0.018, 0.055), vec3(0.030, 0.068, 0.170), smoothstep(-0.55, 0.55, p.y));',
+    '  col += vec3(0.015, 0.070, 0.170) * exp(-2.6 * length(p - vec2(0.0, 0.10)));',
+    '',
+    '  // ------------------------------------------------------------------',
+    '  // Background topographic energy waves (visible after assembly).',
+    '  // ------------------------------------------------------------------',
+    '  float n1 = fbm(vec2(p.x * 5.0 + t * 0.08, p.y * 6.5 - t * 0.05));',
+    '  float n2 = fbm(vec2(p.x * 10.0 - t * 0.06, p.y * 11.0 + t * 0.03) + n1 * 1.7);',
+    '  float ribbon = pow(1.0 - abs(fract(n2 * 5.5 + p.y * 6.0 - t * 0.07) - 0.5) * 2.0, 5.0);',
+    '  float sideMask = smoothstep(0.04, 0.26, abs(p.x) + 0.10);',
+    '  float waveMask = smoothstep(0.12, -0.34, p.y) * (0.30 + 0.70 * sideMask) * assembled;',
+    '  vec3 waveCol = mix(vec3(0.04, 0.52, 1.0), vec3(1.0, 0.52, 0.10), smoothstep(0.58, 0.84, n2));',
+    '  col += waveCol * ribbon * waveMask * (0.48 + 0.30 * lvl + 0.12 * sin(t * 1.1 + n1 * 10.0));',
+    '',
+    '  float d = bustSDF(p);',
+    '  float inside = smoothstep(0.004, -0.004, d);',
+    '  float cyanEdge = exp(-abs(d) * 72.0);',
+    '  float outerGlow = exp(-max(d, 0.0) * 22.0);',
+    '',
+    '  // Interior deep blue volume.',
+    '  col += vec3(0.010, 0.075, 0.230) * inside * assembled * 0.65;',
+    '',
+    '  // Topographic cyan contour lines inside the bust.',
+    '  float yline = p.y * 46.0 + sin(p.x * 24.0 + t * 0.5) * 1.45',
+    '             + sin(p.y * 30.0 - t * 0.32) * 0.75',
+    '             + (fbm(p * 7.0 + vec2(t * 0.05, 0.0)) - 0.5) * 2.2;',
+    '  float line = smoothstep(0.455, 0.5, abs(fract(yline) - 0.5));',
+    '  float rimInner = exp(-abs(d + 0.028) * 26.0);',
+    '  vec3 cyan = vec3(0.12, 0.80, 1.0);',
+    '  vec3 deepBlue = vec3(0.03, 0.30, 0.95);',
+    '  vec3 silCol = mix(deepBlue, cyan, clamp(line * 0.9 + rimInner * 0.55, 0.0, 1.0));',
+    '  col += silCol * line * inside * 0.82 * smoothstep(0.42, 0.9, uAssemble);',
+    '  col += cyan * cyanEdge * (0.95 + 0.35 * lvl) * smoothstep(0.22, 0.72, uAssemble);',
+    '  col += cyan * outerGlow * 0.26;',
+    '',
+    '  // ------------------------------------------------------------------',
+    '  // GPU particle field: swirling cloud during assembly, then halo dots.',
+    '  // ------------------------------------------------------------------',
+    '  float scatter = 1.0 - smoothstep(0.15, 0.95, uAssemble);',
+    '  float ang = scatter * 1.75 * (0.62 - length(p)) + t * 0.06;',
+    '  float cs = cos(ang), sn = sin(ang);',
+    '  vec2 psw = mat2(cs, -sn, sn, cs) * p;',
+    '  vec2 grid = psw * 86.0;',
+    '  vec2 cell = floor(grid);',
+    '  vec2 f = fract(grid);',
+    '  float r1 = hash21(cell);',
+    '  float r2 = hash21(cell + 3.7);',
+    '  vec2 ofs = vec2(hash21(cell + 11.3), hash21(cell + 27.7));',
+    '  float drift = t * (0.12 + 0.35 * r2);',
+    '  vec2 cpos = ofs + 0.24 * vec2(sin(drift + r1 * 6.2), cos(drift * 0.8 + r1 * 4.1));',
+    '  float dd = length(f - cpos);',
+    '  float dotShape = smoothstep(0.085, 0.0, dd) * step(0.50, r1);',
+    '  float dsw = bustSDF(psw);',
+    '  float nearSil = smoothstep(0.17, 0.0, abs(dsw - 0.012));',
+    '  float hairZone = smoothstep(0.18, 0.03, length((p - vec2(0.0, 0.19)) / vec2(0.155, 0.235))) * smoothstep(-0.02, 0.09, p.y) * (1.0 - inside);',
+    '  float cloudMask = smoothstep(0.56, 0.08, length(p - vec2(0.0, 0.02)));',
+    '  float haloMask = clamp(nearSil * 0.9 + hairZone * 0.75, 0.0, 1.0);',
+    '  float pMask = mix(haloMask, cloudMask * 0.85, scatter);',
+    '  vec3 pCol = mix(vec3(0.18, 0.82, 1.0), vec3(1.0, 0.62, 0.18), step(0.90, r2));',
+    '  pCol = mix(pCol, vec3(0.85, 0.97, 1.0), step(0.94, r1));',
+    '  col += pCol * dotShape * pMask * (0.75 + 0.55 * lvl + 0.25 * scatter);',
+    '',
+    '  // ------------------------------------------------------------------',
+    '  // Face heat-map: warm amber core with wavy horizontal scan lines.',
+    '  // ------------------------------------------------------------------',
+    '  vec2 fq = (p - vec2(0.0, 0.118)) / vec2(0.092, 0.132);',
+    '  float faceR = length(fq * vec2(1.0, 0.97));',
+    '  float faceMask = smoothstep(1.02, 0.72, faceR) * inside;',
+    '  float faceCore = exp(-faceR * 1.35);',
+    '  float facePower = (0.70 + 0.52 * lvl + 0.10 * sin(t * 2.1)) * (0.30 + 0.70 * smoothstep(0.52, 1.0, uAssemble));',
+    '  float fwave = p.y * 72.0',
+    '             + 2.2 * sin(p.x * 42.0 + t * 1.4 + faceR * 4.0) * (0.55 + 0.85 * lvl)',
+    '             + 1.25 * sin(p.y * 28.0 - t * 1.1);',
+    '  float fline = 0.62 + 0.38 * sin(fwave);',
+    '  vec3 faceCol = mix(vec3(1.0, 0.26, 0.02), vec3(1.0, 0.76, 0.16), clamp(faceCore * 1.45, 0.0, 1.0));',
+    '  faceCol = mix(faceCol, vec3(1.0, 0.96, 0.58), smoothstep(0.55, 0.95, faceCore));',
+    '  col += faceCol * faceMask * faceCore * fline * facePower * 1.40;',
+    '',
+    '  // Gold energy filaments running up the neck.',
+    '  float neckMask = smoothstep(0.105, 0.015, abs(p.x)) * smoothstep(-0.34, -0.27, p.y) * smoothstep(0.075, -0.01, p.y) * inside;',
+    '  float branchX = 0.032 * sin(p.y * 38.0 + t * 1.2) + 0.014 * sin(p.y * 82.0 - t * 1.6);',
+    '  float branch = smoothstep(0.012, 0.0, abs(abs(p.x) - abs(branchX)))',
+    '               + 0.65 * smoothstep(0.008, 0.0, abs(p.x - 0.5 * branchX));',
+    '  vec3 gold = vec3(1.0, 0.60, 0.12);',
+    '  col += gold * branch * neckMask * (0.52 + 0.62 * lvl + 0.16 * sin(t * 3.0 + p.y * 30.0));',
+    '',
+    '  // Chest energy orb + vertical beam.',
+    '  vec2 orbP = p - vec2(0.0, -0.315);',
+    '  float orbR = length(orbP);',
+    '  float orbPulse = 0.9 + 0.12 * sin(t * 2.4) + 0.22 * lvl;',
+    '  float orbCore = exp(-orbR * orbR * 2400.0) * 1.8;',
+    '  float orbGlow = exp(-orbR * 30.0) * 0.72;',
+    '  float beam = exp(-abs(orbP.x) * 120.0) * exp(-max(orbP.y, 0.0) * 11.0) * step(0.0, orbP.y) * 0.55;',
+    '  vec3 orbCol = vec3(0.48, 0.90, 1.0);',
+    '  col += orbCol * (orbCore + orbGlow + beam) * orbPulse * mix(1.45, 1.0, assembled);',
+    '',
+    '  // Expanding sound rings around the bust while speaking.',
+    '  float rad = length(p - vec2(0.0, 0.02));',
+    '  float phase = fract(rad * 3.15 - t * (0.32 + 0.32 * lvl));',
+    '  float ringLine = smoothstep(0.015, 0.0, min(phase, 1.0 - phase));',
+    '  float ringFade = smoothstep(0.68, 0.12, rad);',
+    '  float rings = ringLine * ringFade;',
+    '  col += vec3(0.18, 0.72, 1.0) * rings * (0.62 * uSpeak + 0.16 * uListen) * (0.55 + 0.5 * lvl) * (1.0 - 0.82 * inside);',
+    '',
+    '  // Subtle vignette, grain and tone roll-off.',
+    '  float vig = 1.0 - 0.38 * pow(clamp(length(p * vec2(0.95, 0.82)) * 1.15, 0.0, 1.0), 2.2);',
+    '  col *= clamp(vig, 0.55, 1.0);',
+    '  col = col / (1.0 + col * 0.22);',
+    '  col += (hash21(frag + fract(t) * 97.0) - 0.5) * 0.022;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  function compile(type, src) {
+    var sh = gl.createShader(type);
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+      console.error('KayaAvatar shader error:', gl.getShaderInfoLog(sh));
+      return null;
+    }
+    return sh;
+  }
+
+  var vs = compile(gl.VERTEX_SHADER, VERT);
+  var fs = compile(gl.FRAGMENT_SHADER, FRAG);
+  if (!vs || !fs) {
+    fallback.style.display = 'flex';
+    canvas.style.display = 'none';
+    return;
+  }
+  var prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('KayaAvatar link error:', gl.getProgramInfoLog(prog));
+    fallback.style.display = 'flex';
+    canvas.style.display = 'none';
+    return;
+  }
+  gl.useProgram(prog);
+
+  var buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  var loc = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+  var uRes = gl.getUniformLocation(prog, 'uRes');
+  var uTime = gl.getUniformLocation(prog, 'uTime');
+  var uLevel = gl.getUniformLocation(prog, 'uLevel');
+  var uAssemble = gl.getUniformLocation(prog, 'uAssemble');
+  var uSpeak = gl.getUniformLocation(prog, 'uSpeak');
+  var uListen = gl.getUniformLocation(prog, 'uListen');
+
+  var api = {
+    mode: 'idle',
+    targetMode: 'idle',
+    assembling: true,
+    assemble: 0,
+    level: 0,
+    targetLevel: 0,
+    speakAmt: 0,
+    listenAmt: 0,
+    subtitle: '',
+    lastHud: ''
+  };
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+    var w = Math.round((window.innerWidth || 360) * dpr);
+    var h = Math.round((window.innerHeight || 640) * dpr);
+    var maxSide = 860;
+    var longest = Math.max(w, h);
+    if (longest > maxSide) {
+      var s = maxSide / longest;
+      w = Math.max(1, Math.round(w * s));
+      h = Math.max(1, Math.round(h * s));
+    }
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    gl.viewport(0, 0, w, h);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function normalizeMode(m) {
+    if (m === 'listening' || m === 'thinking' || m === 'speaking' || m === 'idle') return m;
+    return 'idle';
+  }
+
+  function setState(m) {
+    m = normalizeMode(m);
+    if (m === 'assembling') { replayAssembly(); return; }
+    api.targetMode = m;
+    if (!api.assembling) api.mode = m;
+    updateHud(true);
+  }
+  function replayAssembly() {
+    api.assembling = true;
+    api.assemble = 0;
+    updateHud(true);
+  }
+  function setProgress(v) {
+    if (api.assembling) api.assemble = Math.max(0, Math.min(1, Number(v) || 0));
+  }
+  function setLevel(v) {
+    api.targetLevel = Math.max(0, Math.min(1, Number(v) || 0));
+  }
+  function setSubtitle(text) {
+    api.subtitle = text || '';
+    caption.textContent = api.subtitle;
+    caption.style.display = api.subtitle ? 'block' : 'none';
+  }
+  function currentHud() {
+    if (api.assembling) {
+      return 'ASSEMBLING... ' + Math.floor(api.assemble * 100) + '%';
+    }
+    if (api.mode === 'speaking') {
+      var intensity = api.level > 0.42 ? 'HIGH' : (api.level > 0.18 ? 'MEDIUM' : 'LOW');
+      return 'STATUS: SPEAKING  INTENSITY: ' + intensity;
+    }
+    if (api.mode === 'listening') return 'STATUS: LISTENING';
+    if (api.mode === 'thinking') return 'STATUS: THINKING';
+    return 'STATUS: IDLE';
+  }
+  function updateHud(force) {
+    var text = currentHud();
+    if (force || text !== api.lastHud) {
+      api.lastHud = text;
+      hud.textContent = text;
+    }
+  }
+
+  // Standalone browser preview: tap cycles states; replay assembly on double tap.
+  var demoIndex = 0;
+  var demos = [
+    { mode: 'idle', text: '' },
+    { mode: 'listening', text: '' },
+    { mode: 'speaking', text: "I'm here, Kaya." }
+  ];
+  var lastTap = 0;
+  canvas.addEventListener('pointerdown', function (ev) {
+    ev.preventDefault();
+    if (window.KayaBridge && typeof window.KayaBridge.onTap === 'function') {
+      window.KayaBridge.onTap();
+      return;
+    }
+    var now = Date.now();
+    if (now - lastTap < 300) { replayAssembly(); lastTap = 0; return; }
+    lastTap = now;
+    demoIndex = (demoIndex + 1) % demos.length;
+    setState(demos[demoIndex].mode);
+    setSubtitle(demos[demoIndex].text);
+  });
+
+  window.KayaAvatar = {
+    setState: setState,
+    setProgress: setProgress,
+    setLevel: setLevel,
+    setSubtitle: setSubtitle,
+    replayAssembly: replayAssembly,
+    getState: function () { return api.assembling ? 'assembling' : api.mode; }
+  };
+
+  var startMs = null;
+  var prevMs = null;
+  var demoClock = 0;
+
+  function frame(ms) {
+    if (startMs === null) { startMs = ms; prevMs = ms; }
+    var dt = Math.min(0.05, (ms - prevMs) / 1000);
+    prevMs = ms;
+    var t = (ms - startMs) / 1000;
+    demoClock += dt;
+
+    if (api.assembling) {
+      api.assemble += dt / 3.8;
+      if (api.assemble >= 1) {
+        api.assemble = 1;
+        api.assembling = false;
+        api.mode = api.targetMode;
+      }
+    }
+
+    // Standalone demo voice level (only when no Android bridge is driving us).
+    var target = api.targetLevel;
+    if (!window.KayaBridge && !api.assembling) {
+      if (api.mode === 'speaking') {
+        target = 0.28 + 0.42 * Math.abs(Math.sin(demoClock * 7.1)) + 0.20 * Math.abs(Math.sin(demoClock * 13.7));
+      } else if (api.mode === 'listening') {
+        target = 0.08 + 0.10 * Math.abs(Math.sin(demoClock * 2.7));
+      } else {
+        target = 0;
+      }
+    }
+    if (api.assembling) target = 0.15;
+    api.level += (target - api.level) * Math.min(1, dt * 11);
+
+    var speakTarget = api.mode === 'speaking' ? 1 : 0;
+    var listenTarget = (api.mode === 'listening' || api.mode === 'thinking') ? 1 : 0;
+    api.speakAmt += (speakTarget - api.speakAmt) * Math.min(1, dt * 6);
+    api.listenAmt += (listenTarget - api.listenAmt) * Math.min(1, dt * 6);
+
+    updateHud(false);
+
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform1f(uTime, t);
+    gl.uniform1f(uLevel, api.level);
+    gl.uniform1f(uAssemble, api.assemble);
+    gl.uniform1f(uSpeak, api.speakAmt);
+    gl.uniform1f(uListen, api.listenAmt);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // Notify Android shell that shader is up and animation is running.
+  try {
+    if (window.KayaBridge && typeof window.KayaBridge.onReady === 'function') {
+      window.KayaBridge.onReady();
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

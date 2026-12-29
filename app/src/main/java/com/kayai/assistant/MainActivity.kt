@@ -199,6 +199,7 @@ private fun KayAiApp() {
     var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
     var voiceStudioTab by rememberSaveable { mutableStateOf("overview") }
     var liveVoiceOpen by rememberSaveable { mutableStateOf(false) }
+    var apexAvatarOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
     LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 
@@ -233,6 +234,8 @@ private fun KayAiApp() {
                     KayAiFirstRunTutorial { onboardingCompleted = true }
                 }
             }
+        } else if (apexAvatarOpen) {
+            KayaApexAvatarScreen(onBack = { apexAvatarOpen = false })
         } else {
             KayaScenicBackdrop(Modifier.fillMaxSize()) {
                 Scaffold(
@@ -259,7 +262,8 @@ private fun KayAiApp() {
                                     destination = Destination.VOICE
                                 },
                                 onOpenMemory = { liveVoiceOpen = false; destination = Destination.MEMORY },
-                                onOpenSettings = { liveVoiceOpen = false; destination = Destination.SETTINGS }
+                                onOpenSettings = { liveVoiceOpen = false; destination = Destination.SETTINGS },
+                                onOpenApexAvatar = { liveVoiceOpen = false; apexAvatarOpen = true }
                             )
                             Destination.VOICE -> if (liveVoiceOpen) {
                                 JarvisScreen(

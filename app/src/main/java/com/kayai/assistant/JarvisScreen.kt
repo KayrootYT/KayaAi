@@ -268,6 +268,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     val colors = MaterialTheme.colorScheme
     val palette = rememberGlassPalette()
     val muted = colors.onSurfaceVariant
+    val jarvisCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
 
     BackHandler { onClose() }
     Column(
@@ -363,14 +364,24 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                     .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
                 contentAlignment = Alignment.Center
             ) {
-                KayaHologramAvatar(
-                    male = remember(context) { KayaAvatarCharacterPref.read(context) } == KayaAvatarCharacter.MALE,
-                    state = state,
-                    level = level,
-                    accent = accent,
-                    modifier = Modifier.fillMaxSize(),
-                    emotion = activeEmotion
-                )
+                if (jarvisCharacter == KayaAvatarCharacter.APEX) {
+                    KayaApexAvatar(
+                        state = state,
+                        level = level,
+                        modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
+                        subtitle = if (state == KayaVoiceState.SPEAKING) reply else "",
+                        onTap = { toggleMic() }
+                    )
+                } else {
+                    KayaHologramAvatar(
+                        male = jarvisCharacter == KayaAvatarCharacter.MALE,
+                        state = state,
+                        level = level,
+                        accent = accent,
+                        modifier = Modifier.fillMaxSize(),
+                        emotion = activeEmotion
+                    )
+                }
             }
         }
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
