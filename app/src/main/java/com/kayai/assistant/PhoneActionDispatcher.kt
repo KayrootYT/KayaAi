@@ -139,7 +139,7 @@ internal object PhoneActionDispatcher {
     private fun performNav(action: Int, doneMsg: String): PhoneCommandResult {
         val service = KayAiAccessibilityService.instance
             ?: return PhoneCommandResult(true, "Iske liye Android Accessibility Settings mein KayAI ko ON karo.")
-        return if (service.performGlobalAction(action)) PhoneCommandResult(true, doneMsg, true)
+        return if (service.runGlobalAction(action)) PhoneCommandResult(true, doneMsg, true)
         else PhoneCommandResult(true, "Ye action abhi perform nahi ho paya.")
     }
 

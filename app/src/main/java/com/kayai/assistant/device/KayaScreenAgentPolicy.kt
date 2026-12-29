@@ -5,12 +5,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Per-app opt-in policy and bounded task history for Screen Agent.
- * Sensitive packages are always denied, even if a stale allow entry exists.
+ * Safety policy and bounded task history for Screen Agent.
+ * Like Maya, every normal app is controllable once Screen Agent is switched ON;
+ * banking/UPI/finance packages stay blocked unconditionally, and the user can
+ * optionally block specific apps from the settings picker.
  */
 object KayaScreenAgentPolicy {
     private const val PREFS = "kayai_screen_agent_policy"
-    private const val ALLOW = "allowed_packages"
+    private const val BLOCKED = "blocked_packages"
     private const val HISTORY = "task_history"
     private const val MAX_HISTORY = 100
 
@@ -30,27 +32,35 @@ object KayaScreenAgentPolicy {
         context.packageManager.getApplicationLabel(info).toString()
     }.getOrDefault("")
 
-    fun setAllowed(context: Context, packageName: String, allowed: Boolean) {
+    fun blockedPackages(context: Context): Set<String> =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(BLOCKED, emptySet()).orEmpty().toSet()
+
+    /** Adds/removes an app from the optional blocklist. Sensitive packages are always denied anyway. */
+    fun setBlocked(context: Context, packageName: String, blocked: Boolean) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val set = prefs.getStringSet(ALLOW, emptySet()).orEmpty().toMutableSet()
-        if (allowed && !isSensitiveApp(packageName, appLabel(app, packageName))) set.add(packageName.take(180))
-        else set.remove(packageName.take(180))
-        prefs.edit().putStringSet(ALLOW, set).apply()
+        val set = prefs.getStringSet(BLOCKED, emptySet()).orEmpty().toMutableSet()
+        if (blocked && !isSensitiveApp(packageName, appLabel(app, packageName))) {
+            set.add(packageName.take(180))
+        } else {
+            set.remove(packageName.take(180))
+        }
+        prefs.edit().putStringSet(BLOCKED, set).apply()
     }
 
-    fun allowedPackages(context: Context): Set<String> =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getStringSet(ALLOW, emptySet()).orEmpty().toSet()
-
-    /** Pure policy check shared by runtime enforcement and unit tests. */
-    fun canAutomate(packageName: String, allowedPackages: Set<String>, appLabel: String = ""): Boolean =
+    /**
+     * Pure policy check shared by runtime enforcement and unit tests.
+     * Normal apps are allowed by default; only sensitive apps and explicitly blocked
+     * packages are denied.
+     */
+    fun canAutomate(packageName: String, blockedPackages: Set<String>, appLabel: String = ""): Boolean =
         packageName.isNotBlank() &&
             !isSensitiveApp(packageName, appLabel) &&
-            packageName in allowedPackages
+            packageName !in blockedPackages
 
     fun isAllowed(context: Context, packageName: String): Boolean =
-        canAutomate(packageName, allowedPackages(context), appLabel(context, packageName))
+        canAutomate(packageName, blockedPackages(context), appLabel(context, packageName))
 
     fun record(context: Context, task: String, status: String, step: String) {
         val app = context.applicationContext

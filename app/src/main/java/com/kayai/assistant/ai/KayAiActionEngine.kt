@@ -34,6 +34,7 @@ object KayAiActionEngine {
         - Tap an element by its #id from the latest screen list: [[KAYA_ACTION:TAP_ID:3]]
         - Screen changes invalidate old ids. If a result says stale, call READ_SCREEN again; never reuse old numbers.
         - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use CLICK_POINT only as a last resort.
+        - If a result says Screen Agent/accessibility is OFF or the app is blocked, stop retrying and tell the user the exact setting from the result to enable.
         - Verify after every tap/type/scroll (READ_SCREEN or VERIFY_TEXT) before claiming the task is done.
         - If an action fails, try a different route or report the exact failure; never pretend success.
         - NEVER reply with only progress narration like "ruko", "check karke batati hoon", "dekh rahi hoon". Either emit the next action tag now, or give the verified final answer/blocker.
@@ -108,6 +109,13 @@ object KayAiActionEngine {
             userRequest + "\n" + activeSkill.name + "\n" + activeSkill.description + "\n" + activeSkill.instructions
         }
         val notes = mutableListOf<String>()
+        // Restore persisted state first so a confirmation stop survives process death and a
+        // following "haan" can approve exactly that pending final step.
+        runCatching { KayaScreenTaskState.restore(context) }
+        val priorStatus = KayaScreenTaskState.snapshot().status
+        val finalActionConfirmed = (priorStatus == "Confirmation required" &&
+            KayaTaskSafety.isExplicitConfirmation(userRequest)) ||
+            KayaTaskSafety.hasExplicitFinalCommit(userRequest)
         KayaScreenTaskState.start(userRequest, actions.size)
         KayaScreenTaskState.persist(context)
         var completed = true
@@ -118,6 +126,10 @@ object KayAiActionEngine {
                 notes += "Screen task user ne stop kar diya."
                 break
             }
+            if (KayaScreenTaskState.snapshot().needsConfirmation) {
+                completed = false
+                break
+            }
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
             KayaScreenTaskState.persist(context)
             com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
@@ -126,11 +138,26 @@ object KayAiActionEngine {
                 completed = false
                 continue
             }
+            // Deterministic guard: never let the model tap a final Pay / Place Order / Book button
+            // without the user's explicit confirmation, even if it forgot CONFIRM_ACTION.
+            val finalStepLabel = finalCommitLabelFor(action)
+            if (finalStepLabel != null && !finalActionConfirmed) {
+                completed = false
+                KayaScreenTaskState.requireConfirmation("Final step '${finalStepLabel.take(80)}' ke liye user confirmation chahiye.")
+                notes += "Final payment/order/booking step '${finalStepLabel.take(80)}' blocked — user ki explicit confirmation chahiye."
+                com.kayai.assistant.device.KayaScreenAgentPolicy.record(
+                    context, userRequest, "Confirmation required", "blocked final step: ${finalStepLabel.take(120)}"
+                )
+                KayaScreenTaskState.persist(context)
+                continue
+            }
             try {
                 when (action.type) {
                     "OPEN_APP" -> {
                         val res = PhoneActionDispatcher.execute(context, "open ${action.payload}")
                         if (res.message.isNotBlank()) notes += res.message
+                        // Let the launched window become the active app before the next screen read.
+                        kotlinx.coroutines.delay(1_000L)
                     }
                     "OPEN_URL", "BROWSER_SEARCH" -> {
                         val safeUrl = if (action.type == "BROWSER_SEARCH") {
@@ -148,6 +175,7 @@ object KayAiActionEngine {
                         notes += if (opened) {
                             "Browser page khol di gayi: ${uri.host}"
                         } else "Browser page nahi khul payi."
+                        if (opened) kotlinx.coroutines.delay(1_000L)
                     }
                     "SET_ALARM" -> {
                         val parts = action.payload.split(":", limit = 3)
@@ -200,10 +228,12 @@ object KayAiActionEngine {
                     }
                     "TAP_ID" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val blocked = svc?.screenAgentBlockReason()
                         if (svc == null) {
-                            notes += "Screen tap ke liye Accessibility ON karo."
-                        } else if (!svc.isScreenAgentReady()) {
-                            notes += "Screen Agent OFF hai. Settings > Voice & Assistant mein Screen Agent ON karo."
+                            notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            notes += blocked
+                            completed = false
                         } else {
                             val id = Regex("\\d+").find(action.payload)?.value?.toIntOrNull()
                             notes += if (id == null) "Invalid element id. Pehle READ_SCREEN karo."
@@ -221,30 +251,37 @@ object KayAiActionEngine {
                         if (tapped) {
                             notes += if (firstTap) "Tapped: ${action.payload}" else "Tapped after one recovery retry: ${action.payload}"
                         } else if (svc == null) {
-                            notes += "Screen tap ke liye Accessibility ON karo."
-                        } else if (!svc.isScreenAgentReady()) {
-                            notes += "Screen Agent OFF hai. Settings > Voice & Assistant mein Screen Agent actions ON karo."
+                            notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
                         } else {
-                            notes += "Screen par '${action.payload}' control nahi mila."
+                            val blocked = svc.screenAgentBlockReason()
+                            if (blocked != null) {
+                                completed = false
+                                notes += blocked
+                            } else {
+                                notes += "Screen par '${action.payload}' control nahi mila. Naya READ_SCREEN karo ya exact label do."
+                            }
                         }
                     }
                     "CLICK_DESCRIPTION" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc == null) notes += "Screen tap ke liye Accessibility ON karo."
-                        else if (!svc.isScreenAgentReady()) notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                        val blocked = svc?.screenAgentBlockReason()
+                        if (svc == null) notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        else if (blocked != null) { completed = false; notes += blocked }
                         else if (svc.clickByDescription(action.payload)) notes += "Icon tapped: ${action.payload}"
-                        else notes += "Screen par '${action.payload}' icon nahi mila."
+                        else notes += "Screen par '${action.payload}' icon nahi mila. Naya READ_SCREEN karo."
                     }
                     "CLICK_POINT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         val metrics = context.resources.displayMetrics
                         val point = KayaFinalSafety.normalizeCoordinate(action.payload, metrics.widthPixels, metrics.heightPixels)
+                        val blocked = svc?.screenAgentBlockReason()
                         if (point == null) {
                             notes += "Invalid screen coordinate."
                         } else if (svc == null) {
-                            notes += "Screen tap ke liye Accessibility ON karo."
-                        } else if (!svc.isScreenAgentReady()) {
-                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                            notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
                         } else if (svc.tapAt(point.first, point.second)) {
                             notes += "Screen point tapped."
                         } else {
@@ -253,10 +290,12 @@ object KayAiActionEngine {
                     }
                     "SCROLL" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val blocked = svc?.screenAgentBlockReason()
                         if (svc == null) {
-                            notes += "Scroll ke liye Accessibility ON karo."
-                        } else if (!svc.isScreenAgentReady()) {
-                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
+                            notes += "Scroll ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
                         } else if (!svc.scrollScreen(!action.payload.equals("UP", true))) {
                             notes += "Screen scroll nahi ho payi."
                         }
@@ -274,19 +313,29 @@ object KayAiActionEngine {
                     }
                     "LONG_PRESS" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val blocked = svc?.screenAgentBlockReason()
                         val parts = action.payload.split(",").map { it.trim().toIntOrNull() }
-                        val ok = parts.size >= 2 && parts[0] != null && parts[1] != null &&
-                            svc?.longPressAt(parts[0]!!, parts[1]!!) == true
-                        if (ok) notes += "Long press gesture dispatched."
-                        else { completed = false; notes += "Long press nahi hua; coordinates, Accessibility aur app allowlist check karo." }
+                        if (svc == null) { completed = false; notes += "Long press ke liye Android Settings mein KayaAi ki Accessibility service ON karo." }
+                        else if (blocked != null) { completed = false; notes += blocked }
+                        else {
+                            val ok = parts.size >= 2 && parts[0] != null && parts[1] != null &&
+                                svc.longPressAt(parts[0]!!, parts[1]!!)
+                            if (ok) notes += "Long press gesture dispatched."
+                            else { completed = false; notes += "Long press nahi hua; valid in-screen coordinates check karo." }
+                        }
                     }
                     "SWIPE" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val blocked = svc?.screenAgentBlockReason()
                         val parts = action.payload.split(",").map { it.trim().toLongOrNull() }
-                        val ok = parts.size in 4..5 && parts.take(4).all { it != null } &&
-                            svc?.swipe(parts[0]!!.toInt(), parts[1]!!.toInt(), parts[2]!!.toInt(), parts[3]!!.toInt(), parts.getOrNull(4) ?: 320L) == true
-                        if (ok) notes += "Swipe gesture dispatched."
-                        else { completed = false; notes += "Swipe nahi hua; valid in-screen coordinates aur app allowlist check karo." }
+                        if (svc == null) { completed = false; notes += "Swipe ke liye Android Settings mein KayaAi ki Accessibility service ON karo." }
+                        else if (blocked != null) { completed = false; notes += blocked }
+                        else {
+                            val ok = parts.size in 4..5 && parts.take(4).all { it != null } &&
+                                svc.swipe(parts[0]!!.toInt(), parts[1]!!.toInt(), parts[2]!!.toInt(), parts[3]!!.toInt(), parts.getOrNull(4) ?: 320L)
+                            if (ok) notes += "Swipe gesture dispatched."
+                            else { completed = false; notes += "Swipe nahi hua; valid in-screen coordinates check karo." }
+                        }
                     }
                     "WAIT" -> {
                         val ms = action.payload.filter(Char::isDigit).take(6).toLongOrNull()
@@ -375,22 +424,49 @@ object KayAiActionEngine {
                             else -> android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
                         }
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        notes += if (svc != null && svc.performGlobalAction(actionCode)) "Global action ${action.payload} executed." else "Global action nahi hua."
+                        val blocked = svc?.screenAgentBlockReason()
+                        if (svc == null) {
+                            completed = false
+                            notes += "Global action ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
+                        } else {
+                            val done = svc.runGlobalAction(actionCode)
+                            if (!done) completed = false
+                            notes += if (done) "Global action ${action.payload} executed." else "Global action nahi hua."
+                        }
                     }
                     "PRESS_ENTER" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        notes += if (svc?.pressEnter() == true) "Enter pressed." else "Focused field/action submit nahi mila."
+                        val blocked = svc?.screenAgentBlockReason()
+                        if (svc == null) {
+                            completed = false
+                            notes += "Enter ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
+                        } else if (svc.pressEnter()) {
+                            notes += "Enter pressed."
+                        } else {
+                            completed = false
+                            notes += "IME submit/Enter key available nahi mila. Screen par Send/Search/Go button ko READ_SCREEN se dhoondh kar TAP_ID ya CLICK_TEXT se dabao."
+                        }
                     }
                     "TYPE_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-                        if (svc != null && svc.typeText(action.payload)) {
+                        val blocked = svc?.screenAgentBlockReason()
+                        if (svc == null) {
+                            completed = false
+                            notes += "Text type karne ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
+                        } else if (svc.typeText(action.payload)) {
                             notes += "Typed text."
-                        } else if (svc == null) {
-                            notes += "Text type karne ke liye Accessibility ON karo."
-                        } else if (!svc.isScreenAgentReady()) {
-                            notes += "Screen Agent OFF hai. Settings mein ise ON karo."
                         } else {
-                            notes += "Koi safe focused input field nahi mila."
+                            completed = false
+                            notes += "Koi safe focused input field nahi mila ya field sensitive hai. Pehle input field ko TAP_ID/CLICK_TEXT se focus karo, phir TYPE_TEXT karo."
                         }
                     }
                     "TORCH" -> {
@@ -481,6 +557,19 @@ object KayAiActionEngine {
             finalSnapshot.step
         )
         return notes.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    /** Resolves the on-screen label a label-based tap will hit, for final-step safety checks. */
+    private fun finalCommitLabelFor(action: KayAiActionCommand): String? {
+        val raw = when (action.type) {
+            "CLICK_TEXT", "CLICK_DESCRIPTION" -> action.payload
+            "TAP_ID" -> {
+                val id = Regex("\\d+").find(action.payload)?.value?.toIntOrNull()
+                id?.let { com.kayai.assistant.KayAiAccessibilityService.instance?.elementLabel(it) }.orEmpty()
+            }
+            else -> return null
+        }
+        return raw.trim().takeIf { it.isNotBlank() && KayaTaskSafety.isFinalCommitLabel(it) }
     }
 
     /**

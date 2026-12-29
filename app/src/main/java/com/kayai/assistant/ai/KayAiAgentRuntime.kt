@@ -100,12 +100,21 @@ internal class KayAiAgentRuntime(context: Context) {
             ReminderScheduler.all(appContext).filterNot { it.title.startsWith(LocalSkills.DIGEST) }.take(6)
         }.getOrDefault(emptyList())
         val styleHints = runCatching { LocalVoiceLearningStore(appContext).speakingStyleHints() }.getOrDefault("")
-        val screenAwareEnabled = appContext
+        val screenPrefs = appContext
             .getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
-            .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false)
+        val screenAwareEnabled = screenPrefs.getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false) ||
+            screenPrefs.getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AGENT, false)
         val screenContext = if (screenAwareEnabled) {
             runCatching { com.kayai.assistant.KayAiAccessibilityService.instance?.captureScreenContext() }.getOrNull().orEmpty()
         } else ""
+        val screenAgentStatus = runCatching {
+            val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+            if (svc == null) {
+                "Accessibility service ON nahi hai — READ_SCREEN/TAP_ID/CLICK_TEXT/TYPE_TEXT/scroll kaam nahi karenge. User ko Settings > Accessibility mein KayaAi ON karne ko bolo."
+            } else {
+                svc.screenAgentBlockReason() ?: "Ready — screen ke #id elements READ_SCREEN/TAP_ID se control kar sakti ho."
+            }
+        }.getOrDefault("")
         val nowDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
         val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
 
@@ -141,6 +150,9 @@ internal class KayAiAgentRuntime(context: Context) {
             }
             if (screenContext.isNotBlank()) {
                 appendLine("\n[CURRENT PHONE SCREEN — visible to Kaya right now]\n$screenContext")
+            }
+            if (screenAgentStatus.isNotBlank()) {
+                appendLine("\n[SCREEN AGENT READINESS — current device state]\n$screenAgentStatus")
             }
             runCatching { KayaBrainStatus.snapshot(appContext) }.getOrNull()?.let { body ->
                 appendLine("\n" + KayaBrainStatus.describe(body))

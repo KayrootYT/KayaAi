@@ -6,28 +6,25 @@ import org.junit.Test
 
 class KayaScreenAgentPolicyTest {
     @Test
-    fun automationRequiresExplicitPerAppOptIn() {
-        assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", setOf("com.whatsapp")))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.whatsapp", emptySet()))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("", setOf("")))
+    fun normalAppsAreAllowedByDefaultAndOnlyBlockedWhenListed() {
+        assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", emptySet()))
+        assertTrue(KayaScreenAgentPolicy.canAutomate("com.android.chrome", emptySet()))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("com.whatsapp", setOf("com.whatsapp")))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("", emptySet()))
     }
 
     @Test
-    fun sensitiveAppsRemainBlockedEvenWhenAllowlisted() {
-        val allowEverything = setOf(
-            "com.phonepe.app",
-            "com.google.android.apps.nbu.paisa.user",
-            "com.example.wallet",
-            "com.whatsapp"
-        )
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.phonepe.app", allowEverything))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.google.android.apps.nbu.paisa.user", allowEverything))
-        assertFalse(KayaScreenAgentPolicy.canAutomate("com.example.wallet", allowEverything))
-        assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", allowEverything))
+    fun sensitiveAppsRemainBlockedEvenWhenNotInBlocklist() {
+        val blocked = setOf("com.whatsapp")
+        assertFalse(KayaScreenAgentPolicy.canAutomate("com.phonepe.app", emptySet()))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("com.google.android.apps.nbu.paisa.user", emptySet()))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("com.example.wallet", emptySet()))
+        assertTrue(KayaScreenAgentPolicy.canAutomate("com.whatsapp", emptySet()))
+        assertFalse(KayaScreenAgentPolicy.canAutomate("com.whatsapp", blocked))
         assertFalse(
             KayaScreenAgentPolicy.canAutomate(
                 "com.example.finance",
-                setOf("com.example.finance"),
+                emptySet(),
                 "My Bank Account"
             )
         )

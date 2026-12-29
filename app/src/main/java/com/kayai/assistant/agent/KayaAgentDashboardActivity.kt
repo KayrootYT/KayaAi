@@ -305,7 +305,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
                     }
                 }
                 Text("Foreground app: ${activePackage.ifBlank { "Not detected" }}", color = Color(0xFFAAB6D0), fontSize = 11.sp)
-                Text("Sensitive app detection hides the preview; app allowlist and safety policy still guard every action.", color = Color(0xFFAAB6D0), fontSize = 10.sp)
+                Text("Sensitive app detection hides the preview; banking/UPI apps, optional blocked apps and the safety policy still guard every action.", color = Color(0xFFAAB6D0), fontSize = 10.sp)
             }
         }
 

@@ -1662,8 +1662,8 @@ private fun SettingsScreen(
         var screenAgent by remember { mutableStateOf(screenAwarePrefs.getBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, false)) }
         var showScreenAppPicker by remember { mutableStateOf(false) }
         var screenAppSearch by remember { mutableStateOf("") }
-        var allowedScreenApps by remember {
-            mutableStateOf(com.kayai.assistant.device.KayaScreenAgentPolicy.allowedPackages(context))
+        var blockedScreenApps by remember {
+            mutableStateOf(com.kayai.assistant.device.KayaScreenAgentPolicy.blockedPackages(context))
         }
         val screenAgentApps = remember { mutableStateListOf<com.kayai.assistant.device.KayaInstalledApp>() }
         LaunchedEffect(Unit) {
@@ -1744,18 +1744,28 @@ private fun SettingsScreen(
                         checked = screenAgent,
                         onCheckedChange = { enabled ->
                             screenAgent = enabled
-                            screenAwarePrefs.edit().putBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, enabled).apply()
+                            // Screen Agent needs screen reading, so enabling it also enables awareness.
+                            if (enabled) screenAware = true
+                            screenAwarePrefs.edit()
+                                .putBoolean(KayAiAccessibilityService.KEY_SCREEN_AGENT, enabled)
+                                .putBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, screenAware || enabled)
+                                .apply()
                         },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
+                Text(
+                    "Screen Agent ON hone par sabhi normal apps default allowed hain. Banking/UPI/finance apps hamesha blocked rehte hain; neeche se kisi app ko alag se block kar sakte ho.",
+                    color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                )
                 OutlinedButton(
                     onClick = { showScreenAppPicker = true },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(16.dp),
                     enabled = screenAgent
                 ) {
-                    Text("Choose allowed apps (${allowedScreenApps.size})")
+                    Text("Block specific apps (optional) — ${blockedScreenApps.size} blocked")
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1806,11 +1816,11 @@ private fun SettingsScreen(
             }.take(80)
             AlertDialog(
                 onDismissRequest = { showScreenAppPicker = false },
-                title = { Text("Allow Screen Agent apps") },
+                title = { Text("Block apps from Screen Agent") },
                 text = {
                     Column {
                         Text(
-                            "Only selected apps can be clicked or typed into. Banking, UPI and finance apps stay blocked.",
+                            "All normal apps are allowed by default. Switch ON any app here to block Kaya from tapping or typing into it. Banking, UPI and finance apps are always blocked.",
                             color = colors.onSurfaceVariant,
                             fontSize = 12.sp
                         )
@@ -1837,12 +1847,12 @@ private fun SettingsScreen(
                                         }
                                     }
                                     Switch(
-                                        checked = app.packageName in allowedScreenApps,
+                                        checked = app.packageName in blockedScreenApps,
                                         enabled = !sensitive,
                                         onCheckedChange = { enabled ->
                                             com.kayai.assistant.device.KayaScreenAgentPolicy
-                                                .setAllowed(context, app.packageName, enabled)
-                                            allowedScreenApps = allowedScreenApps.toMutableSet().apply {
+                                                .setBlocked(context, app.packageName, enabled)
+                                            blockedScreenApps = blockedScreenApps.toMutableSet().apply {
                                                 if (enabled) add(app.packageName) else remove(app.packageName)
                                             }
                                         }
@@ -1869,7 +1879,7 @@ private fun SettingsScreen(
                             fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            if (screenAgent) "Allowed apps: ${allowedScreenApps.size}. Banking, UPI aur sensitive apps hamesha blocked."
+                            if (screenAgent) "All normal apps allowed${if (blockedScreenApps.isNotEmpty()) " (${blockedScreenApps.size} blocked)" else ""}. Banking, UPI aur sensitive apps hamesha blocked."
                             else "Upar Screen Agent actions switch ON karo.",
                             color = colors.onSurfaceVariant, fontSize = 10.sp
                         )

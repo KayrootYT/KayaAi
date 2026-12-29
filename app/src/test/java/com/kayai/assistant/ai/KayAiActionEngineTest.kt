@@ -139,6 +139,36 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun finalStepGuardRecognizesCommitLabelsAndExplicitConfirmation() {
+        assertTrue(KayaTaskSafety.isFinalCommitLabel("Place Order"))
+        assertTrue(KayaTaskSafety.isFinalCommitLabel("Pay Now ₹249"))
+        assertTrue(KayaTaskSafety.isFinalCommitLabel("Proceed to Pay"))
+        assertFalse(KayaTaskSafety.isFinalCommitLabel("Add to cart"))
+        assertFalse(KayaTaskSafety.isFinalCommitLabel("Search"))
+
+        assertTrue(KayaTaskSafety.hasExplicitFinalCommit("haan pay kar do"))
+        assertTrue(KayaTaskSafety.hasExplicitFinalCommit("place order karo"))
+        assertFalse(KayaTaskSafety.hasExplicitFinalCommit("milk order karo"))
+
+        assertTrue(KayaTaskSafety.isExplicitConfirmation("haan"))
+        assertTrue(KayaTaskSafety.isExplicitConfirmation("Yes, kar do"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("nahi"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("haan mat karo"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation(""))
+    }
+
+    @Test
+    fun taskStateKeepsConfirmationStopAfterLaterStepUpdate() {
+        KayaScreenTaskState.clear()
+        KayaScreenTaskState.start("Place order", 2)
+        KayaScreenTaskState.requireConfirmation("Final step blocked")
+        KayaScreenTaskState.update(2, 2, "next step")
+        assertEquals("Confirmation required", KayaScreenTaskState.snapshot().status)
+        assertTrue(KayaScreenTaskState.snapshot().needsConfirmation)
+        KayaScreenTaskState.clear()
+    }
+
+    @Test
     fun taskStateTracksStepAndStop() {
         KayaScreenTaskState.clear()
         KayaScreenTaskState.start("Open shopping site", 3)

@@ -213,6 +213,7 @@ object FeatureAiService {
             var progressCorrected = false
             while (
                 !skillGatePending &&
+                KayaScreenTaskState.snapshot().status == "Running" &&
                 KayaAgentLoop.shouldContinue(missionCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
             ) {
                 missionCycle++
@@ -291,6 +292,12 @@ object FeatureAiService {
                 "User request: $cleanInput\n" + actionNotes.joinToString("\n") { "- $it" }
             )
             if (observed.isNotBlank()) candidateText = observed
+        }
+        // A blocked final payment/order/booking step must always surface as a confirmation
+        // request, never as the model's optimistic narration.
+        actionNotes.firstOrNull { it.startsWith("Final ", ignoreCase = true) && it.contains("blocked", ignoreCase = true) }?.let { note ->
+            val label = Regex("'([^']+)'").find(note)?.groupValues?.getOrNull(1) ?: "payment/order"
+            candidateText = "Ek final step '$label' pe rok diya. Aage badhne se pehle \"haan\" bolo, ya \"nahi\" bolo to cancel."
         }
         val strippedCandidate = KayaPersonaTracker.stripProgress(candidateText)
         val baseText = if (strippedCandidate.isNotBlank()) {

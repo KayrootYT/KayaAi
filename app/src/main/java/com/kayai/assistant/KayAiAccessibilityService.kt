@@ -51,7 +51,56 @@ class KayAiAccessibilityService : AccessibilityService() {
         private set
 
     override fun onServiceConnected() {
+        super.onServiceConnected()
         instance = this
+    }
+
+    /** True for Kaya's own windows, system UI and blank packages. */
+    private fun isOwnOrSystemPackage(pkg: String): Boolean =
+        pkg.isBlank() || pkg == packageName || pkg == "com.android.systemui"
+
+    /** Invalidates every `#N` handle from the last [readScreenElements] snapshot. */
+    private fun invalidateScreenElements() {
+        screenStale = true
+        screenElements = emptyList()
+    }
+
+    private fun rememberForegroundPackage(pkg: String) {
+        if (pkg.isNotBlank() && !isOwnOrSystemPackage(pkg)) currentPackageName = pkg
+    }
+
+    /**
+     * Returns the root of the app the user is actually looking at. rootInActiveWindow can be
+     * null or point at Kaya/system windows during transitions or while a non-focusable overlay
+     * is showing, so fall back to the active application window in the interactive window list
+     * (the same approach Maya's accessibility service uses).
+     */
+    private fun activeRoot(): AccessibilityNodeInfo? {
+        val direct = runCatching { rootInActiveWindow }.getOrNull()
+        val directPkg = direct?.packageName?.toString().orEmpty()
+        if (direct != null && !isOwnOrSystemPackage(directPkg)) {
+            rememberForegroundPackage(directPkg)
+            return direct
+        }
+        val allWindows = runCatching { windows }.getOrNull().orEmpty()
+        var bestRoot: AccessibilityNodeInfo? = null
+        var bestScore = Int.MIN_VALUE
+        for (window in allWindows) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = runCatching { window.root }.getOrNull() ?: continue
+            val pkg = root.packageName?.toString().orEmpty()
+            if (isOwnOrSystemPackage(pkg)) continue
+            val score = (if (window.isActive) 4 else 0) + (if (window.isFocused) 2 else 0) + window.layer
+            if (score > bestScore) {
+                bestScore = score
+                bestRoot = root
+            }
+        }
+        if (bestRoot != null) {
+            rememberForegroundPackage(bestRoot.packageName?.toString().orEmpty())
+            return bestRoot
+        }
+        return direct?.takeIf { !isOwnOrSystemPackage(directPkg) }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -66,17 +115,14 @@ class KayAiAccessibilityService : AccessibilityService() {
                     it.id == windowId && it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 } == true
             }.getOrDefault(false)
-            val ignored = imeWindow || pkg.isBlank() || pkg == packageName ||
-                pkg == "com.android.systemui" || pkg.contains("inputmethod", ignoreCase = true) ||
+            val ignored = imeWindow || isOwnOrSystemPackage(pkg) ||
+                pkg.contains("inputmethod", ignoreCase = true) ||
                 pkg.endsWith(".ime", ignoreCase = true)
             if (!ignored) {
                 currentPackageName = pkg
                 event.className?.toString()?.takeIf { it.isNotBlank() }?.let { currentClassName = it }
                 // Any real window change invalidates old element ids; the agent must re-read.
-                if (!screenStale) {
-                    screenStale = true
-                    screenElements = emptyList()
-                }
+                if (!screenStale || screenElements.isNotEmpty()) invalidateScreenElements()
             }
         }
     }
@@ -88,9 +134,15 @@ class KayAiAccessibilityService : AccessibilityService() {
      */
     fun readScreenElements(maxChars: Int = 1400): String {
         if (!screenAwarenessAllowed()) return "Screen awareness OFF hai."
-        val root = rootInActiveWindow ?: return "Current screen read nahi ho paya."
+        val root = activeRoot() ?: run {
+            invalidateScreenElements()
+            return "Current screen read nahi ho paya."
+        }
         val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
-        if (pkg.isBlank() || isSensitivePackage(pkg)) return "Screen hidden for privacy."
+        if (pkg.isBlank() || isSensitivePackage(pkg)) {
+            invalidateScreenElements()
+            return "Screen hidden for privacy."
+        }
         val appLabel = runCatching {
             val info = packageManager.getApplicationInfo(pkg, 0)
             packageManager.getApplicationLabel(info).toString()
@@ -98,7 +150,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
         val collected = mutableListOf<ScreenElement>()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 14 || collected.size >= 48) return
+            if (node == null || depth > 14 || collected.size >= 52) return
             if (!node.isVisibleToUser) return
             if (node.isPassword) return // never expose password fields
             val bounds = Rect()
@@ -109,7 +161,10 @@ class KayAiAccessibilityService : AccessibilityService() {
             val label = redactSensitive(rawText.ifBlank { rawDesc })
             val isClickable = node.isClickable || node.isEditable ||
                 node.className?.toString()?.contains("Button", ignoreCase = true) == true
-            val interesting = hasArea && (label.length in 1..120 || node.isEditable)
+            // Label-less icon buttons are listed too (as "(icon)"), so the agent can TAP_ID them;
+            // containers that merely wrap labelled children are skipped to avoid duplicates.
+            val unlabeledIcon = node.isClickable && label.isBlank() && !hasLabelledDescendant(node)
+            val interesting = hasArea && (label.length in 1..120 || node.isEditable || unlabeledIcon)
             if (interesting && label.length <= 120) {
                 collected += ScreenElement(
                     id = collected.size + 1,
@@ -127,7 +182,7 @@ class KayAiAccessibilityService : AccessibilityService() {
                 )
             }
             for (i in 0 until node.childCount) {
-                if (collected.size >= 48) break
+                if (collected.size >= 52) break
                 walk(node.getChild(i), depth + 1)
             }
         }
@@ -148,7 +203,11 @@ class KayAiAccessibilityService : AccessibilityService() {
                 else -> "text"
             }
             val tapTag = if (el.clickable || el.editable) " [tap]" else ""
-            val label = if (el.text.isNotBlank()) "\"${el.text.take(70)}\"" else "(icon) \"${el.description.take(70)}\""
+            val label = when {
+                el.text.isNotBlank() -> "\"${el.text.take(70)}\""
+                el.description.isNotBlank() -> "(icon) \"${el.description.take(70)}\""
+                else -> "(icon) ${el.className.substringAfterLast('.').ifBlank { "button" }.take(40)}"
+            }
             val cx = (el.left + el.right) / 2
             val cy = (el.top + el.bottom) / 2
             val line = "#${el.id} [$type]$tapTag $label @$cx,$cy"
@@ -164,24 +223,19 @@ class KayAiAccessibilityService : AccessibilityService() {
      * Refuses stale ids instead of guessing a wrong control.
      */
     fun tapElement(id: Int): String {
-        if (!screenAwarenessAllowed() || !automationAllowed()) return "Screen Agent OFF hai."
+        if (!screenAwarenessAllowed()) return "Screen awareness OFF hai."
+        screenAgentBlockReason()?.let { return it }
         val element = screenElements.firstOrNull { it.id == id }
             ?: return "Element #$id nahi mila. Pehle READ_SCREEN karo."
         if (screenStale) return "Screen badal gayi; #$id purana ho gaya. Naya READ_SCREEN karo."
-        val root = rootInActiveWindow ?: return "Current screen read nahi hua."
-        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return "Sensitive app par tap blocked hai."
-        val wantedBounds = Rect(element.left, element.top, element.right, element.bottom)
-        val node = runCatching {
-            findVisibleNode(root) { n ->
-                val r = Rect()
-                n.getBoundsInScreen(r)
-                if (r != wantedBounds) return@findVisibleNode false
-                val label = (n.text?.toString().orEmpty().trim() + " " + n.contentDescription?.toString().orEmpty().trim())
-                (element.text.isBlank() && element.description.isBlank()) ||
-                    label.contains(element.text.take(40), ignoreCase = true) ||
-                    (element.description.isNotBlank() && label.contains(element.description.take(40), ignoreCase = true))
-            }
-        }.getOrNull()
+        val root = activeRoot() ?: return "Current screen read nahi hua."
+        val pkg = root.packageName?.toString().orEmpty()
+        if (pkg != element.packageName) {
+            invalidateScreenElements()
+            return "Screen badal gayi; #$id purana ho gaya. Naya READ_SCREEN karo."
+        }
+        if (isSensitivePackage(pkg)) return "Sensitive app par tap blocked hai."
+        val node = runCatching { findElementNode(root, element) }.getOrNull()
         if (node != null && clickNodeOrParent(node)) {
             return "Tapped #$id: ${element.labelPreview()}"
         }
@@ -189,6 +243,52 @@ class KayAiAccessibilityService : AccessibilityService() {
         val cy = (element.top + element.bottom) / 2
         return if (tapAt(cx, cy)) "Tapped #$id at $cx,$cy: ${element.labelPreview()}"
         else "Tap #$id fail hua."
+    }
+
+    /** Label shown for a `#id` in the latest snapshot; used for final-step confirmation checks. */
+    fun elementLabel(id: Int): String? =
+        screenElements.firstOrNull { it.id == id }?.let { el ->
+            listOf(el.text, el.description).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() }
+        }
+
+    /** Resolves a snapshot element to the best live node by bounds overlap + label compatibility. */
+    private fun findElementNode(root: AccessibilityNodeInfo, element: ScreenElement): AccessibilityNodeInfo? {
+        val wanted = Rect(element.left, element.top, element.right, element.bottom)
+        val checks = listOf(element.text, element.description).filter { it.isNotBlank() }.map { it.take(40).trim() }
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = 0f
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 16 || !node.isVisibleToUser || node.isPassword) return
+            val r = Rect()
+            runCatching { node.getBoundsInScreen(r) }
+            if (!r.isEmpty) {
+                val interLeft = maxOf(r.left, wanted.left)
+                val interTop = maxOf(r.top, wanted.top)
+                val interRight = minOf(r.right, wanted.right)
+                val interBottom = minOf(r.bottom, wanted.bottom)
+                val iw = interRight - interLeft
+                val ih = interBottom - interTop
+                if (iw > 0 && ih > 0) {
+                    val inter = iw.toLong() * ih.toLong()
+                    val union = r.width().toLong() * r.height() + wanted.width().toLong() * wanted.height() - inter
+                    val iou = inter.toFloat() / union.coerceAtLeast(1L)
+                    val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).trim()
+                    val compatible = checks.isEmpty() || checks.any { label.contains(it, ignoreCase = true) }
+                    if (iou >= 0.45f && compatible) {
+                        val score = iou +
+                            (if (node.isClickable || node.isEditable) 0.15f else 0f) +
+                            (if (r == wanted) 0.25f else 0f)
+                        if (score > bestScore) {
+                            bestScore = score
+                            best = node
+                        }
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return best
     }
 
     override fun onInterrupt() {}
@@ -207,7 +307,7 @@ class KayAiAccessibilityService : AccessibilityService() {
      */
     fun captureScreenContext(maxChars: Int = 1_100): String {
         if (!screenAwarenessAllowed()) return ""
-        val root = rootInActiveWindow ?: return ""
+        val root = activeRoot() ?: return ""
         val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
         if (isSensitivePackage(pkg)) return "Open app is hidden for privacy."
         val appLabel = runCatching {
@@ -265,36 +365,79 @@ class KayAiAccessibilityService : AccessibilityService() {
         }.trim().take(maxChars)
     }
 
-    /** Taps the first visible control whose text or content description matches. */
+    /** Taps the best visible control whose text or content description matches (exact > prefix > contains). */
     fun clickByText(text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val wanted = text.trim()
         if (wanted.isBlank()) return false
-        val matches = root.findAccessibilityNodeInfosByText(wanted).orEmpty()
-        val node = matches.firstOrNull { it.isVisibleToUser }
-            ?: findVisibleNode(root) { candidate ->
-                val value = listOf(
-                    candidate.text?.toString().orEmpty(),
-                    candidate.contentDescription?.toString().orEmpty()
-                ).firstOrNull { it.isNotBlank() }.orEmpty()
-                value.contains(wanted, ignoreCase = true)
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = Int.MAX_VALUE
+        fun consider(candidate: AccessibilityNodeInfo) {
+            if (!candidate.isVisibleToUser || candidate.isPassword) return
+            listOf(
+                candidate.text?.toString().orEmpty().trim(),
+                candidate.contentDescription?.toString().orEmpty().trim(),
+            ).forEach { value ->
+                if (value.isBlank()) return@forEach
+                val lower = value.lowercase()
+                val probe = wanted.lowercase()
+                val rank = when {
+                    lower == probe -> 0
+                    lower.startsWith(probe) -> 1
+                    lower.contains(probe) -> 2
+                    else -> return@forEach
+                }
+                val clickablePenalty = if (candidate.isClickable || candidate.isEditable) 0 else 1
+                val lengthPenalty = ((value.length - wanted.length).coerceAtLeast(0)).coerceAtMost(60) / 30
+                val score = rank * 10 + clickablePenalty + lengthPenalty
+                if (score < bestScore) {
+                    bestScore = score
+                    best = candidate
+                }
             }
-            ?: return false
+        }
+        runCatching { root.findAccessibilityNodeInfosByText(wanted).orEmpty() }.forEach { node ->
+            if (node != null) consider(node)
+        }
+        if (best == null) {
+            walkVisibleNodes(root) { node -> if (node.contentDescription?.toString()?.contains(wanted, true) == true) consider(node) }
+        }
+        val node = best ?: return false
         return clickNodeOrParent(node)
     }
 
     /** Clicks a visible content-description/icon label when text lookup is insufficient. */
     fun clickByDescription(description: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val wanted = description.trim()
         if (wanted.isBlank()) return false
-        val node = findVisibleNode(root) {
-            it.contentDescription?.toString()?.contains(wanted, ignoreCase = true) == true
-        } ?: return false
+        var best: AccessibilityNodeInfo? = null
+        var bestScore = Int.MAX_VALUE
+        walkVisibleNodes(root) { candidate ->
+            if (candidate.isPassword) return@walkVisibleNodes
+            val value = candidate.contentDescription?.toString().orEmpty().trim()
+            if (value.isBlank()) return@walkVisibleNodes
+            val lower = value.lowercase()
+            val probe = wanted.lowercase()
+            val rank = when {
+                lower == probe -> 0
+                lower.startsWith(probe) -> 1
+                lower.contains(probe) -> 2
+                else -> return@walkVisibleNodes
+            }
+            val clickablePenalty = if (candidate.isClickable || candidate.isEditable) 0 else 1
+            val lengthPenalty = ((value.length - wanted.length).coerceAtLeast(0)).coerceAtMost(60) / 30
+            val score = rank * 10 + clickablePenalty + lengthPenalty
+            if (score < bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        val node = best ?: return false
         return clickNodeOrParent(node)
     }
 
@@ -304,14 +447,16 @@ class KayAiAccessibilityService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels
         val h = resources.displayMetrics.heightPixels
         if (x !in 0 until w || y !in 0 until h) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         showActionCursor(x, y)
-        return runCatching {
+        val dispatched = runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
+        if (dispatched) invalidateScreenElements()
+        return dispatched
     }
 
     /**
@@ -320,7 +465,7 @@ class KayAiAccessibilityService : AccessibilityService() {
      */
     fun captureUiSnapshot(maxChars: Int = 3_500): String {
         if (!screenAwarenessAllowed()) return ""
-        val root = rootInActiveWindow ?: return ""
+        val root = activeRoot() ?: return ""
         val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
         if (isSensitivePackage(pkg)) return "Open app is hidden for privacy."
         val rows = mutableListOf<String>()
@@ -351,13 +496,15 @@ class KayAiAccessibilityService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels
         val h = resources.displayMetrics.heightPixels
         if (x !in 0 until w || y !in 0 until h) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(500L, 1_800L))
         showActionCursor(x, y)
-        return runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
+        val dispatched = runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
             .getOrDefault(false)
+        if (dispatched) invalidateScreenElements()
+        return dispatched
     }
 
     /** Performs a bounded swipe gesture after checking app policy and screen bounds. */
@@ -366,7 +513,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels
         val h = resources.displayMetrics.heightPixels
         if (listOf(startX, endX).any { it !in 0 until w } || listOf(startY, endY).any { it !in 0 until h }) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply {
             moveTo(startX.toFloat(), startY.toFloat())
@@ -374,8 +521,42 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(120L, 1_500L))
         showActionCursor(endX, endY)
-        return runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
+        val dispatched = runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
             .getOrDefault(false)
+        if (dispatched) invalidateScreenElements()
+        return dispatched
+    }
+
+    /** Visits every visible node in the active tree (bounded for latency). Callers filter passwords. */
+    private fun walkVisibleNodes(
+        root: AccessibilityNodeInfo,
+        maxNodes: Int = 1_500,
+        visit: (AccessibilityNodeInfo) -> Unit
+    ) {
+        var seen = 0
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 20 || seen >= maxNodes) return
+            if (!node.isVisibleToUser) return
+            seen++
+            visit(node)
+            for (i in 0 until node.childCount) {
+                if (seen >= maxNodes) break
+                walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
+            }
+        }
+        walk(root, 0)
+    }
+
+    /** True when a clickable container wraps labelled children (so the container itself is not listed twice). */
+    private fun hasLabelledDescendant(node: AccessibilityNodeInfo, depth: Int = 0): Boolean {
+        if (depth >= 3) return false
+        for (i in 0 until node.childCount) {
+            val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
+            if (!child.isVisibleToUser) continue
+            if (!child.text.isNullOrBlank() || !child.contentDescription.isNullOrBlank() || child.isEditable) return true
+            if (hasLabelledDescendant(child, depth + 1)) return true
+        }
+        return false
     }
 
     private fun findVisibleNode(
@@ -401,7 +582,7 @@ class KayAiAccessibilityService : AccessibilityService() {
             pkg.contains("youtube", ignoreCase = true)
 
     private fun youtubeRoot(): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+        val root = activeRoot() ?: return null
         val pkg = root.packageName?.toString().orEmpty()
         if (!isYouTubePkg(pkg) || isSensitivePackage(pkg)) return null
         return root
@@ -409,7 +590,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     /** True when YouTube (or YouTube Music) currently owns the active screen. */
     fun isYouTubeForeground(): Boolean {
-        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        val pkg = activeRoot()?.packageName?.toString().orEmpty().ifBlank { currentPackageName }
         return isYouTubePkg(pkg) && !isSensitivePackage(pkg)
     }
 
@@ -608,7 +789,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
     fun clickFirstYouTubeVideo(): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         val pkg = root.packageName?.toString().orEmpty()
         if ("youtube" !in pkg.lowercase()) return false
         val screenH = resources.displayMetrics.heightPixels
@@ -646,6 +827,16 @@ class KayAiAccessibilityService : AccessibilityService() {
         val bounds = Rect()
         runCatching { node.getBoundsInScreen(bounds) }
         if (!bounds.isEmpty) showActionCursor(bounds.centerX(), bounds.centerY())
+        // Editable fields need the click/focus directly; clicking a wrapping row may not open the keyboard.
+        if (node.isEditable) {
+            val clickedField = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+            if (clickedField) {
+                runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+                invalidateScreenElements()
+                return true
+            }
+            runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+        }
         var target: AccessibilityNodeInfo? = node
         var hops = 0
         while (target != null && !target.isClickable && hops < 8) {
@@ -653,15 +844,18 @@ class KayAiAccessibilityService : AccessibilityService() {
             hops++
         }
         if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+            invalidateScreenElements()
             return true
         }
         // Fallback: tap center of node bounds with a quick gesture.
         if (bounds.isEmpty) return false
         val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
-        return runCatching {
+        val dispatched = runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
+        if (dispatched) invalidateScreenElements()
+        return dispatched
     }
 
     /** Smoothly scrolls the active screen down or up. */
@@ -676,15 +870,28 @@ class KayAiAccessibilityService : AccessibilityService() {
             lineTo(w * 0.5f, endY)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 320L)
-        return runCatching {
+        val dispatched = runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
+        // Scrolling moves every element; old #ids must never be reused after this.
+        if (dispatched) invalidateScreenElements()
+        return dispatched
+    }
+
+    /** Global navigation with the same screen-agent gate and id invalidation as other actions. */
+    fun runGlobalAction(action: Int): Boolean {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return false
+        val done = runCatching { performGlobalAction(action) }.getOrDefault(false)
+        if (done) invalidateScreenElements()
+        return done
     }
 
     fun pressEnter(): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        if (field.isPassword) return false
+        val root = activeRoot() ?: return false
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val field = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull() ?: return false
+        if (field.isPassword || !field.isVisibleToUser) return false
 
         // ACTION_IME_ENTER is an AccessibilityAction (API 30+), not an integer
         // constant on AccessibilityNodeInfo. Never substitute a field click for
@@ -692,24 +899,38 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return false
         val imeEnter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER
         if (field.actionList.none { it.id == imeEnter.id }) return false
-        return field.performAction(imeEnter.id, Bundle())
+        val done = runCatching { field.performAction(imeEnter.id, Bundle()) }.getOrDefault(false)
+        if (done) invalidateScreenElements()
+        return done
     }
 
     fun typeText(text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        val label = (field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty())
+        val root = activeRoot() ?: return false
+        val pkg = root.packageName?.toString().orEmpty()
+        if (isSensitivePackage(pkg)) return false
+        // Prefer the focused input; fall back to the first visible editable field (some apps
+        // focus the field asynchronously after a tap, so FOCUS_INPUT can still be null).
+        val focused = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?.takeIf { it.isVisibleToUser && it.isEditable && !it.isPassword }
+        val field = focused ?: findVisibleNode(root) { it.isEditable && !it.isPassword && it.isVisibleToUser }
+            ?: return false
+        val label = (field.text?.toString().orEmpty() + " " +
+            field.contentDescription?.toString().orEmpty() + " " +
+            field.hintText?.toString().orEmpty())
         val sharedSensitive = com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label)
-        if (field.isPassword || sharedSensitive || looksSensitive(text) || isSensitivePackage(rootInActiveWindow?.packageName?.toString().orEmpty())) return false
+        if (field.isPassword || sharedSensitive || looksSensitive(text)) return false
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val wrote = runCatching { field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
+        if (wrote) invalidateScreenElements()
+        return wrote
     }
 
     fun typeIntoTarget(targetLabel: String, text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = rootInActiveWindow ?: return false
+        val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val target = targetLabel.trim().lowercase()
         val commentNode = findVisibleNode(root) { node ->
@@ -719,16 +940,21 @@ class KayAiAccessibilityService : AccessibilityService() {
             )
             (node.isEditable || node.isClickable) && matchesLabel
         } ?: return false
-        val bounds = Rect()
-        commentNode.getBoundsInScreen(bounds)
         if (!commentNode.isPassword && commentNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
             // Give the app one frame to open/focus the comment editor.
             Thread.sleep(350)
-            val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            val refreshedRoot = activeRoot() ?: root
+            val field = refreshedRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                ?: findVisibleNode(refreshedRoot) { it.isEditable && !it.isPassword && it.isVisibleToUser }
             if (field != null && !field.isPassword) {
+                val label = (field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty() + " " + field.hintText?.toString().orEmpty())
+                if (com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label) || looksSensitive(text)) return false
                 val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
                 val wrote = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                if (wrote) runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                if (wrote) {
+                    runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                    invalidateScreenElements()
+                }
                 return wrote
             }
         }
@@ -767,22 +993,44 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun isScreenAgentReady(): Boolean =
-        screenAwarenessAllowed() && automationAllowed()
-
-    private fun screenAwarenessAllowed(): Boolean =
-        getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
-            .getBoolean(KEY_SCREEN_AWARE, false)
+    fun isScreenAgentReady(): Boolean = screenAgentBlockReason() == null
 
     /**
-     * Screen automation is opt-in twice: the global switch and the active app's
-     * allowlist entry. Unknown packages and sensitive apps fail closed.
+     * Human/model-readable reason the Screen Agent cannot act on the current screen,
+     * or null when it is ready. Tells the user exactly which setting is blocking
+     * instead of a misleading generic "Screen Agent OFF".
+     */
+    fun screenAgentBlockReason(): String? {
+        val prefs = getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_SCREEN_AGENT, false)) {
+            return "Screen Agent OFF hai. Settings > Voice & Assistant mein Screen Agent actions ON karo."
+        }
+        if (!screenAwarenessAllowed()) return "Screen awareness OFF hai."
+        val packageName = activeRoot()?.packageName?.toString().orEmpty()
+        if (packageName.isBlank()) return "Active app detect nahi hua. App foreground mein khol ke dobara try karo."
+        if (isSensitivePackage(packageName)) return "Ye banking/UPI/sensitive app Screen Agent ke liye blocked hai."
+        if (!com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)) {
+            return "Ye app Screen Agent ki blocked list mein hai. Settings > Voice & Assistant se block hatao."
+        }
+        return null
+    }
+
+    /** Screen awareness is also implied by the Screen Agent switch; turning either ON is enough. */
+    private fun screenAwarenessAllowed(): Boolean {
+        val prefs = getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
+        return prefs.getBoolean(KEY_SCREEN_AWARE, false) || prefs.getBoolean(KEY_SCREEN_AGENT, false)
+    }
+
+    /**
+     * Screen automation is opt-in once via the global switch (Maya parity). Every normal
+     * app is then controllable; sensitive banking apps and the optional user blocklist
+     * always fail closed.
      */
     private fun automationAllowed(): Boolean {
         if (!getSharedPreferences(SCREEN_AWARE_PREFS, MODE_PRIVATE)
                 .getBoolean(KEY_SCREEN_AGENT, false)
         ) return false
-        val packageName = rootInActiveWindow?.packageName?.toString().orEmpty()
+        val packageName = activeRoot()?.packageName?.toString().orEmpty()
         if (packageName.isBlank()) return false
         return com.kayai.assistant.device.KayaScreenAgentPolicy.isAllowed(this, packageName)
     }

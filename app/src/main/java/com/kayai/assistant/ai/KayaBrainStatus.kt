@@ -63,8 +63,9 @@ object KayaBrainStatus {
         val skillCount = runCatching { LocalSkills.listSkills(app).size }.getOrDefault(0)
         val skills = "$skillCount saved skills + phone actions (call, SMS, alarm, camera, apps)"
         val screenAware = runCatching {
-            app.getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
-                .getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false)
+            val prefs = app.getSharedPreferences(com.kayai.assistant.KayAiAccessibilityService.SCREEN_AWARE_PREFS, Context.MODE_PRIVATE)
+            prefs.getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AWARE, false) ||
+                prefs.getBoolean(com.kayai.assistant.KayAiAccessibilityService.KEY_SCREEN_AGENT, false)
         }.getOrDefault(false)
         val vision = if (screenAware) "Screen-aware aankhein ON (accessibility se screen context milta hai)" else "Screen-aware aankhein OFF"
         val web = "Internet web search ready hai (research/latest/news par auto-search, sources jawab ke saath aate hain)"

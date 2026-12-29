@@ -57,8 +57,11 @@ object KayaScreenTaskState {
         currentStepIndex = index.coerceAtLeast(0)
         currentStepCount = count.coerceAtLeast(index)
         currentStep = stepText.take(180)
-        currentStatus = if (currentPaused) "Paused" else "Running"
-        currentNeedsConfirmation = false
+        // Never overwrite a confirmation stop / cancellation with "Running".
+        if (!cancelled && currentStatus != "Confirmation required" && currentStatus != "Stopped") {
+            currentStatus = if (currentPaused) "Paused" else "Running"
+            currentNeedsConfirmation = false
+        }
     }
 
     @Synchronized fun pause() {
