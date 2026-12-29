@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -1849,7 +1851,10 @@ private fun OnlineAiModelsTab() {
     }
     var ttsStatus by remember { mutableStateOf<String?>(null) }
     val hasGeminiKey = remember { SecureSecretStore(context).contains("gemini.api_key") }
-    val hasSarvamKey = remember { SecureSecretStore(context).contains("sarvam.api_key") }
+    var hasSarvamKey by remember { mutableStateOf(SecureSecretStore(context).contains("sarvam.api_key")) }
+    var sarvamKey by remember { mutableStateOf("") }
+    var sarvamStatus by remember { mutableStateOf<String?>(null) }
+    var sarvamWorking by remember { mutableStateOf(false) }
     val ownSttUsable = remember {
         runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false)
     }
@@ -1984,6 +1989,98 @@ private fun OnlineAiModelsTab() {
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+        }
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    KayaIconBadge(Icons.Outlined.Key, listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)), size = 36.dp, iconSize = 17.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Sarvam AI API key", color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Sarvam AI • sarvam-105b-conversations", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    KayaTag(if (hasSarvamKey) "Saved" else "Not set", if (hasSarvamKey) colors.tertiary else colors.onSurfaceVariant)
+                }
+                Text(
+                    "Apni Sarvam API key paste karo. Ye Android Keystore se encrypt hokar sirf is device par rehti hai; Sarvam usage par charges lag sakte hain.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://dashboard.sarvam.ai/"))
+                        runCatching { context.startActivity(intent) }
+                            .onFailure { sarvamStatus = "Sarvam key page nahi khul paaya: ${it.message}" }
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text("Get Sarvam API key") }
+                KayaTextField(
+                    value = sarvamKey,
+                    onValueChange = { sarvamKey = it },
+                    label = "Sarvam API key",
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    leadingIcon = Icons.Outlined.Key,
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    KayaGradientButton(
+                        text = "Save securely",
+                        enabled = sarvamKey.isNotBlank() && !sarvamWorking,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            runCatching { SecureSecretStore(context).put("sarvam.api_key", sarvamKey.trim()) }
+                                .onSuccess {
+                                    hasSarvamKey = true; sarvamKey = ""
+                                    sarvamStatus = "Sarvam API key encrypted and saved on this device."
+                                }
+                                .onFailure { sarvamStatus = it.message ?: "Could not save Sarvam API key." }
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                sarvamWorking = true
+                                sarvamStatus = null
+                                try {
+                                    val candidate = sarvamKey.trim().ifBlank {
+                                        SecureSecretStore(context).get("sarvam.api_key").orEmpty()
+                                    }
+                                    if (candidate.isBlank()) error("Pehle Sarvam API key enter ya save karo.")
+                                    val reply = withContext(Dispatchers.IO) {
+                                        com.kayai.assistant.ai.KayaSarvamTts.testConnection(candidate)
+                                    }
+                                    sarvamStatus = "Connection successful: $reply"
+                                } catch (failure: Exception) {
+                                    sarvamStatus = failure.message ?: "Sarvam connection test failed."
+                                } finally {
+                                    sarvamWorking = false
+                                }
+                            }
+                        },
+                        enabled = !sarvamWorking && (sarvamKey.isNotBlank() || hasSarvamKey),
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (sarvamWorking) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Text("Test connection", maxLines = 1)
+                    }
+                }
+                if (hasSarvamKey) TextButton(onClick = {
+                    runCatching { SecureSecretStore(context).remove("sarvam.api_key") }
+                        .onSuccess { hasSarvamKey = false; sarvamStatus = "Saved Sarvam API key removed from this device." }
+                        .onFailure { sarvamStatus = it.message ?: "Could not remove Sarvam API key." }
+                }) { Text("Remove saved key", color = colors.error) }
+                sarvamStatus?.let {
+                    Text(
+                        it,
+                        color = if (it.startsWith("Connection successful") || it.startsWith("Sarvam API key encrypted") ||
+                            it.startsWith("Saved Sarvam API key removed")
+                        ) colors.tertiary else colors.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {

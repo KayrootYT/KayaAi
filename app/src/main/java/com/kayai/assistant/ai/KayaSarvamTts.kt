@@ -65,6 +65,53 @@ object KayaSarvamTts {
             }
         }
 
+    /** Minimal chat-completion check to verify a saved or pasted Sarvam API key. */
+    suspend fun testConnection(apiKey: String): String = withContext(Dispatchers.IO) {
+        require(apiKey.isNotBlank()) { "Sarvam API key saved nahi hai." }
+        val body = JSONObject()
+            .put("model", "sarvam-105b-conversations")
+            .put(
+                "messages",
+                org.json.JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("content", "Reply with exactly: Sarvam connection successful.")
+                )
+            )
+            .put("max_tokens", 24)
+            .toString().toByteArray(Charsets.UTF_8)
+        val connection = (URL("https://api.sarvam.ai/v1/chat/completions").openConnection() as HttpURLConnection)
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("api-subscription-key", apiKey)
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { if (it != null) runCatching { connection.disconnect() } }
+        try {
+            coroutineContext.ensureActive()
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+            if (status !in 200..299) {
+                val message = runCatching { JSONObject(response).optJSONObject("error")?.optString("message").orEmpty() }
+                    .getOrDefault("").ifBlank { response }.replace(Regex("\\s+"), " ").take(220)
+                throw IllegalStateException("Sarvam HTTP $status: $message")
+            }
+            val content = JSONObject(response)
+                .optJSONArray("choices")?.optJSONObject(0)
+                ?.optJSONObject("message")?.optString("content").orEmpty().trim()
+            require(content.isNotBlank()) { "Sarvam se khaali reply mila." }
+            content
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } finally {
+            cancelHook?.dispose()
+            connection.disconnect()
+        }
+    }
+
     private fun parseWav(wav: ByteArray): Pair<ShortArray, Int> {
         require(wav.size >= 44 && String(wav, 0, 4, Charsets.US_ASCII) == "RIFF") { "Sarvam ne valid WAV nahi diya." }
         fun leInt(o: Int) = (wav[o].toInt() and 255) or ((wav[o + 1].toInt() and 255) shl 8) or
