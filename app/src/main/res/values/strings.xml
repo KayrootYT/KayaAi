@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="accessibility_description">KayaAi aapke kehne par apps kholta hai, tap karta hai aur screen padhta hai.</string>
+    <string name="kaya_widget_name">Ask Kaya</string>
+    <string name="kaya_widget_action">Ask Kaya</string>
+    <string name="kaya_widget_description">Tap to open Kaya voice</string>
+    <string name="kaya_tile_label">Kaya Voice</string>
+    <string name="kaya_tile_inactive">Tap to talk</string>
 </resources>

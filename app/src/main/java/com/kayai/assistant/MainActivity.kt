@@ -141,6 +141,10 @@ private val Accent = Color(0xFFB8A6FF)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra(KayaOnboarding.EXTRA_OPEN_VOICE, false) == true) {
+            WakeSignal.requested = true
+            intent.removeExtra(KayaOnboarding.EXTRA_OPEN_VOICE)
+        }
         // Remove downloaded third-party STT/TTS payloads once; keep user-labeled training samples.
         runCatching { LegacyVoiceModelCleanup.run(this) }
         // Remove any API key left by the retired third-party voice integration.
@@ -151,6 +155,15 @@ class MainActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         setContent { KayAiApp() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(KayaOnboarding.EXTRA_OPEN_VOICE, false)) {
+            WakeSignal.requested = true
+            intent.removeExtra(KayaOnboarding.EXTRA_OPEN_VOICE)
+        }
     }
 }
 
@@ -194,12 +207,7 @@ private fun KayAiApp() {
     val context = LocalContext.current
     val secrets = remember { SecureSecretStore(context) }
     val appearancePrefs = remember { context.getSharedPreferences(THEME_PREFS, android.content.Context.MODE_PRIVATE) }
-    var onboardingCompleted by remember {
-        mutableStateOf(
-            context.getSharedPreferences("kayai_onboarding", android.content.Context.MODE_PRIVATE).getBoolean("complete", false) &&
-                context.getSharedPreferences("kayai_onboarding", android.content.Context.MODE_PRIVATE).getInt("version", 0) >= 3
-        )
-    }
+    var onboardingCompleted by remember { mutableStateOf(KayaOnboarding.isComplete(context)) }
     var themeMode by remember { mutableStateOf(normalizeThemeMode(appearancePrefs.getString(THEME_KEY, "dark"))) }
     var blurEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(BLUR_KEY, true)) }
     var motionEnabled by remember { mutableStateOf(appearancePrefs.getBoolean(MOTION_KEY, true)) }
@@ -317,7 +325,13 @@ private fun KayAiApp() {
                                     liveVoiceOpen = false
                                     destination = Destination.VOICE
                                 },
-                                onOpenMemory = { liveVoiceOpen = false; destination = Destination.MEMORY }
+                                onOpenMemory = { liveVoiceOpen = false; destination = Destination.MEMORY },
+                                onReplaySetup = {
+                                    KayaOnboarding.reset(context)
+                                    liveVoiceOpen = false
+                                    destination = Destination.HOME
+                                    onboardingCompleted = false
+                                }
                             )
                         }
                     }
@@ -1194,7 +1208,8 @@ private fun SettingsScreen(
     motionEnabled: Boolean = true,
     onMotionChanged: (Boolean) -> Unit = {},
     onOpenVoiceStudio: (String) -> Unit = {},
-    onOpenMemory: () -> Unit = {}
+    onOpenMemory: () -> Unit = {},
+    onReplaySetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -1399,6 +1414,35 @@ private fun SettingsScreen(
                     title = "Memory & Skills",
                     subtitle = "Saved yaadein, skills aur voice style corpus",
                     onClick = onOpenMemory
+                )
+                KayaSettingRow(
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconColors = listOf(Color(0xFF6FE7FF), Color(0xFF9B7BFF)),
+                    title = "Startup setup dobara dekho",
+                    subtitle = "Intro, API key aur access steps phir se",
+                    onClick = onReplaySetup
+                )
+                KayaSettingRow(
+                    icon = Icons.Outlined.Layers,
+                    iconColors = listOf(Color(0xFF4CE3B2), Color(0xFF3B82F6)),
+                    title = "Quick Settings tile",
+                    subtitle = "Notification panel se seedha Kaya Voice kholo",
+                    onClick = {
+                        KayaShortcuts.requestAddTile(context) { message ->
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
+                KayaSettingRow(
+                    icon = Icons.Outlined.Home,
+                    iconColors = listOf(Color(0xFF5FD7FF), Color(0xFF7C6BFF)),
+                    title = "Home screen widget",
+                    subtitle = "Ek tap me \"Ask Kaya\" voice",
+                    onClick = {
+                        KayaShortcuts.requestPinWidget(context) { message ->
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 )
                 KayaSettingRow(
                     icon = Icons.Outlined.Lock,
