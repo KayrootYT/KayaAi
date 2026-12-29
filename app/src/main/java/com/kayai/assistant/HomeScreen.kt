@@ -224,7 +224,7 @@ internal fun HomeScreen(
                                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                                 showHud = false,
                                 showCaption = false,
-                                onTap = { openVoice() }
+                                interactive = false
                             )
                         } else {
                             KayaHologramAvatar(

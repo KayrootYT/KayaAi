@@ -162,9 +162,10 @@ internal fun KayaApexAvatar(
         }
     }
 
-    val tapModifier = if (interactive && onTap != null) {
-        Modifier.pointerInput(onTap) {
-            detectTapGestures(onTap = { onTap() })
+    val latestOnTap by rememberUpdatedState(onTap)
+    val tapModifier = if (interactive) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(onTap = { latestOnTap?.invoke() })
         }
     } else {
         Modifier

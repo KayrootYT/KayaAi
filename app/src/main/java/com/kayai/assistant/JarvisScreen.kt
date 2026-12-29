@@ -372,7 +372,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         subtitle = if (state == KayaVoiceState.SPEAKING) reply else "",
                         showHud = false,
                         showCaption = false,
-                        onTap = { toggleMic() }
+                        interactive = false
                     )
                 } else {
                     KayaHologramAvatar(
