@@ -56,6 +56,7 @@ data class KayaPersonaState(
  */
 object KayaPersonaTracker {
     private const val PREFS = "kayai_persona_state"
+    private const val PROGRESS_FALLBACK = "Abhi iska actual result verify nahi ho paya."
 
     @Synchronized
     fun adjust(context: Context, userText: String, modelStyle: KayAiSpeechStyle): KayAiSpeechStyle {
@@ -159,6 +160,9 @@ object KayaPersonaTracker {
     /** Removes status narration so only a completed answer reaches the user. */
     fun sanitizeProgress(text: String): String {
         val progress = listOf(
+            "ruko", "ruk jao", "ruk ja", "ek minute", "wait",
+            "abhi batati hoon", "abhi batata hoon", "abhi batati hun", "abhi batata hun",
+            "abhi bataungi", "abhi bataunga",
             "bata rahi hoon", "bata raha hoon", "bata rahi hun", "bata raha hun",
             "dekh rahi hoon", "dekh raha hoon", "dekh rahi hun", "dekh raha hun",
             "search kar rahi", "search kar raha", "check kar rahi", "check kar raha",
@@ -183,6 +187,13 @@ object KayaPersonaTracker {
                 }
             }
             .joinToString(" ").trim()
-        return sanitized.ifBlank { "Abhi iska actual result verify nahi ho paya." }
+        return sanitized.ifBlank { PROGRESS_FALLBACK }
+    }
+
+    /** True when the provider only acknowledged the request instead of answering it. */
+    fun isProgressOnly(text: String): Boolean {
+        val original = KayAiEmotionEngine.stripLeadingTag(text.trim())
+        return original.isNotEmpty() && original != PROGRESS_FALLBACK &&
+            sanitizeProgress(original) == PROGRESS_FALLBACK
     }
 }

@@ -234,9 +234,30 @@ object FeatureAiService {
         }
         val startedAt = System.currentTimeMillis()
         return try {
-            val result = callProvider(provider, key, preferences, boundedHistory, webSearch = research)
-            val answer = result.trim().takeIf { it.isNotBlank() }
+            val firstResponse = callProvider(provider, key, preferences, boundedHistory, webSearch = research)
+            var answer = firstResponse.trim().takeIf { it.isNotBlank() }
                 ?: throw IllegalStateException("The selected AI provider returned an empty response.")
+
+            // Some models answer a live voice request with only a filler such as
+            // "Ruko, abhi batati hoon" and never provide the requested result.
+            // Ask once more for the actual answer before returning anything to TTS.
+            if (KayaPersonaTracker.isProgressOnly(answer)) {
+                val retryHistory = boundedHistory.toMutableList().apply {
+                    add(
+                        GeminiTurn(
+                            "user",
+                            "Your previous response only acknowledged the request. Do the actual task now and give the completed answer. Do not say 'wait', 'one moment', 'let me check', or any other progress update. If current information cannot be verified from the supplied context, clearly say so."
+                        )
+                    )
+                }
+                val retryResponse = callProvider(provider, key, preferences, retryHistory, webSearch = research)
+                answer = retryResponse.trim().takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("The selected AI provider returned an empty response after retry.")
+                if (KayaPersonaTracker.isProgressOnly(answer)) {
+                    throw IllegalStateException("AI provider returned only a progress message twice; no completed answer was received.")
+                }
+            }
+
             runtime.record(provider.id, plan, startedAt, success = true)
             answer to webResults
         } catch (cancelled: CancellationException) {
