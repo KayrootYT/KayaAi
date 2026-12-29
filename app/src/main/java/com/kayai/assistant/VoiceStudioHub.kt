@@ -110,7 +110,8 @@ private enum class StudioTab(val key: String, val title: String, val icon: Image
     TRAINING_DATA("language", "Language Training", Icons.Outlined.Mic),
     DATASET("dataset", "My Dataset", Icons.Outlined.Folder),
     TRAIN("train", "Training Center", Icons.Outlined.ModelTraining),
-    ONLINE_MODELS("online-models", "Online AI Models", Icons.Outlined.Cloud),
+    ONLINE_MODELS("online-models", "Online Voice", Icons.Outlined.Cloud),
+    OFFLINE_MODELS("offline-models", "Offline Voice", Icons.Outlined.Memory),
     MODELS("models", "Kaya Models", Icons.Outlined.Memory),
     PERSONALITY("personality", "Voice Personality", Icons.Outlined.RecordVoiceOver),
     STORAGE("storage", "Settings & Storage", Icons.Outlined.Storage)
@@ -242,7 +243,8 @@ internal fun VoiceStudioHub(initialTab: String = "overview") {
                 onOpenTraining = { activeTab = StudioTab.TRAIN },
                 onOpenDataset = { activeTab = StudioTab.DATASET }
             )
-            StudioTab.ONLINE_MODELS -> OnlineAiModelsTab()
+            StudioTab.ONLINE_MODELS -> OnlineVoiceModelsTab()
+            StudioTab.OFFLINE_MODELS -> OfflineVoiceModelsTab()
             StudioTab.PERSONALITY -> VoicePersonalityTab(store = store, labeledCount = samples.count { it.transcript.isNotBlank() })
             StudioTab.STORAGE -> VoiceStorageSettingsTab(
                 store = store,
@@ -1827,7 +1829,7 @@ internal fun formatSize(bytes: Long): String = when {
 
 
 @Composable
-private fun OnlineAiModelsTab() {
+private fun OnlineVoiceModelsTab() {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -1838,14 +1840,21 @@ private fun OnlineAiModelsTab() {
             when (com.kayai.assistant.voice.KayaSttBackend.read(context)) {
                 com.kayai.assistant.voice.KayaSttBackend.KAYA_API -> "kaya_api"
                 com.kayai.assistant.voice.KayaSttBackend.CLOUD -> "gemini"
-                com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "whisper"
-                else -> "offline"
+                com.kayai.assistant.voice.KayaSttBackend.WHISPER -> "gemini"
+                else -> "gemini"
             }
         )
     }
     var sttStatus by remember { mutableStateOf<String?>(null) }
     val voicePrefs = remember { context.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, android.content.Context.MODE_PRIVATE) }
-    var selectedTts by remember { mutableStateOf(KayaOwnTtsEngine.resolveBackend(voicePrefs)) }
+    var selectedTts by remember {
+        mutableStateOf(
+            KayaOwnTtsEngine.resolveBackend(voicePrefs).let { backend ->
+                if (backend == KayaOwnTtsEngine.VALUE_DEVICE || backend == KayaOwnTtsEngine.VALUE_OWN) KayaOwnTtsEngine.VALUE_CLOUD
+                else backend
+            }
+        )
+    }
     var ttsEnabled by remember {
         mutableStateOf(KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedTts))
     }
@@ -1855,21 +1864,17 @@ private fun OnlineAiModelsTab() {
     var sarvamKey by remember { mutableStateOf("") }
     var sarvamStatus by remember { mutableStateOf<String?>(null) }
     var sarvamWorking by remember { mutableStateOf(false) }
-    val ownSttUsable = remember {
-        runCatching { com.kayai.assistant.voice.KayaModelStore(context).hasUsableActiveModel() }.getOrDefault(false)
-    }
     var baseUrl by remember { mutableStateOf(prefs.getString("kaya_api_url_draft", "") ?: "") }
     var token by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
 
-    val offlineSttLabel = if (ownSttUsable) "Kaya Offline (Ready)" else "Kaya Offline (Not trained)"
     val ttsBackendLabel = when (selectedTts) {
         KayaOwnTtsEngine.VALUE_DEVICE -> "Phone Voice"
         KayaOwnTtsEngine.VALUE_CLOUD -> "Google Cloud TTS"
         KayaOwnTtsEngine.VALUE_SARVAM -> "Sarvam AI TTS"
         KayaOwnTtsEngine.VALUE_BACKEND -> "Kaya API TTS"
-        else -> "Kaya Own (Experimental)"
+        else -> "Google Cloud TTS"
     }
 
     fun selectTtsBackend(backend: String) {
@@ -1881,40 +1886,14 @@ private fun OnlineAiModelsTab() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp, strong = true) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Online AI Models", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Online Voice Engine", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("1. Sunna (STT)", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Ye sirf aapki awaaz ko text banata hai. Sahi backend chuno: Gemini Cloud, downloadable Whisper Offline (Settings > Voice Model), trained Kaya Offline model, ya Kaya API server.",
+                    "Ye sirf aapki awaaz ko text banata hai. Online choices: Gemini Transcribe Live (Cloud) ya Kaya API server. Offline models ke liye alag Offline Voice tab hai.",
                     color = colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    GlassPill(label = offlineSttLabel, accent = colors.primary, active = selectedStt == "offline", onClick = {
-                        if (!ownSttUsable) {
-                            sttStatus = "Kaya Offline model trained + active nahi hai. Pehle Training Center mein train karke My Models mein Activate karo."
-                        } else {
-                            selectedStt = "offline"
-                            com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.OWN)
-                            sttStatus = "Kaya Offline selected — trained model active hai."
-                        }
-                    })
-                    GlassPill(label = "Whisper Offline (Voice Model)", accent = colors.tertiary, active = selectedStt == "whisper", onClick = {
-                        val manager = com.kayai.assistant.voice.KayaWhisperModelManager.get(context)
-                        selectedStt = "whisper"
-                        com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.WHISPER)
-                        sttStatus = when (manager.state.value) {
-                            is com.kayai.assistant.voice.VoiceModelState.Active ->
-                                "Whisper Offline (Voice Model) selected — on-device Hindi/Hinglish recognition."
-                            is com.kayai.assistant.voice.VoiceModelState.Downloading ->
-                                "Whisper Offline selected. Download chal raha hai — complete hone par Settings > Voice Model mein Apply karo."
-                            is com.kayai.assistant.voice.VoiceModelState.Downloaded ->
-                                "Whisper Offline selected. Ab Settings > Voice Model mein Apply dabao."
-                            is com.kayai.assistant.voice.VoiceModelState.Loading ->
-                                "Whisper Offline selected. Model load ho raha hai, thoda wait karo."
-                            else ->
-                                "Whisper Offline selected. Pehle Settings > Voice Model se Whisper Tiny download karke Apply karo."
-                        }
-                    })
                     GlassPill(label = "Gemini Transcribe Live (Cloud)", accent = colors.primary, active = selectedStt == "gemini", onClick = {
                         selectedStt = "gemini"
                         com.kayai.assistant.voice.KayaSttBackend.write(context, com.kayai.assistant.voice.KayaSttBackend.CLOUD)
@@ -1935,10 +1914,6 @@ private fun OnlineAiModelsTab() {
                     style = MaterialTheme.typography.bodySmall
                 )
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    GlassPill(label = "Phone Voice (Installed)", accent = colors.primary, active = selectedTts == KayaOwnTtsEngine.VALUE_DEVICE, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_DEVICE)
-                        ttsStatus = "Phone Voice (installed speech engine) selected."
-                    })
                     GlassPill(label = "Google Cloud TTS (Gemini)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_CLOUD, onClick = {
                         selectTtsBackend(KayaOwnTtsEngine.VALUE_CLOUD)
                         ttsStatus = if (hasGeminiKey) "Google Cloud TTS selected." else "Google Cloud selected; pehle Settings mein Gemini API key save karo."
@@ -1950,10 +1925,6 @@ private fun OnlineAiModelsTab() {
                     GlassPill(label = "Kaya API TTS (Server)", accent = colors.secondary, active = selectedTts == KayaOwnTtsEngine.VALUE_BACKEND, onClick = {
                         selectTtsBackend(KayaOwnTtsEngine.VALUE_BACKEND)
                         ttsStatus = "Kaya API TTS selected — neeche backend connection aur tts_ready check karo."
-                    })
-                    GlassPill(label = "Kaya Own (Experimental)", accent = colors.tertiary, active = selectedTts == KayaOwnTtsEngine.VALUE_OWN, onClick = {
-                        selectTtsBackend(KayaOwnTtsEngine.VALUE_OWN)
-                        ttsStatus = "Kaya Own experimental engine selected."
                     })
                 }
                 Row(

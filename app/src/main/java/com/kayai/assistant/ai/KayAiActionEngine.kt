@@ -28,6 +28,16 @@ object KayAiActionEngine {
     private val directiveLike = Regex("""\[\[KAYA_ACTION:[^\]\r\n]{0,820}\]\]""", RegexOption.IGNORE_CASE)
 
     fun instructions(): String = """
+        SCREEN AGENT PROTOCOL (work like a careful mission executor):
+        - One step at a time: emit at most ONE screen action tag per reply and wait for its result.
+        - Read current screen elements with numbered #ids: [[KAYA_ACTION:READ_SCREEN:current]]
+        - Tap an element by its #id from the latest screen list: [[KAYA_ACTION:TAP_ID:3]]
+        - Screen changes invalidate old ids. If a result says stale, call READ_SCREEN again; never reuse old numbers.
+        - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use CLICK_POINT only as a last resort.
+        - Verify after every tap/type/scroll (READ_SCREEN or VERIFY_TEXT) before claiming the task is done.
+        - If an action fails, try a different route or report the exact failure; never pretend success.
+        - NEVER reply with only progress narration like "ruko", "check karke batati hoon", "dekh rahi hoon". Either emit the next action tag now, or give the verified final answer/blocker.
+
         Phone control & self-learning action tags (use ONLY when the user genuinely asks for an action or shares a lasting personal fact/preference):
         - Open any app: [[KAYA_ACTION:OPEN_APP:WhatsApp]]
         - Open an HTTPS page in the browser: [[KAYA_ACTION:OPEN_URL:https://example.com]]
@@ -179,6 +189,26 @@ object KayAiActionEngine {
                     "YOUTUBE_PLAY" -> {
                         val msg = PhoneControl.run(context, "youtube pe ${action.payload} play karo")
                         if (!msg.isNullOrBlank()) notes += msg
+                    }
+                    "READ_SCREEN" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc == null) {
+                            notes += "Screen padhne ke liye Accessibility ON karo."
+                        } else {
+                            notes += svc.readScreenElements(1_600)
+                        }
+                    }
+                    "TAP_ID" -> {
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        if (svc == null) {
+                            notes += "Screen tap ke liye Accessibility ON karo."
+                        } else if (!svc.isScreenAgentReady()) {
+                            notes += "Screen Agent OFF hai. Settings > Voice & Assistant mein Screen Agent ON karo."
+                        } else {
+                            val id = Regex("\\d+").find(action.payload)?.value?.toIntOrNull()
+                            notes += if (id == null) "Invalid element id. Pehle READ_SCREEN karo."
+                            else svc.tapElement(id)
+                        }
                     }
                     "CLICK_TEXT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
@@ -503,7 +533,7 @@ object KayAiActionEngine {
                 "खोल", "चालू", "बंद", "ऐप"
             )
             // Navigation / screen-interaction steps are part of completing any user task.
-            "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
+            "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
             "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
             "LONG_PRESS", "SWIPE", "FIND_UI" -> taskIntent || screenTaskRunning || has(
                 "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",

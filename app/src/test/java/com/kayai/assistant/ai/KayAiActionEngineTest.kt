@@ -241,6 +241,18 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesMayaStyleNumberedElementActions() {
+        val read = KayAiActionEngine.parse("Pehle screen padhti hoon. [[KAYA_ACTION:READ_SCREEN:current]]")
+        assertEquals("Pehle screen padhti hoon.", read.text)
+        assertEquals("READ_SCREEN", read.actions.single().type)
+        assertEquals("current", read.actions.single().payload)
+
+        val tap = KayAiActionEngine.parse("Ab button dabati hoon. [[KAYA_ACTION:TAP_ID:3]]")
+        assertEquals("TAP_ID", tap.actions.single().type)
+        assertEquals("3", tap.actions.single().payload)
+    }
+
+    @Test
     fun recognizesHindiAndHinglishStopPhrasesWithoutSubstringFalsePositives() {
         listOf("ruko zara", "ruk jao", "band kar do", "कृपया रुक जाओ", "बंद करो", "cancel kar do")
             .forEach { assertTrue("Expected stop phrase: $it", KayaAgentLoop.isInterruptCommand(it)) }

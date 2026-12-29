@@ -21,8 +21,29 @@ import android.view.accessibility.AccessibilityNodeInfo
  * - Always controlled by the user in Android Accessibility Settings & Kaya Settings.
  */
 class KayAiAccessibilityService : AccessibilityService() {
+    /** A single visible screen control/text with a stable id valid only for the last read snapshot. */
+    data class ScreenElement(
+        val id: Int,
+        val packageName: String,
+        val text: String,
+        val description: String,
+        val className: String,
+        val clickable: Boolean,
+        val editable: Boolean,
+        val scrollable: Boolean,
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+    ) {
+        fun labelPreview(): String = (text.ifBlank { description }).take(70)
+    }
+
     private val cursorHandler = Handler(Looper.getMainLooper())
     private var actionCursor: View? = null
+    @Volatile private var screenElements: List<ScreenElement> = emptyList()
+    @Volatile private var screenGeneration: Int = 0
+    @Volatile private var screenStale: Boolean = true
     @Volatile var currentPackageName: String = ""
         private set
     @Volatile var currentClassName: String = ""
@@ -35,9 +56,130 @@ class KayAiAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.toString()?.takeIf { it.isNotBlank() }?.let { currentPackageName = it }
-            event.className?.toString()?.takeIf { it.isNotBlank() }?.let { currentClassName = it }
+            val pkg = event.packageName?.toString().orEmpty()
+            val ignored = pkg.isBlank() || pkg == packageName ||
+                pkg == "com.android.systemui" || pkg.contains("inputmethod", ignoreCase = true) ||
+                pkg.endsWith(".ime", ignoreCase = true)
+            if (!ignored) {
+                currentPackageName = pkg
+                event.className?.toString()?.takeIf { it.isNotBlank() }?.let { currentClassName = it }
+                // Any real window change invalidates old element ids; the agent must re-read.
+                if (!screenStale) {
+                    screenStale = true
+                    screenElements = emptyList()
+                }
+            }
         }
+    }
+
+    /**
+     * Reads the current screen as a numbered element list. Each element gets a `#N` handle
+     * that [tapElement] resolves; handles go stale as soon as the window changes, exactly
+     * like Maya's read_screen_elements / tap_element(id=N) protocol. Password fields are skipped.
+     */
+    fun readScreenElements(maxChars: Int = 1400): String {
+        if (!screenAwarenessAllowed()) return "Screen awareness OFF hai."
+        val root = rootInActiveWindow ?: return "Current screen read nahi ho paya."
+        val pkg = root.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        if (pkg.isBlank() || isSensitivePackage(pkg)) return "Screen hidden for privacy."
+        val appLabel = runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(pkg)
+
+        val collected = mutableListOf<ScreenElement>()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 14 || collected.size >= 48) return
+            if (!node.isVisibleToUser) return
+            if (node.isPassword) return // never expose password fields
+            val bounds = Rect()
+            runCatching { node.getBoundsInScreen(bounds) }
+            val hasArea = bounds.width() > 0 && bounds.height() > 0
+            val rawText = node.text?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
+            val rawDesc = node.contentDescription?.toString().orEmpty().replace(Regex("\\s+"), " ").trim()
+            val label = redactSensitive(rawText.ifBlank { rawDesc })
+            val isClickable = node.isClickable || node.isEditable ||
+                node.className?.toString()?.contains("Button", ignoreCase = true) == true
+            val interesting = hasArea && (label.length in 1..120 || node.isEditable)
+            if (interesting && label.length <= 120) {
+                collected += ScreenElement(
+                    id = collected.size + 1,
+                    packageName = pkg,
+                    text = redactSensitive(rawText.take(120)),
+                    description = redactSensitive(rawDesc.take(120)),
+                    className = node.className?.toString().orEmpty(),
+                    clickable = isClickable,
+                    editable = node.isEditable,
+                    scrollable = node.isScrollable,
+                    left = bounds.left,
+                    top = bounds.top,
+                    right = bounds.right,
+                    bottom = bounds.bottom,
+                )
+            }
+            for (i in 0 until node.childCount) {
+                if (collected.size >= 48) break
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        runCatching { walk(root, 0) }
+        screenElements = collected
+        screenGeneration++
+        screenStale = false
+        if (collected.isEmpty()) {
+            return "Screen#$screenGeneration Open app: $appLabel ($pkg)\nKoi labelled element nahi mila; CAPTURE_AND_ANALYZE use karo."
+        }
+        val lines = mutableListOf("Screen#$screenGeneration Open app: $appLabel ($pkg)")
+        var used = lines[0].length
+        for (el in collected) {
+            val type = when {
+                el.editable -> "input"
+                el.clickable -> "button"
+                el.scrollable -> "scroll"
+                else -> "text"
+            }
+            val tapTag = if (el.clickable || el.editable) " [tap]" else ""
+            val label = if (el.text.isNotBlank()) "\"${el.text.take(70)}\"" else "(icon) \"${el.description.take(70)}\""
+            val cx = (el.left + el.right) / 2
+            val cy = (el.top + el.bottom) / 2
+            val line = "#${el.id} [$type]$tapTag $label @$cx,$cy"
+            if (used + line.length + 1 > maxChars && lines.size > 1) break
+            lines += line
+            used += line.length + 1
+        }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Taps the element with the given `#id` from the most recent [readScreenElements] call.
+     * Refuses stale ids instead of guessing a wrong control.
+     */
+    fun tapElement(id: Int): String {
+        if (!screenAwarenessAllowed() || !automationAllowed()) return "Screen Agent OFF hai."
+        val element = screenElements.firstOrNull { it.id == id }
+            ?: return "Element #$id nahi mila. Pehle READ_SCREEN karo."
+        if (screenStale) return "Screen badal gayi; #$id purana ho gaya. Naya READ_SCREEN karo."
+        val root = rootInActiveWindow ?: return "Current screen read nahi hua."
+        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return "Sensitive app par tap blocked hai."
+        val wantedBounds = Rect(element.left, element.top, element.right, element.bottom)
+        val node = runCatching {
+            findVisibleNode(root) { n ->
+                val r = Rect()
+                n.getBoundsInScreen(r)
+                if (r != wantedBounds) return@findVisibleNode false
+                val label = (n.text?.toString().orEmpty().trim() + " " + n.contentDescription?.toString().orEmpty().trim())
+                (element.text.isBlank() && element.description.isBlank()) ||
+                    label.contains(element.text.take(40), ignoreCase = true) ||
+                    (element.description.isNotBlank() && label.contains(element.description.take(40), ignoreCase = true))
+            }
+        }.getOrNull()
+        if (node != null && clickNodeOrParent(node)) {
+            return "Tapped #$id: ${element.labelPreview()}"
+        }
+        val cx = (element.left + element.right) / 2
+        val cy = (element.top + element.bottom) / 2
+        return if (tapAt(cx, cy)) "Tapped #$id at $cx,$cy: ${element.labelPreview()}"
+        else "Tap #$id fail hua."
     }
 
     override fun onInterrupt() {}
@@ -492,6 +634,9 @@ class KayAiAccessibilityService : AccessibilityService() {
     }
 
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+        val bounds = Rect()
+        runCatching { node.getBoundsInScreen(bounds) }
+        if (!bounds.isEmpty) showActionCursor(bounds.centerX(), bounds.centerY())
         var target: AccessibilityNodeInfo? = node
         var hops = 0
         while (target != null && !target.isClickable && hops < 8) {
@@ -502,10 +647,7 @@ class KayAiAccessibilityService : AccessibilityService() {
             return true
         }
         // Fallback: tap center of node bounds with a quick gesture.
-        val bounds = Rect()
-        node.getBoundsInScreen(bounds)
         if (bounds.isEmpty) return false
-        showActionCursor(bounds.centerX(), bounds.centerY())
         val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         return runCatching {

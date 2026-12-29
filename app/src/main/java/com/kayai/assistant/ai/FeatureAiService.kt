@@ -182,38 +182,85 @@ object FeatureAiService {
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
         coroutineContext.ensureActive()
         val agentStartedAt = System.currentTimeMillis()
-        var agentCycle = 1
         if (actionParsed.actions.isNotEmpty()) onProgress("Phone action chala rahi hoon…")
         var actionNotes = KayAiActionEngine.executeAll(
             appContext, actionParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
         )
         val skillGatePending = activeSkill != null &&
             KayaSkillConfirmationGate.pendingFor(cleanInput, activeSkill.id) != null
-        while (
-            !skillGatePending &&
-            KayaScreenTaskState.snapshot().status == "Running" &&
-            KayaAgentLoop.shouldContinue(agentCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
-        ) {
-            agentCycle++
-            coroutineContext.ensureActive()
-            // One more bounded replan cycle: the current screen snapshot is included in
-            // buildSystemContext on the next provider call. This loop never bypasses confirmation.
-            val screenNow = runCatching {
-                com.kayai.assistant.KayAiAccessibilityService.instance?.captureScreenContext(1_100).orEmpty()
-            }.getOrDefault("")
-            if (screenNow.isBlank()) break
-            val replanHistory = requestHistory + GeminiTurn("user", "Continue this screen task only: $cleanInput. Current screen: $screenNow")
-            onProgress("Agli screen step chal rahi hoon…")
-            val replanRaw = generateConversationResponseWithSources(appContext, replanHistory, onProgress).first
-            val replanParsed = KayAiActionEngine.parse(replanRaw)
-            if (replanParsed.actions.isEmpty()) break
-            actionNotes = actionNotes + KayAiActionEngine.executeAll(
-                appContext, replanParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
-            )
+        val screenActionTypes = setOf(
+            "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
+            "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
+            "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
+            "LONG_PRESS", "SWIPE", "FIND_UI"
+        )
+        val firstHadScreenActions = actionParsed.actions.any { it.type in screenActionTypes }
+        var lastModelText = actionParsed.text.trim()
+        // Maya-style mission loop: a reply that only promises to check ("ruko/check karke
+        // batati hoon") must not end the turn. Enter the tool loop and force the brain to
+        // either call the next action or give a verified answer.
+        val promisedOnly = actionParsed.actions.isEmpty() && KayaPersonaTracker.isProgressOnly(lastModelText)
+        val needsMission = !skillGatePending && (firstHadScreenActions || promisedOnly)
+        if (needsMission) {
+            if (promisedOnly) {
+                KayaScreenTaskState.start(cleanInput, 1)
+                actionNotes = actionNotes + "Pichhla reply sirf progress narration tha; koi tool/action nahi chala."
+            }
+            val webContextForMission = if (webSources.isNotEmpty()) {
+                KayaWebSearch.formatForBrain(webSources).take(2_500)
+            } else ""
+            var missionCycle = 0
+            var progressCorrected = false
+            while (
+                !skillGatePending &&
+                KayaAgentLoop.shouldContinue(missionCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
+            ) {
+                missionCycle++
+                coroutineContext.ensureActive()
+                val screenSnapshot = runCatching {
+                    com.kayai.assistant.KayAiAccessibilityService.instance?.readScreenElements(1_500).orEmpty()
+                }.getOrDefault("")
+                val missionPrompt = buildMissionPrompt(
+                    userRequest = cleanInput,
+                    notes = actionNotes,
+                    screenSnapshot = screenSnapshot,
+                    extraContext = webContextForMission,
+                    lastReplyWasProgressOnly = lastModelText.isNotBlank() && KayaPersonaTracker.isProgressOnly(lastModelText),
+                )
+                onProgress("Agli screen step chal rahi hoon…")
+                val stepRaw = try {
+                    generateMissionStep(appContext, cleanInput, missionPrompt, activeSkill)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    actionNotes = actionNotes + "Replan fail: ${failure.message?.take(160) ?: "provider busy"}"
+                    break
+                }
+                val stepParsed = KayAiActionEngine.parse(stepRaw)
+                val stepText = stepParsed.text.trim()
+                if (stepParsed.actions.isEmpty()) {
+                    if (KayaPersonaTracker.isProgressOnly(stepText) && !progressCorrected) {
+                        // One explicit corrective round before giving up on this model turn.
+                        progressCorrected = true
+                        lastModelText = stepText
+                        continue
+                    }
+                    lastModelText = stepText
+                    break
+                }
+                actionNotes = actionNotes + KayAiActionEngine.executeAll(
+                    appContext, stepParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
+                )
+                lastModelText = stepText
+                if (KayaScreenTaskState.snapshot().status != "Running") break
+            }
         }
         val loopStatus = KayaScreenTaskState.snapshot()
         if (loopStatus.status == "Running") {
-            val failed = actionNotes.any { it.contains("fail", ignoreCase = true) || it.contains("nahi mila", ignoreCase = true) }
+            val failed = actionNotes.any {
+                it.contains("fail", ignoreCase = true) || it.contains("nahi mila", ignoreCase = true) ||
+                    it.contains("nahi ho paya", ignoreCase = true) || it.contains("blocked", ignoreCase = true)
+            }
             KayaScreenTaskState.finish(!failed)
             KayaScreenTaskState.persist(appContext)
         }
@@ -223,7 +270,10 @@ object FeatureAiService {
         var candidateText = if (skillGatePending && activeSkill != null) {
             "Skill '${activeSkill.name}' ko call, message, email ya delete jaisa step karna hai. " +
                 "Pehle confirm karo — \"haan\" bolo to main aage badhun, ya \"cancel\" bolo."
-        } else KayaPersonaTracker.sanitizeForbidden(emotionParsed.text)
+        } else KayaPersonaTracker.sanitizeForbidden(
+            if (needsMission) KayAiEmotionEngine.interpret(lastModelText).text else emotionParsed.text
+        )
+        val replanFailed = actionNotes.any { it.startsWith("Replan fail", ignoreCase = true) }
         // Tool-using agent loop: after real phone actions run, feed the observations
         // back to the model so the user gets a completed final answer, not "wait".
         val hasProblemNotes = actionNotes.any { note ->
@@ -231,7 +281,7 @@ object FeatureAiService {
             lower.contains("nahi") || lower.contains("fail") || lower.contains("blocked") ||
                 lower.contains("off hai") || lower.contains("safe/clear") || lower.contains("invalid")
         }
-        if (actionNotes.isNotEmpty() &&
+        if (!replanFailed && actionNotes.isNotEmpty() &&
             (candidateText.isBlank() || KayaPersonaTracker.isProgressOnly(candidateText) || hasProblemNotes)
         ) {
             onProgress("Final answer taiyaar kar rahi hoon…")
@@ -245,6 +295,8 @@ object FeatureAiService {
         val strippedCandidate = KayaPersonaTracker.stripProgress(candidateText)
         val baseText = if (strippedCandidate.isNotBlank()) {
             strippedCandidate
+        } else if (replanFailed) {
+            "Abhi AI provider busy hai ya jawab nahi de paya. Thodi der baad phir try karo."
         } else if (actionNotes.isNotEmpty()) {
             actionNotes.joinToString(". ").take(1_200)
         } else {
@@ -403,6 +455,79 @@ object FeatureAiService {
             ?: throw IllegalStateException("The selected AI provider returned an empty response.")
     }
 
+    /** Builds the Maya-style mission prompt with tool results + fresh screen element #ids. */
+    private fun buildMissionPrompt(
+        userRequest: String,
+        notes: List<String>,
+        screenSnapshot: String,
+        extraContext: String,
+        lastReplyWasProgressOnly: Boolean
+    ): String {
+        val boundedNotes = notes.map { it.trim() }.filter { it.isNotBlank() }.takeLast(10).joinToString("\n") { note ->
+            "- " + if (note.length > 900) note.take(900) + "…" else note
+        }.ifBlank { "- (abhi koi action nahi chala)" }
+        return buildString {
+            appendLine("MISSION LOOP — User request: \"$userRequest\"")
+            if (lastReplyWasProgressOnly) {
+                appendLine("Notice: your previous reply was only a promise to check, with NO action and NO real result. Do not repeat it. Either emit the next action tag now, or give the verified answer/blocker.")
+            }
+            if (extraContext.isNotBlank()) {
+                appendLine()
+                appendLine(extraContext)
+            }
+            appendLine()
+            appendLine("What has run so far (oldest first):")
+            appendLine(boundedNotes)
+            appendLine()
+            if (screenSnapshot.isNotBlank()) {
+                appendLine("Current fresh screen (element #ids valid only for this snapshot):")
+                appendLine(screenSnapshot.take(1_600))
+            } else {
+                appendLine("Current screen: (not read yet — call [[KAYA_ACTION:READ_SCREEN:current]] if you need to see it)")
+            }
+            appendLine()
+            appendLine("Reply with EITHER:")
+            appendLine("1) exactly ONE action tag for the next step (e.g. [[KAYA_ACTION:TAP_ID:3]], [[KAYA_ACTION:TYPE_TEXT:...]], [[KAYA_ACTION:READ_SCREEN:current]], [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [[KAYA_ACTION:BROWSER_SEARCH:...]], [[KAYA_ACTION:OPEN_APP:...]], [[KAYA_ACTION:WAIT:1500]], [[KAYA_ACTION:VERIFY_TEXT:...]], [[KAYA_ACTION:CAPTURE_AND_ANALYZE:<question>]]), or")
+            appendLine("2) the final verified answer for the user in simple Hinglish, once the result is actually confirmed.")
+            append("Rules: never reply with only 'ruko/check karke batati hoon'. Act now or state the verified result or exact blocker. Verify before claiming success. Final payment/booking/order/login/CAPTCHA needs explicit user confirmation via CONFIRM_ACTION.")
+        }
+    }
+
+    /** Calls the brain with the mission state; reuses the same provider/context as normal chat. */
+    private suspend fun generateMissionStep(
+        appContext: Context,
+        userRequest: String,
+        mission: String,
+        activeSkill: com.kayai.assistant.data.KayaSkillEntity?
+    ): String {
+        val preferences = appContext.getSharedPreferences("kayai_ai_settings", Context.MODE_PRIVATE)
+        val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
+        val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
+        val key = SecureSecretStore(appContext).get(secretName)
+            ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
+        val startedAt = System.currentTimeMillis()
+        val plan = KayAiAgentPlanner.plan(userRequest)
+        val runtime = KayAiAgentRuntime(appContext)
+        val brainContext = runtime.buildSystemContext(userRequest, activeSkill)
+        val history = listOf(
+            GeminiTurn("user", "$brainContext\n\nUser request: $userRequest"),
+            GeminiTurn("model", "Theek hai. Main step-by-step karungi, har action ka result verify karungi, aur progress narration ke bajaye seedha action ya verified jawab dungi."),
+            GeminiTurn("user", mission),
+        )
+        return try {
+            val result = callProvider(provider, key, preferences, history, webSearch = false)
+            val answer = result.trim().takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("The selected AI provider returned an empty response.")
+            runtime.record(provider.id, plan, startedAt, success = true)
+            answer
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            runtime.record(provider.id, plan, startedAt, success = false)
+            throw error
+        }
+    }
+
     /** After real tool/action results, ask the brain for a short completed final answer. */
     private suspend fun completeWithObservation(
         appContext: Context,
@@ -447,20 +572,49 @@ object FeatureAiService {
     ): String {
         val model = preferences.getString("model_id.${provider.id}", provider.defaultModel)
             ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
-        suspend fun request(): String = if (provider == AiProvider.GEMINI) {
-            GeminiClient(key, model, webSearch).generate(turns)
+        suspend fun request(useModel: String = model): String = if (provider == AiProvider.GEMINI) {
+            GeminiClient(key, useModel, webSearch).generate(turns)
         } else {
-            ProviderApiClient(provider, key, model).generate(turns)
+            ProviderApiClient(provider, key, useModel).generate(turns)
         }
         return try {
-            request()
+            try {
+                request()
+            } catch (_: java.io.IOException) {
+                // One automatic retry for transient network drops/timeouts, never for auth/HTTP errors.
+                kotlinx.coroutines.delay(700L)
+                request()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: java.io.IOException) {
-            // One automatic retry for transient network drops/timeouts, never for auth/HTTP errors.
-            kotlinx.coroutines.delay(700L)
-            request()
+        } catch (failure: Throwable) {
+            if (provider != AiProvider.GEMINI || !isTransientProviderFailure(failure)) throw failure
+            // One busy Gemini model must not silence the whole voice turn. Try a short
+            // list of alternate Gemini models, then let the caller show a friendly error.
+            val alternatives = listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite")
+                .filter { it != model }
+            var lastFailure: Throwable = failure
+            for (alternative in alternatives) {
+                try {
+                    return request(alternative)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (next: Throwable) {
+                    lastFailure = next
+                    if (!isTransientProviderFailure(next)) break
+                }
+            }
+            throw lastFailure
         }
+    }
+
+    private fun isTransientProviderFailure(failure: Throwable): Boolean {
+        val message = failure.message?.lowercase().orEmpty()
+        return message.contains("503") || message.contains("429") || message.contains("high demand") ||
+            message.contains("overloaded") || message.contains("unavailable") ||
+            message.contains("timed out") || message.contains("timeout") ||
+            message.contains("connection") || message.contains("network") ||
+            message.contains("failed (http 5") || message.contains("failed (http 429")
     }
 
     private const val MAX_PROGRESS_RETRIES = 2
