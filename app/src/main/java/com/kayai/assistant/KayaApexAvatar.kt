@@ -178,7 +178,7 @@ internal fun KayaApexAvatar(
             val unit = min(w, h)
             val tall = h > w * 1.15f
             val cx = w / 2f
-            val baseY = if (tall) h * 0.43f else h * 0.5f
+            val baseY = if (tall) h * 0.35f else h * 0.5f
             val t = time.floatValue
             val asm = assembly.floatValue.coerceIn(0f, 1f)
             val lvl = smoothLevel.floatValue.coerceIn(0f, 1f)
@@ -384,8 +384,8 @@ private fun DrawScope.drawApexScene(
         cubicTo(sx(0.078f), sy(-0.005f), sx(0.064f), sy(-0.03f), sx(0.062f), sy(-0.065f))
         cubicTo(sx(0.060f), sy(-0.10f), sx(0.10f), sy(-0.125f), sx(0.17f), sy(-0.16f))
         cubicTo(sx(0.28f), sy(-0.21f), sx(0.36f), sy(-0.31f), sx(0.36f), sy(-0.46f))
-        lineTo(sx(0.36f), sy(-0.80f))
-        lineTo(sx(-0.36f), sy(-0.80f))
+        lineTo(sx(0.36f), sy(-1.60f))
+        lineTo(sx(-0.36f), sy(-1.60f))
         lineTo(sx(-0.36f), sy(-0.46f))
         cubicTo(sx(-0.36f), sy(-0.31f), sx(-0.28f), sy(-0.21f), sx(-0.17f), sy(-0.16f))
         cubicTo(sx(-0.10f), sy(-0.125f), sx(-0.06f), sy(-0.10f), sx(-0.062f), sy(-0.065f))
@@ -405,7 +405,7 @@ private fun DrawScope.drawApexScene(
                 Color(0xFF030B1D).copy(alpha = 0.46f * reveal),
             ),
             startY = sy(0.32f),
-            endY = sy(-0.80f),
+            endY = sy(-1.40f),
         ),
         style = androidx.compose.ui.graphics.drawscope.Fill,
     )
