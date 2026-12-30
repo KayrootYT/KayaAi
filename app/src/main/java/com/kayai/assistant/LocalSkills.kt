@@ -2,6 +2,7 @@ package com.kayai.assistant
 
 import android.content.Context
 import com.kayai.assistant.data.KayaParsedSkill
+import com.kayai.assistant.data.KayaSkillDao
 import com.kayai.assistant.data.KayaSkillDatabase
 import com.kayai.assistant.data.KayaSkillEntity
 import com.kayai.assistant.data.KayaSkillMatcher
@@ -9,6 +10,8 @@ import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.notifications.NotificationEventStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import com.kayai.assistant.security.SecureSecretStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 
 /** On-device skills backed by Room. Also keeps legacy voice/text skill commands working. */
@@ -24,7 +27,40 @@ internal object LocalSkills {
     private const val ROOM_MIGRATION_PREFS = "kayai_skills_room"
     private const val ROOM_MIGRATION_DONE = "migrated_v1"
 
-    private fun dao(context: Context) = KayaSkillDatabase.get(context).skillDao()
+    /**
+     * Every Room call goes through this IO hop so no caller (UI, overlay, AI service)
+     * ever queries the database on the main thread. The public LocalSkills API stays
+     * synchronous for existing background callers; UI screens additionally launch
+     * their work from IO coroutines, so the runBlocking hop is a no-op safety net there.
+     */
+    private val inIoDb = ThreadLocal<Boolean>()
+
+    private fun <T> ioDb(block: () -> T): T =
+        if (inIoDb.get() == true) {
+            block()
+        } else {
+            runBlocking(Dispatchers.IO) {
+                inIoDb.set(true)
+                try {
+                    block()
+                } finally {
+                    inIoDb.remove()
+                }
+            }
+        }
+
+    private fun dao(context: Context): KayaSkillDao {
+        val real = KayaSkillDatabase.get(context).skillDao()
+        return object : KayaSkillDao {
+            override fun getAll(): List<KayaSkillEntity> = ioDb { real.getAll() }
+            override fun findById(id: Long): KayaSkillEntity? = ioDb { real.findById(id) }
+            override fun findByName(name: String): List<KayaSkillEntity> = ioDb { real.findByName(name) }
+            override fun insert(skill: KayaSkillEntity): Long = ioDb { real.insert(skill) }
+            override fun update(skill: KayaSkillEntity): Int = ioDb { real.update(skill) }
+            override fun delete(skill: KayaSkillEntity): Int = ioDb { real.delete(skill) }
+            override fun deleteById(id: Long): Int = ioDb { real.deleteById(id) }
+        }
+    }
 
     /** One-time copy of skills saved in SharedPreferences by older app versions. */
     private fun ensureMigrated(context: Context) {

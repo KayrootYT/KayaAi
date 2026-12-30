@@ -1,22 +1,10 @@
 package com.kayai.assistant.ui
 
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,110 +15,58 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.automirrored.outlined.Chat
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.LifecycleEventEffect
-import com.kayai.assistant.ai.AiProvider
 import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.ai.FeatureAiService
-import com.kayai.assistant.ai.GeminiClient
-import com.kayai.assistant.ai.ProviderApiClient
 import com.kayai.assistant.data.ChatStore
-import com.kayai.assistant.data.KayaParsedSkill
-import com.kayai.assistant.data.KayaSkillEntity
-import com.kayai.assistant.data.KayaSkillFileLoad
-import com.kayai.assistant.data.KayaSkillImporter
-import com.kayai.assistant.data.KayaSkillMarkdown
-import com.kayai.assistant.data.SkillConflictChoice
-import com.kayai.assistant.data.MemoryStore
 import com.kayai.assistant.data.StoredMessage
-import com.kayai.assistant.guardian.VoiceGuardianSettings
 import com.kayai.assistant.security.SecureSecretStore
-import com.kayai.assistant.voice.LegacyVoiceModelCleanup
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import com.kayai.assistant.ui.KayaBottomDock
 import com.kayai.assistant.*
 
 @Composable
@@ -152,13 +88,14 @@ internal fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = nul
         if (cleanPrompt.isEmpty() || busy) return
         draft = ""
         error = null
-        val phoneAction = PhoneActionDispatcher.execute(context, cleanPrompt)
+        activeJob = scope.launch {
+        val phoneAction = withContext(Dispatchers.IO) { PhoneActionDispatcher.execute(context, cleanPrompt) }
         if (phoneAction.handled) {
             if (!phoneAction.speakReply) {
                 val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
                 messages.add(userMessage)
                 store.append(StoredMessage(userMessage.id, cleanPrompt, true, userMessage.id))
-                return
+                return@launch
             }
             val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
             messages.add(userMessage)
@@ -168,11 +105,10 @@ internal fun ChatScreen(secrets: SecureSecretStore, initialPrompt: String? = nul
             val visibleActionText = com.kayai.assistant.ai.KayAiEmotionEngine.stripLeadingTag(actionReply.text)
             messages[messages.lastIndex] = actionReply.copy(text = visibleActionText)
             store.append(StoredMessage(actionReply.id, visibleActionText, false, actionReply.id))
-            return
+            return@launch
         }
         val userMessage = ChatMessage(System.currentTimeMillis(), cleanPrompt, true)
         messages.add(userMessage)
-        activeJob = scope.launch {
             busy = true
             busyStatus = "Soch rahi hoon…"
             try {

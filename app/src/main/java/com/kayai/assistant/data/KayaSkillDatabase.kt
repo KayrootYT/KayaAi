@@ -63,8 +63,8 @@ abstract class KayaSkillDatabase : RoomDatabase() {
                     KayaSkillDatabase::class.java,
                     "kaya_skills.db",
                 )
-                    // Skill rows are tiny and the existing router/UI APIs are synchronous.
-                    .allowMainThreadQueries()
+                    // No allowMainThreadQueries: LocalSkills hops every DAO call to Dispatchers.IO,
+                    // and UI callers load/mutate skills from IO coroutines.
                     .build()
                     .also { instance = it }
             }

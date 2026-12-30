@@ -7,7 +7,9 @@ import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 internal data class KayaConversationReply(
@@ -74,7 +76,7 @@ object FeatureAiService {
                 KayaSkillConfirmationGate.Reply.CONFIRM -> {
                     KayaSkillConfirmationGate.clear()
                     coroutineContext.ensureActive()
-                    val skill = runCatching { LocalSkills.findSkillById(appContext, pendingSkill.skillId) }.getOrNull()
+                    val skill = runCatching { withContext(Dispatchers.IO) { LocalSkills.findSkillById(appContext, pendingSkill.skillId) } }.getOrNull()
                     val notes: List<String>
                     val text: String
                     if (skill == null || !skill.enabled) {
@@ -238,7 +240,7 @@ object FeatureAiService {
         // must never run actions or persist chat turns for an interrupted/stale voice turn.
         coroutineContext.ensureActive()
         val actionParsed = KayAiActionEngine.parse(rawResponse)
-        val activeSkill = runCatching { LocalSkills.matchSkill(appContext, cleanInput) }.getOrNull()
+        val activeSkill = runCatching { withContext(Dispatchers.IO) { LocalSkills.matchSkill(appContext, cleanInput) } }.getOrNull()
         val emotionParsed = KayAiEmotionEngine.interpret(actionParsed.text)
         coroutineContext.ensureActive()
         val agentStartedAt = System.currentTimeMillis()
@@ -439,7 +441,7 @@ object FeatureAiService {
         val latestUserIndex = boundedHistory.indexOfLast { it.role == "user" }
         val runtime = KayAiAgentRuntime(appContext)
         val spokenText = if (latestUserIndex >= 0) boundedHistory[latestUserIndex].text else ""
-        val activeSkill = runCatching { LocalSkills.matchSkill(appContext, spokenText) }.getOrNull()
+        val activeSkill = runCatching { withContext(Dispatchers.IO) { LocalSkills.matchSkill(appContext, spokenText) } }.getOrNull()
         val latestUserText = LocalSkills.expand(appContext, spokenText)
         val previousUserTexts = boundedHistory.dropLast(1).filter { it.role == "user" }.map { it.text }
         val liveSearchQuery = KayaWebSearch.contextualSearchQuery(previousUserTexts, latestUserText)
