@@ -3,6 +3,7 @@ package com.kayai.assistant
 import android.content.Context
 import android.util.Log
 import android.view.ViewConfiguration
+import com.kayai.assistant.voice.KayaVoiceState
 
 /**
  * Ported from the fun.inc Joyride SkyView in its SIGN_IN (floating companion)
