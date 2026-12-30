@@ -75,6 +75,10 @@ class KayaSharedVoiceSession(
     private val tts = KayaOwnTtsEngine(app)
 
     @Volatile private var active = false
+        set(value) {
+            if (field != value) openSessions.addAndGet(if (value) 1 else -1)
+            field = value
+        }
     @Volatile private var released = false
     @Volatile private var activeJob: Job? = null
     @Volatile private var transcriptionJob: Job? = null
@@ -735,6 +739,11 @@ class KayaSharedVoiceSession(
     }
 
     companion object {
+        private val openSessions = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /** True while any live voice session holds the microphone. */
+        fun isAnySessionOpen(): Boolean = openSessions.get() > 0
+
         private const val RELISTEN_DELAY_MS = 140L
         private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L

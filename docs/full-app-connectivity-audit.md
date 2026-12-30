@@ -35,3 +35,12 @@ Scope: `app/src/main/java/com/kayai/assistant/**` (127 Kotlin files, ~37.6k line
 - Vision screenshot image-space coordinate mapping is not implemented; `CAPTURE_AND_ANALYZE` analyzes text but does not map image coords back to screen taps.
 - Full `VoiceInteractionService`/`RecognitionService` integration, call-state auto-pause, notification-listener actions, native AEC/turn detection/streaming TTS, and embedding-based memory search remain future work.
 - Preference stores `kayai_voice_studio` and legacy voice keys still overlap by design for backward compatibility; consolidation would need a migration pass.
+
+## User-supplied `KayAI-fixed(2).zip` fixes (merged on top of the audit)
+The attached zip was based on `fae5026` plus six custom files. Its fixes were merged without overwriting the newer audit changes:
+1. **Release signing** — `app/build.gradle.kts` no longer falls back to the public debug key for release builds when release signing env vars are absent.
+2. **Android 14+ boot restore** — `KayaBootReceiver` posts a `WakeWordService.showTapToStart` notification instead of illegally launching a microphone foreground service from BOOT_COMPLETED background context.
+3. **Wake-word accuracy** — `KayAiWakeWordGate` treats standalone Hindi/Marathi words `काय`/`कया` as ambiguous (prefix required: `हे काय`, `अरे काया`), and adds Devanagari prefixes `हे`, `ओके`, `अरे`.
+4. **Mic ownership tracking** — `KayaSharedVoiceSession.isAnySessionOpen()` (atomic counter tied to active sessions) tells the wake service when the mic is busy.
+5. **Wake service reliability** — `WakeWordService`: `ACTION_STOP` explicitly disables wake state while system `onDestroy` no longer flips `enabled` off; `startForeground` failures fall back to the tap-to-start notification; after a wake activation it waits until no live voice session holds the mic (polling every 2s, 8s grace) before resuming capture, includes Whisper mode in the restart modes, and posts a high-priority "Kaya ne suna" notification when overlay permission is missing.
+6. **Tests** — added ambiguous-Hindi wake phrase coverage in `KayAiWakeWordGateTest`.

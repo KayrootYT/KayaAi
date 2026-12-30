@@ -29,14 +29,16 @@ internal class KayAiWakeWordGate(
     private fun containsWakePhrase(tokens: List<String>): Boolean {
         if (tokens.any { it in WAKE_WORDS }) return true
         return tokens.zipWithNext().any { (first, second) ->
-            first in WAKE_PREFIXES && second in WAKE_WORDS
+            first in WAKE_PREFIXES && (second in WAKE_WORDS || second in PREFIX_ONLY_WORDS)
         } || tokens.zipWithNext().any { (first, second) ->
             first == "wake" && second == "up"
         }
     }
 
     companion object {
-        private val WAKE_WORDS = setOf("kaya", "kaia", "kaiya", "kayaa", "काया", "कायआ", "काय", "कया")
-        private val WAKE_PREFIXES = setOf("hey", "hi", "ok", "okay", "arey")
+        private val WAKE_WORDS = setOf("kaya", "kaia", "kaiya", "kayaa", "काया", "कायआ")
+        // Common Hindi/Marathi words on their own, so they need "hey"/"ok" first.
+        private val PREFIX_ONLY_WORDS = setOf("काय", "कया")
+        private val WAKE_PREFIXES = setOf("hey", "hi", "ok", "okay", "arey", "हे", "ओके", "अरे")
     }
 }

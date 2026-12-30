@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -61,6 +62,8 @@ class WakeWordService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
+                .edit().putBoolean("enabled", false).apply()
             shutDown()
             stopSelf()
             return START_NOT_STICKY
@@ -77,13 +80,19 @@ class WakeWordService : Service() {
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(
-                NOTIFICATION_ID, notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(
+                    NOTIFICATION_ID, notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (failure: Exception) {
+            showTapToStart(this)
+            stopSelf()
+            return START_NOT_STICKY
         }
         getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
             .edit().putBoolean("enabled", true).remove("last_error").apply()
@@ -276,14 +285,43 @@ class WakeWordService : Service() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }
-        handler.postDelayed({
-            if (running) {
-                // Restart in whichever backend was active (own/cloud/backend/conformer/onnx/sherpa).
-                val anyMode = model != null || conformer != null || onnxModel != null || sherpaModel != null ||
-                    cloudKey != null || kayaApiEnabled
-                if (anyMode) beginCapture(model)
-            }
-        }, RESTART_DELAY_MS)
+        if (!Settings.canDrawOverlays(this)) showWakeDetected()
+        handler.postDelayed(::resumeWhenMicFree, RESUME_GRACE_MS)
+    }
+
+    /** Listens again as soon as no live session is using the microphone. */
+    private fun resumeWhenMicFree() {
+        if (!running) return
+        if (KayaSharedVoiceSession.isAnySessionOpen()) {
+            handler.postDelayed(::resumeWhenMicFree, RESUME_POLL_MS)
+            return
+        }
+        // Restart in whichever backend was active.
+        val anyMode = model != null || conformer != null || onnxModel != null || sherpaModel != null ||
+            cloudKey != null || kayaApiEnabled || whisperModel
+        if (anyMode) beginCapture(model)
+    }
+
+    private fun showWakeDetected() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(ALERT_CHANNEL_ID, "KayAI alerts", NotificationManager.IMPORTANCE_HIGH)
+        )
+        val open = PendingIntent.getActivity(
+            this, 2,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Kaya ne suna")
+            .setContentText("Kholne ke liye tap karein")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setTimeoutAfter(ALERT_TIMEOUT_MS)
+            .build()
+        runCatching { manager.notify(ALERT_NOTIFICATION_ID, notification) }
     }
 
     private fun reportErrorAndStop(message: String) {
@@ -308,8 +346,6 @@ class WakeWordService : Service() {
         onnxModel = null
         sherpaModel = null
         whisperModel = false
-        getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
-            .edit().putBoolean("enabled", false).apply()
     }
 
     override fun onDestroy() {
@@ -325,6 +361,32 @@ class WakeWordService : Service() {
         const val ACTION_STOP = "com.kayai.assistant.voice.STOP"
         private const val CHANNEL_ID = "kayai_listen"
         private const val NOTIFICATION_ID = 4201
-        private const val RESTART_DELAY_MS = 25_000L
+        private const val RESUME_GRACE_MS = 8_000L
+        private const val RESUME_POLL_MS = 2_000L
+        private const val ALERT_TIMEOUT_MS = 25_000L
+        private const val ALERT_CHANNEL_ID = "kayai_alerts"
+        private const val ALERT_NOTIFICATION_ID = 4202
+        private const val RESTART_NOTIFICATION_ID = 4203
+
+        /** Microphone services cannot start from the background; a notification tap can start one. */
+        fun showTapToStart(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(ALERT_CHANNEL_ID, "KayAI alerts", NotificationManager.IMPORTANCE_HIGH)
+            )
+            val start = PendingIntent.getForegroundService(
+                context, 3,
+                Intent(context, WakeWordService::class.java).setAction(ACTION_START),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("Hey Kaya band hai")
+                .setContentText("Dobara chalu karne ke liye tap karein")
+                .setContentIntent(start)
+                .setAutoCancel(true)
+                .build()
+            runCatching { manager.notify(RESTART_NOTIFICATION_ID, notification) }
+        }
     }
 }

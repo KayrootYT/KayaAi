@@ -78,10 +78,9 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // Never sign a release with the public debug key.
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("persistent")
-            } else if (hasBundledDebugSigning) {
-                signingConfig = signingConfigs.getByName("persistentDebug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

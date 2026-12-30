@@ -21,6 +21,10 @@ class KayaBootReceiver : BroadcastReceiver() {
         }
         val voiceState = context.getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
         if (!voiceState.getBoolean("enabled", false)) return
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            WakeWordService.showTapToStart(context)
+            return
+        }
         runCatching {
             ContextCompat.startForegroundService(
                 context,

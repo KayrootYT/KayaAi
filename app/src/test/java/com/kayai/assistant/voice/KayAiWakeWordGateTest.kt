@@ -29,6 +29,12 @@ class KayAiWakeWordGateTest {
     }
 
     @Test
+    fun ambiguousHindiWordsNeedAPrefix() {
+        assertFalse(KayAiWakeWordGate().shouldActivate("काय झालं", 10_000L))
+        assertTrue(KayAiWakeWordGate().shouldActivate("हे काय", 10_000L))
+    }
+
+    @Test
     fun rejectsOutOfOrderClockValues() {
         val gate = KayAiWakeWordGate(cooldownMs = 1_000L)
         assertTrue(gate.shouldActivate("Kaya", 10_000L))
