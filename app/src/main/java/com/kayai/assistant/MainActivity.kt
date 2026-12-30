@@ -130,6 +130,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import com.kayai.assistant.ui.KayaBottomDock
 
 private const val THEME_PREFS = "kayai_appearance"
 private const val THEME_KEY = "mode"
@@ -167,7 +168,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Destination(val label: String, val icon: ImageVector) {
+internal enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     VOICE("Voice", Icons.Outlined.Mic),
     CHAT("Chat", Icons.AutoMirrored.Outlined.Chat),
@@ -175,7 +176,7 @@ private enum class Destination(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Outlined.Settings)
 }
 
-private data class ChatMessage(val id: Long, val text: String, val fromUser: Boolean)
+internal data class ChatMessage(val id: Long, val text: String, val fromUser: Boolean)
 
 @Composable
 private fun KayAiApp() {
@@ -336,69 +337,6 @@ private fun KayAiApp() {
                                 }
                             )
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Floating liquid-glass bottom dock with 5 tabs and a glowing active pill. */
-@Composable
-private fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val palette = rememberGlassPalette()
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        GlassCard(Modifier.fillMaxWidth(), corner = KayaRadii.dock, strong = true) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Destination.entries.forEach { item ->
-                    val isSelected = selected == item
-                    val bg by animateColorAsState(
-                        targetValue = if (isSelected) colors.primary.copy(alpha = 0.24f) else Color.Transparent,
-                        label = "dockBg"
-                    )
-                    val itemShape = RoundedCornerShape(24.dp)
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(itemShape)
-                            .background(bg)
-                            .then(
-                                if (isSelected) Modifier
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                colors.primary.copy(alpha = if (palette.isDark) 0.34f else 0.20f),
-                                                colors.primary.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
-                                            )
-                                        )
-                                    )
-                                    .background(palette.topSheen)
-                                    .border(BorderStroke(1.dp, palette.specularRim), itemShape)
-                                else Modifier
-                            )
-                            .clickable { onSelect(item) }
-                            .padding(horizontal = 3.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            item.icon,
-                            item.label,
-                            modifier = Modifier.size(22.dp),
-                            tint = if (isSelected) colors.primary else colors.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            item.label,
-                            color = if (isSelected) colors.primary else colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1
-                        )
                     }
                 }
             }
