@@ -647,7 +647,7 @@ internal fun KayaHologramAvatar(
 
 /** Selectable AI assistant characters (VoisLabs-style picker: round portraits, Male/Female). */
 enum class KayaAvatarCharacter(val label: String, val gender: String, val tagline: String) {
-    VIDEO_3D("Kaya 3D", "3D Video", "Video jaisa ghoomta triangular 3D avatar"),
+    TRIANGLE("Kaya 3D", "3D Code", "Code se bana ghoomta triangular 3D avatar"),
     APEX("Apex", "Energy AI", "Holographic particle assistant"),
     FEMALE("Kaya", "Female", "Garam-dil, chulbuli AI companion"),
     MALE("Kabir", "Male", "Shaant, samajhdaar AI companion"),
@@ -660,9 +660,11 @@ object KayaAvatarCharacterPref {
     fun read(context: android.content.Context): KayaAvatarCharacter {
         val raw = context.applicationContext
             .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getString(KEY, KayaAvatarCharacter.VIDEO_3D.name)
-        return runCatching { KayaAvatarCharacter.valueOf(raw ?: KayaAvatarCharacter.VIDEO_3D.name) }
-            .getOrDefault(KayaAvatarCharacter.VIDEO_3D)
+            .getString(KEY, KayaAvatarCharacter.TRIANGLE.name)
+        // Legacy value from the brief video-embed build maps to the code-drawn avatar.
+        val canonical = if (raw == "VIDEO_3D") KayaAvatarCharacter.TRIANGLE.name else raw
+        return runCatching { KayaAvatarCharacter.valueOf(canonical ?: KayaAvatarCharacter.TRIANGLE.name) }
+            .getOrDefault(KayaAvatarCharacter.TRIANGLE)
     }
 
     fun write(context: android.content.Context, character: KayaAvatarCharacter) {

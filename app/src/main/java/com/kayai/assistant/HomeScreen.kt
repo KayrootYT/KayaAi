@@ -228,8 +228,8 @@ internal fun HomeScreen(
                                     interactive = false
                                 )
                             }
-                            KayaAvatarCharacter.VIDEO_3D -> {
-                                KayaVideoAvatar(modifier = Modifier.fillMaxSize())
+                            KayaAvatarCharacter.TRIANGLE -> {
+                                KayaTriAvatar(modifier = Modifier.fillMaxSize())
                             }
                             else -> {
                                 KayaHologramAvatar(

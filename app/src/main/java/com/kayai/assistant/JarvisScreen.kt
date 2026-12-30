@@ -386,8 +386,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                             interactive = false
                         )
                     }
-                    KayaAvatarCharacter.VIDEO_3D -> {
-                        KayaVideoAvatar(
+                    KayaAvatarCharacter.TRIANGLE -> {
+                        KayaTriAvatar(
                             state = state,
                             level = level,
                             accent = accent,

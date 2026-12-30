@@ -47,7 +47,7 @@ internal fun KayaCharacterPicker() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("AI Character", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Apna assistant character chuno — gol portrait par tap karo. Kaya 3D video wala triangular avatar hai; Apex, Kaya (Female) aur Kabir (Male) bhi ready hain.",
+            "Apna assistant character chuno — gol portrait par tap karo. Kaya 3D code se bana ghoomta triangular avatar hai; Apex, Kaya (Female) aur Kabir (Male) bhi ready hain.",
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -96,8 +96,8 @@ internal fun KayaCharacterPicker() {
                                         showCaption = false,
                                     )
                                 }
-                                KayaAvatarCharacter.VIDEO_3D -> {
-                                    KayaVideoAvatar(modifier = Modifier.fillMaxSize())
+                                KayaAvatarCharacter.TRIANGLE -> {
+                                    KayaTriAvatar(modifier = Modifier.fillMaxSize())
                                 }
                                 else -> {
                                     KayaHologramAvatar(
