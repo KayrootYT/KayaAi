@@ -26,6 +26,7 @@ internal fun KayaTriAvatar(
     accent: Color = Color(0xFF6FE7FF),
     interactive: Boolean = true,
     onTap: (() -> Unit)? = null,
+    scene: KayaSkyScene = KayaSkyScene.SIGN_IN,
 ) {
     var failed by remember { mutableStateOf(false) }
     var skyView by remember { mutableStateOf<KayaSkyView?>(null) }
@@ -41,7 +42,15 @@ internal fun KayaTriAvatar(
     }
     AndroidView(
         factory = { ctx ->
-            KayaSkyView(ctx, onFailed = { failed = true }, interactive = interactive).also { sky ->
+            KayaSkyView(
+                ctx,
+                scene = scene,
+                listener = object : KayaSkyView.Listener {
+                    override fun progress(motion: KayaTriMotion) = Unit
+                    override fun failed() { failed = true }
+                },
+                interactive = interactive
+            ).also { sky ->
                 if (onTap != null) sky.setOnClickListener { onTap() }
                 sky.setVoiceState(state, level)
                 skyView = sky

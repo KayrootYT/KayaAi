@@ -264,3 +264,65 @@ internal const val TRI_FRAGMENT_SHADER = """
             color = part == 2 && scene.x > 0. ? xray(pearl, facing, n) : vec4(pearl*illumination, 1.);
         }
         """
+
+internal const val TRI_QUAD_SHADER = """
+        #version 300 es
+        uniform vec2 screen;
+        uniform vec4 rect;
+        out vec2 uv;
+        void main() {
+            uv = vec2(gl_VertexID & 1, gl_VertexID >> 1)*2. - 1.;
+            vec2 xy = (rect.xy + uv * rect.zw) / screen;
+            gl_Position = vec4(2.*xy.x-1., 1.-2.*xy.y, 0., 1.);
+        }
+        """
+
+internal const val TRI_OVERLAY_SHADER = """
+        #version 300 es
+        precision highp float;
+        in vec2 uv;
+        uniform float pulse;
+        uniform vec3 floorLight;   // strength, shadow centre and inverse width
+        uniform vec3 dotColor;     // the tear dot's fill (SetupTokens.COLOR_TEAR_DOT)
+        out vec4 color;
+        void main() {
+            float d = length(uv);
+            if (pulse < -2.5) {
+                // Polished blue button. Reflect a narrow softbox along its upper rim.
+                float r = d / .488;
+                float edge = 1. - smoothstep(.994, 1., r);
+                float rim = smoothstep(.91,1.,r);
+                float light = clamp(.5 - uv.y - .35*uv.x,0.,1.);
+                vec3 base = mix(vec3(.055,.17,.55), vec3(.14,.54,1.),light);
+                base += vec3(.035,.095,.18)*(1.-r*r);
+                base *= 1.-.45*rim;
+                base += vec3(.40,.68,1.) * rim * (.18 + .75*light);
+                base += vec3(.42,.53,.65)*(1.-smoothstep(.0,.012,abs(r-.98)))*light;
+                vec2 shadow = uv - vec2(-.04,.016);
+                base *= 1.-.34*exp(-24.*dot(shadow, shadow));
+                if (pulse < -3.5) base = vec3(base.b, .59*base.g, .78*base.g);
+                color = vec4(base*edge,1.);
+            } else if (pulse < 0.) {
+                // A grazing pool of light on the black floor and a tighter contact shadow on impact.
+                float pool = max(0., exp(-4.5*d*d) - .012);
+                vec2 contact = vec2((uv.x - floorLight.y)*floorLight.z, uv.y*7.4);
+                float occlusion = exp(-dot(contact,contact)) * (-pulse - 1.);
+                color = vec4(vec3(.20,.21,.27)*pool*(1.-occlusion)*floorLight.x, 1.);
+            } else {
+                // The dot is drawn in the inner half of this square (r, twice d); the ripple goes out across all of it,
+                // to twice the reach it had in a square half this size.
+                float r = 2.*d;
+                float aa = fwidth(r);
+                float radius = .302 + .032*sin(6.283*pulse);
+                float ink = 1.-smoothstep(radius-aa, radius+aa,r);
+                float edge = 1.-smoothstep(radius+.064-aa,radius+.064+aa,r);
+                float ripple = 1.-smoothstep(.016, .016+fwidth(d), abs(d - .2 - .74*pulse));
+                // A soft glow of the dot's own color around it, breathing with the pulse, so it reads on any part of the
+                // pouch; the ripple goes out in that color too.
+                float glow = exp(-pow(max(0., r - radius) / .38, 2.)) * (.7 + .2*sin(6.283*pulse)) * (1. - smoothstep(.85, 1., r));
+                float ring = max(edge, ripple*(1.-pulse)*.92);
+                vec3 rgb = edge > 0. ? mix(vec3(1.), dotColor, ink) : mix(dotColor, vec3(1.), .35);
+                color = vec4(rgb, max(ring, glow));
+            }
+        }
+        """
