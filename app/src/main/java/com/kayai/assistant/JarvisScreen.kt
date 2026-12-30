@@ -374,7 +374,14 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                     .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
                 contentAlignment = Alignment.Center
             ) {
-                if (jarvisCharacter == KayaAvatarCharacter.APEX) {
+                if (jarvisCharacter == KayaAvatarCharacter.ORB) {
+                    KayaOrbAvatar(
+                        state = state,
+                        level = level,
+                        modifier = Modifier.fillMaxSize(),
+                        onTap = { toggleMic() }
+                    )
+                } else {
                     KayaApexAvatar(
                         state = state,
                         level = level,
@@ -383,22 +390,6 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         showHud = false,
                         showCaption = false,
                         interactive = false
-                    )
-                } else if (jarvisCharacter == KayaAvatarCharacter.ORB) {
-                    KayaOrbAvatar(
-                        state = state,
-                        level = level,
-                        modifier = Modifier.fillMaxSize(),
-                        onTap = { toggleMic() }
-                    )
-                } else {
-                    KayaHologramAvatar(
-                        male = jarvisCharacter == KayaAvatarCharacter.MALE,
-                        state = state,
-                        level = level,
-                        accent = accent,
-                        modifier = Modifier.fillMaxSize(),
-                        emotion = activeEmotion
                     )
                 }
             }

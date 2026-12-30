@@ -10,8 +10,6 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import com.kayai.assistant.FormantSynth
-import com.kayai.assistant.KayaAvatarCharacter
-import com.kayai.assistant.KayaAvatarCharacterPref
 import com.kayai.assistant.ai.KayaCloudTts
 import com.kayai.assistant.ai.KayaSarvamTts
 import com.kayai.assistant.ai.KayaVoiceApiClient
@@ -74,9 +72,7 @@ class KayaOwnTtsEngine(context: Context) {
                 .coerceIn(0.75f, 1.32f),
         )
         val baseRate = prefs.getFloat(KEY_BASE_RATE, DEFAULT_BASE_RATE).coerceIn(0.80f, 1.25f)
-        val characterPitchFactor = if (KayaAvatarCharacterPref.read(app) == KayaAvatarCharacter.MALE) 0.88f else 1f
-        val basePitch = (prefs.getFloat(KEY_BASE_PITCH, DEFAULT_BASE_PITCH).coerceIn(0.85f, 1.20f) * characterPitchFactor)
-            .coerceIn(0.75f, 1.25f)
+        val basePitch = prefs.getFloat(KEY_BASE_PITCH, DEFAULT_BASE_PITCH).coerceIn(0.85f, 1.20f)
         val units = KayaSpeechText.plan(text.take(3_900), relativeStyle, baseRate, basePitch)
         if (units.isEmpty()) return false
 

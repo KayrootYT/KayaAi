@@ -214,10 +214,15 @@ internal fun HomeScreen(
                     val orbPalette = rememberGlassPalette()
                     val heroCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
                     Box(
-                        Modifier.size(228.dp).clickable { openVoice() },
+                        Modifier.size(234.dp).clickable { openVoice() },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (heroCharacter == KayaAvatarCharacter.APEX) {
+                        if (heroCharacter == KayaAvatarCharacter.ORB) {
+                            KayaOrbAvatar(
+                                modifier = Modifier.fillMaxSize(),
+                                onTap = { openVoice() }
+                            )
+                        } else {
                             KayaApexAvatar(
                                 state = KayaVoiceState.IDLE,
                                 level = 0.12f,
@@ -225,19 +230,6 @@ internal fun HomeScreen(
                                 showHud = false,
                                 showCaption = false,
                                 interactive = false
-                            )
-                        } else if (heroCharacter == KayaAvatarCharacter.ORB) {
-                            KayaOrbAvatar(
-                                modifier = Modifier.fillMaxSize(),
-                                onTap = { openVoice() }
-                            )
-                        } else {
-                            KayaHologramAvatar(
-                                male = heroCharacter == KayaAvatarCharacter.MALE,
-                                state = KayaVoiceState.IDLE,
-                                level = 0.12f,
-                                accent = Color(0xFF6FE7FF),
-                                modifier = Modifier.fillMaxSize()
                             )
                         }
                     }

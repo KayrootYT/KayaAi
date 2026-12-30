@@ -54,7 +54,7 @@ internal fun KayaCharacterPicker() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("AI Character", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Apna assistant character chuno — gol portrait par tap karo. Apex holographic particle avatar hai; Kaya (Female), Kabir (Male) aur Kaya Orb bhi ready hain.",
+            "Apna assistant character chuno — gol portrait par tap karo. Apex holographic particle avatar hai aur Kaya Orb 3D glass orb hai.",
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -72,6 +72,7 @@ internal fun KayaCharacterPicker() {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
+                        .weight(1f)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
                         .clickable {
                             selected = character
@@ -92,16 +93,7 @@ internal fun KayaCharacterPicker() {
                                     shape = CircleShape,
                                 ),
                         ) {
-                            if (character == KayaAvatarCharacter.APEX) {
-                                KayaApexAvatar(
-                                    state = KayaVoiceState.IDLE,
-                                    level = 0.15f,
-                                    modifier = Modifier.fillMaxSize(),
-                                    interactive = false,
-                                    showHud = false,
-                                    showCaption = false,
-                                )
-                            } else if (character == KayaAvatarCharacter.ORB) {
+                            if (character == KayaAvatarCharacter.ORB) {
                                 KayaOrbAvatar(
                                     shape = orbShape,
                                     logo = orbLogo,
@@ -109,12 +101,13 @@ internal fun KayaCharacterPicker() {
                                     interactive = false,
                                 )
                             } else {
-                                KayaHologramAvatar(
+                                KayaApexAvatar(
                                     state = KayaVoiceState.IDLE,
                                     level = 0.15f,
-                                    accent = Color(0xFF6FE7FF),
                                     modifier = Modifier.fillMaxSize(),
-                                    male = character == KayaAvatarCharacter.MALE,
+                                    interactive = false,
+                                    showHud = false,
+                                    showCaption = false,
                                 )
                             }
                         }
@@ -134,11 +127,13 @@ internal fun KayaCharacterPicker() {
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) colors.onSurface else colors.onSurfaceVariant,
+                        maxLines = 1,
                     )
                     Text(
                         character.gender,
                         fontSize = 11.sp,
                         color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                        maxLines = 1,
                     )
                 }
             }

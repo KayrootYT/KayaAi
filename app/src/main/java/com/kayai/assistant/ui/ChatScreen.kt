@@ -316,7 +316,7 @@ internal fun MessageBubble(message: ChatMessage, emotion: KayAiEmotion = KayAiEm
     ) {
         if (!message.fromUser) {
             KayaHologramAvatar(
-                male = remember(clipboardContext) { KayaAvatarCharacterPref.read(clipboardContext) == KayaAvatarCharacter.MALE },
+                male = false,
                 state = KayaVoiceState.IDLE,
                 level = 0f,
                 accent = Color(0xFFC59BFF),

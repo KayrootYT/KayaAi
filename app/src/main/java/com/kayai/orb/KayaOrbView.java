@@ -390,8 +390,13 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
 
     private void onSurfaceChanged(int w, int h) {
         width = w; height = h;
-        radius = min(w, h) * .72f * .5f / .92f;
+        radius = computeRadius(w, h, shape);
         glViewport(0, 0, w, h);
+    }
+
+    private static float computeRadius(int w, int h, int shape) {
+        float maxExtent = shape == ORB ? .82f : (shape == SQUIRCLE ? .904f : .87f);
+        return min(w, h) * .46f / maxExtent;
     }
 
     private void onDrawFrame() {
@@ -431,11 +436,22 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
         float twist = 6.283f * ease(0, .9f, age) + .115f * (float) sin(age * 1.6f) - .03f * spin;
         float up = ease(.12f, .39f, age), eyes = 1 - .92f * blink;
 
+        int currentShape = shape;
+        float drawRadius = computeRadius(width, height, currentShape);
+        float cyOff = currentShape == DROP ? .305f : .155f;
+        radius = drawRadius;
+
         glUseProgram(program);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
-        glUniform3f(screen, width, height, 7 * radius);
-        glUniform4f(object, width * .5f + .022f * sway * radius, height * .5f - .059f * breath * radius, radius, 0);
+        glUniform3f(screen, width, height, 7 * drawRadius);
+        glUniform4f(
+            object,
+            width * .5f + (.17f + .015f * sway) * drawRadius,
+            height * .5f + (cyOff - .025f * breath) * drawRadius,
+            drawRadius,
+            0
+        );
         glUniformMatrix3fv(rotation, 1, false, m, 0);
         glUniform4f(tear, -1, 1, 0, 0);
         glUniform1f(light, 1);
@@ -458,7 +474,7 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
         glUniform1f(halo, 0);
         glDepthMask(true);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        bodies[shape].draw(part, 2);
+        bodies[currentShape].draw(part, 2);
         glDisable(GL_BLEND);
         glBindVertexArray(0);
     }

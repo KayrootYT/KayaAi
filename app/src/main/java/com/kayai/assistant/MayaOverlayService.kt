@@ -415,10 +415,7 @@ class MayaOverlayService : Service() {
         glow = null
 
         val orbSize = (62 * d).toInt()
-        val maleAvatar = runCatching {
-            KayaAvatarCharacterPref.read(this) == KayaAvatarCharacter.MALE
-        }.getOrDefault(false)
-        val orb = KayaOrbView(this, maleAvatar).apply {
+        val orb = KayaOrbView(this, false).apply {
             layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
         }
         val caption = TextView(this).apply {

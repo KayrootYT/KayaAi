@@ -89,8 +89,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import com.kayai.assistant.KayaAvatarCharacter
-import com.kayai.assistant.KayaAvatarCharacterPref
 import com.kayai.assistant.KayaHologramAvatar
 import com.kayai.assistant.ai.KayaCloudStt
 import com.kayai.assistant.KayaTheme
@@ -674,7 +672,7 @@ internal fun KayaLiveVideoScreen(onClose: () -> Unit) {
                             level = 0.15f,
                             accent = colors.primary,
                             modifier = Modifier.fillMaxSize(),
-                            male = KayaAvatarCharacterPref.read(context) == KayaAvatarCharacter.MALE,
+                            male = false,
                         )
                     }
                     Text(
