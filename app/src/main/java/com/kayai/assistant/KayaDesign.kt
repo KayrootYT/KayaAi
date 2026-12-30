@@ -965,11 +965,11 @@ internal fun KayaWaveform(
 ) {
     val transition = rememberInfiniteTransition(label = "waveform")
     val motion = LocalKayaMotionEnabled.current
-    val animatedPhase by transition.animateFloat(
+    val animatedPhase = transition.animateFloat(
         0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "wavePhase"
     )
-    val phase = if (motion) animatedPhase else 1.1f
     Canvas(modifier) {
+        val phase = if (motion) animatedPhase.value else 1.1f
         val n = barCount.coerceAtLeast(3)
         val gap = size.width / n
         val barW = gap * 0.48f
@@ -1002,10 +1002,10 @@ internal fun KayaVoiceOrb(
 ) {
     val motion = LocalKayaMotionEnabled.current
     val transition = rememberInfiniteTransition(label = "orbPulse")
-    val pulse by transition.animateFloat(
+    val pulse = transition.animateFloat(
         0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse), label = "orbPulse"
     )
-    val spin by transition.animateFloat(
+    val spin = transition.animateFloat(
         0f, 360f, infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "orbSpin"
     )
     Box(
@@ -1029,7 +1029,7 @@ internal fun KayaVoiceOrb(
                 center = c
             )
             // Pulsing halo rings
-            val pulseNow = if (motion) pulse else 0.5f
+            val pulseNow = if (motion) pulse.value else 0.5f
             for (i in 0..1) {
                 val ringR = r * (0.80f + 0.10f * pulseNow + i * 0.08f)
                 drawCircle(
@@ -1039,7 +1039,7 @@ internal fun KayaVoiceOrb(
                     style = Stroke(width = (1.6f - i * 0.4f).dp.toPx())
                 )
             }
-            rotate(if (motion) spin else 0f, pivot = c) {
+            rotate(if (motion) spin.value else 0f, pivot = c) {
                 drawArc(
                     brush = Brush.sweepGradient(listOf(KayaCyan, KayaViolet, KayaMagenta, KayaCyan), center = c),
                     startAngle = 0f, sweepAngle = 110f, useCenter = false,

@@ -51,44 +51,45 @@ internal fun KayaHologramAvatar(
 ) {
     val motionEnabled = LocalKayaMotionEnabled.current
     val motion = rememberInfiniteTransition(label = "kaya-portrait-motion")
-    val breatheRaw by motion.animateFloat(
+    val breatheRaw = motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 1050 else 2100), RepeatMode.Reverse),
         label = "breathe"
     )
-    val swayRaw by motion.animateFloat(
+    val swayRaw = motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(3100), RepeatMode.Reverse),
         label = "sway"
     )
-    val spinRaw by motion.animateFloat(
+    val spinRaw = motion.animateFloat(
         0f, 360f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.THINKING) 5400 else 15000, easing = LinearEasing), RepeatMode.Restart),
         label = "spin"
     )
-    val blinkRaw by motion.animateFloat(
+    val blinkRaw = motion.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
         label = "blink"
     )
-    val gazeRaw by motion.animateFloat(
+    val gazeRaw = motion.animateFloat(
         -1f, 1f,
         infiniteRepeatable(tween(3800), RepeatMode.Reverse),
         label = "gaze"
     )
-    val mouthRaw by motion.animateFloat(
+    val mouthRaw = motion.animateFloat(
         0.22f, 1f,
         infiniteRepeatable(tween(if (state == KayaVoiceState.SPEAKING) 165 else 1100), RepeatMode.Reverse),
         label = "mouth"
     )
-    val breathe = if (motionEnabled) breatheRaw else 0.5f
-    val sway = if (motionEnabled) swayRaw else 0.5f
-    val spin = if (motionEnabled) spinRaw else 0f
-    val blink = if (motionEnabled) blinkRaw else 1f
-    val gaze = if (motionEnabled) gazeRaw else 0f
-    val mouthAnim = if (motionEnabled) mouthRaw else 0.5f
-
     Canvas(modifier.fillMaxSize()) {
+        // Deferred reads: animated values are only observed in the draw phase,
+        // so per-frame animation invalidates drawing instead of recomposing this composable.
+        val breathe = if (motionEnabled) breatheRaw.value else 0.5f
+        val sway = if (motionEnabled) swayRaw.value else 0.5f
+        val spin = if (motionEnabled) spinRaw.value else 0f
+        val blink = if (motionEnabled) blinkRaw.value else 1f
+        val gaze = if (motionEnabled) gazeRaw.value else 0f
+        val mouthAnim = if (motionEnabled) mouthRaw.value else 0.5f
         val w = size.width
         val h = size.height
         val unit = minOf(w, h)

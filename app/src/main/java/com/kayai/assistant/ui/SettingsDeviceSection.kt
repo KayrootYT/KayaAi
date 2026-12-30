@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -206,11 +207,15 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
             }
         }
         if (showScreenAppPicker) {
-            val filteredScreenApps = screenAgentApps.filter { app ->
-                screenAppSearch.isBlank() ||
-                    app.label.contains(screenAppSearch, ignoreCase = true) ||
-                    app.packageName.contains(screenAppSearch, ignoreCase = true)
-            }.take(80)
+            val filteredScreenApps by remember {
+                derivedStateOf {
+                    screenAgentApps.filter { app ->
+                        screenAppSearch.isBlank() ||
+                            app.label.contains(screenAppSearch, ignoreCase = true) ||
+                            app.packageName.contains(screenAppSearch, ignoreCase = true)
+                    }.take(80)
+                }
+            }
             AlertDialog(
                 onDismissRequest = { showScreenAppPicker = false },
                 title = { Text("Block apps from Screen Agent") },
