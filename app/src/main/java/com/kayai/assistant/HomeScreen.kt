@@ -217,23 +217,29 @@ internal fun HomeScreen(
                         Modifier.size(228.dp).clickable { openVoice() },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (heroCharacter == KayaAvatarCharacter.APEX) {
-                            KayaApexAvatar(
-                                state = KayaVoiceState.IDLE,
-                                level = 0.12f,
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                showHud = false,
-                                showCaption = false,
-                                interactive = false
-                            )
-                        } else {
-                            KayaHologramAvatar(
-                                male = heroCharacter == KayaAvatarCharacter.MALE,
-                                state = KayaVoiceState.IDLE,
-                                level = 0.12f,
-                                accent = Color(0xFF6FE7FF),
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        when (heroCharacter) {
+                            KayaAvatarCharacter.APEX -> {
+                                KayaApexAvatar(
+                                    state = KayaVoiceState.IDLE,
+                                    level = 0.12f,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    showHud = false,
+                                    showCaption = false,
+                                    interactive = false
+                                )
+                            }
+                            KayaAvatarCharacter.VIDEO_3D -> {
+                                KayaVideoAvatar(modifier = Modifier.fillMaxSize())
+                            }
+                            else -> {
+                                KayaHologramAvatar(
+                                    male = heroCharacter == KayaAvatarCharacter.MALE,
+                                    state = KayaVoiceState.IDLE,
+                                    level = 0.12f,
+                                    accent = Color(0xFF6FE7FF),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
                     // Liquid Glass lens rim around the orb

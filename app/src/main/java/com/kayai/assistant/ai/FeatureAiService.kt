@@ -36,6 +36,17 @@ object FeatureAiService {
         userText: String,
         persistToChatStore: Boolean = true,
         onProgress: (String) -> Unit = {}
+    ): KayaConversationReply = withContext(Dispatchers.IO) {
+        // ChatStore load/append decrypts and re-serializes the whole history; running the
+        // body on IO keeps that work (and the reply return before TTS) off the main thread.
+        converseInternal(context, userText, persistToChatStore, onProgress)
+    }
+
+    private suspend fun converseInternal(
+        context: Context,
+        userText: String,
+        persistToChatStore: Boolean = true,
+        onProgress: (String) -> Unit = {}
     ): KayaConversationReply {
         val cleanInput = userText.trim()
         require(cleanInput.isNotEmpty()) { "Message cannot be empty." }
@@ -424,6 +435,14 @@ object FeatureAiService {
         context: Context,
         history: List<GeminiTurn>,
         onProgress: (String) -> Unit = {}
+    ): Pair<String, List<KayaWebResult>> = withContext(Dispatchers.IO) {
+        generateConversationResponseWithSourcesInternal(context, history, onProgress)
+    }
+
+    private suspend fun generateConversationResponseWithSourcesInternal(
+        context: Context,
+        history: List<GeminiTurn>,
+        onProgress: (String) -> Unit = {}
     ): Pair<String, List<KayaWebResult>> {
         require(history.isNotEmpty() && history.any { it.role == "user" && it.text.isNotBlank() }) {
             "Voice conversation is empty."
@@ -487,6 +506,7 @@ object FeatureAiService {
             // (no real action tags), run a live lookup if needed and force a final answer.
             while (
                 retries < MAX_PROGRESS_RETRIES &&
+                System.currentTimeMillis() - startedAt < PROGRESS_RETRY_BUDGET_MS &&
                 answer.isNotBlank() &&
                 KayaPersonaTracker.isProgressOnly(answer) &&
                 KayAiActionEngine.parse(answer).actions.isEmpty()
@@ -641,6 +661,7 @@ object FeatureAiService {
     ): String {
         val model = preferences.getString("model_id.${provider.id}", provider.defaultModel)
             ?.takeIf { it.isNotBlank() } ?: provider.defaultModel
+        val callStartedAt = System.currentTimeMillis()
         suspend fun request(useModel: String = model): String = if (provider == AiProvider.GEMINI) {
             GeminiClient(key, useModel, webSearch).generate(turns)
         } else {
@@ -671,6 +692,7 @@ object FeatureAiService {
                 } catch (next: Throwable) {
                     lastFailure = next
                     if (!isTransientProviderFailure(next)) break
+                    if (System.currentTimeMillis() - callStartedAt > FALLBACK_BUDGET_MS) break
                 }
             }
             throw lastFailure
@@ -696,4 +718,6 @@ object FeatureAiService {
     }
 
     private const val MAX_PROGRESS_RETRIES = 2
+    private const val PROGRESS_RETRY_BUDGET_MS = 30_000L
+    private const val FALLBACK_BUDGET_MS = 25_000L
 }

@@ -144,8 +144,8 @@ object KayaWebSearch {
         val encodedQuery = URLEncoder.encode(query.trim().take(300), "UTF-8")
         val connection = (URL("https://lite.duckduckgo.com/lite/?q=$encodedQuery")).openConnection() as HttpURLConnection
         connection.requestMethod = "GET"
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 20_000
+        connection.connectTimeout = 5_000
+        connection.readTimeout = 8_000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 KayaAI/1.0")
         connection.setRequestProperty("Accept-Language", "en-IN,en;q=0.9,hi;q=0.8")

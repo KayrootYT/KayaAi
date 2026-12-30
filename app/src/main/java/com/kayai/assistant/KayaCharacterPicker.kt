@@ -47,7 +47,7 @@ internal fun KayaCharacterPicker() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("AI Character", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Apna assistant character chuno — gol portrait par tap karo. Apex naya WebGL particle avatar hai; Kaya (Female) aur Kabir (Male) bhi ready hain.",
+            "Apna assistant character chuno — gol portrait par tap karo. Kaya 3D video wala triangular avatar hai; Apex, Kaya (Female) aur Kabir (Male) bhi ready hain.",
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -85,23 +85,29 @@ internal fun KayaCharacterPicker() {
                                     shape = CircleShape,
                                 ),
                         ) {
-                            if (character == KayaAvatarCharacter.APEX) {
-                                KayaApexAvatar(
-                                    state = KayaVoiceState.IDLE,
-                                    level = 0.15f,
-                                    modifier = Modifier.fillMaxSize(),
-                                    interactive = false,
-                                    showHud = false,
-                                    showCaption = false,
-                                )
-                            } else {
-                                KayaHologramAvatar(
-                                    state = KayaVoiceState.IDLE,
-                                    level = 0.15f,
-                                    accent = Color(0xFF6FE7FF),
-                                    modifier = Modifier.fillMaxSize(),
-                                    male = character == KayaAvatarCharacter.MALE,
-                                )
+                            when (character) {
+                                KayaAvatarCharacter.APEX -> {
+                                    KayaApexAvatar(
+                                        state = KayaVoiceState.IDLE,
+                                        level = 0.15f,
+                                        modifier = Modifier.fillMaxSize(),
+                                        interactive = false,
+                                        showHud = false,
+                                        showCaption = false,
+                                    )
+                                }
+                                KayaAvatarCharacter.VIDEO_3D -> {
+                                    KayaVideoAvatar(modifier = Modifier.fillMaxSize())
+                                }
+                                else -> {
+                                    KayaHologramAvatar(
+                                        state = KayaVoiceState.IDLE,
+                                        level = 0.15f,
+                                        accent = Color(0xFF6FE7FF),
+                                        modifier = Modifier.fillMaxSize(),
+                                        male = character == KayaAvatarCharacter.MALE,
+                                    )
+                                }
                             }
                         }
                         if (isSelected) {

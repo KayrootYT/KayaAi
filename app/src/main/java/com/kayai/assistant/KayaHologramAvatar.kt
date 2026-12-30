@@ -647,6 +647,7 @@ internal fun KayaHologramAvatar(
 
 /** Selectable AI assistant characters (VoisLabs-style picker: round portraits, Male/Female). */
 enum class KayaAvatarCharacter(val label: String, val gender: String, val tagline: String) {
+    VIDEO_3D("Kaya 3D", "3D Video", "Video jaisa ghoomta triangular 3D avatar"),
     APEX("Apex", "Energy AI", "Holographic particle assistant"),
     FEMALE("Kaya", "Female", "Garam-dil, chulbuli AI companion"),
     MALE("Kabir", "Male", "Shaant, samajhdaar AI companion"),
@@ -659,9 +660,9 @@ object KayaAvatarCharacterPref {
     fun read(context: android.content.Context): KayaAvatarCharacter {
         val raw = context.applicationContext
             .getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
-            .getString(KEY, KayaAvatarCharacter.APEX.name)
-        return runCatching { KayaAvatarCharacter.valueOf(raw ?: KayaAvatarCharacter.APEX.name) }
-            .getOrDefault(KayaAvatarCharacter.APEX)
+            .getString(KEY, KayaAvatarCharacter.VIDEO_3D.name)
+        return runCatching { KayaAvatarCharacter.valueOf(raw ?: KayaAvatarCharacter.VIDEO_3D.name) }
+            .getOrDefault(KayaAvatarCharacter.VIDEO_3D)
     }
 
     fun write(context: android.content.Context, character: KayaAvatarCharacter) {
