@@ -155,6 +155,89 @@ object FeatureAiService {
             }
         }
 
+        // Built-in screen macros: deterministic, fast execution for known app workflows
+        // (image/video generation, asking ChatGPT/Gemini). A required step failure falls
+        // through to the AI agent loop, starting from wherever the screen is now.
+        var macroFallbackNote: String? = null
+        val builtinMacro = runCatching { KayaBuiltinMacros.match(cleanInput) }.getOrNull()
+        if (builtinMacro != null) {
+            onProgress("${builtinMacro.macro.name} macro chala rahi hoon…")
+            val macroResult = KayaMacroRunner.run(appContext, builtinMacro) { progress -> onProgress(progress) }
+            coroutineContext.ensureActive()
+            val macro = builtinMacro.macro
+            if (macroResult.ok) {
+                val paramValue = builtinMacro.params.values.firstOrNull()?.trim().orEmpty()
+                val replyText = if (macro.steps.lastOrNull()?.tool == "read_screen_text") {
+                    onProgress("Jawab taiyaar kar rahi hoon…")
+                    val observed = try {
+                        completeWithObservation(
+                            appContext,
+                            requestHistory,
+                            "User request: $cleanInput\nApp screen par dikha jawab (visible text captured from ${macro.name}):\n${macroResult.capturedText.take(3_500)}"
+                        )
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Throwable) {
+                        ""
+                    }
+                    observed.ifBlank { macroResult.capturedText.take(1_500) }
+                } else {
+                    when (macro.name) {
+                        "chatgpt image" -> "ChatGPT me image bana kar gallery me save kar di" +
+                            if (paramValue.isNotBlank()) " — \"${paramValue.take(90)}\"." else "."
+                        "gemini image" -> "Gemini me image bana kar gallery me save kar di" +
+                            if (paramValue.isNotBlank()) " — \"${paramValue.take(90)}\"." else "."
+                        "gemini video" -> "Gemini me video bana kar save kar diya" +
+                            if (paramValue.isNotBlank()) " — \"${paramValue.take(90)}\"." else "."
+                        else -> "${macro.name} macro pura ho gaya."
+                    }
+                }
+                val taggedMacro = KayaPersonaTracker.applyTag(
+                    KayaPersonaTracker.ensureSafetyLine(replyText, cleanInput),
+                    KayAiSpeechStyle.NEUTRAL
+                )
+                val finalMacroText = KayAiEmotionEngine.stripLeadingTag(taggedMacro)
+                if (persistToChatStore) {
+                    val now = System.currentTimeMillis()
+                    runCatching {
+                        chatStore.append(StoredMessage(now, cleanInput, true, now))
+                        chatStore.append(StoredMessage(now + 1, finalMacroText, false, now + 1))
+                    }
+                }
+                return KayaConversationReply(
+                    text = finalMacroText,
+                    style = KayAiSpeechStyle.NEUTRAL,
+                    actionNotes = macroResult.notes.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10),
+                    plan = plan,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
+                )
+            } else if (macroResult.cancelled) {
+                val finalMacroText = KayAiEmotionEngine.stripLeadingTag(
+                    KayaPersonaTracker.applyTag(
+                        KayaPersonaTracker.ensureSafetyLine("Screen task stop kar diya.", cleanInput),
+                        KayAiSpeechStyle.NEUTRAL
+                    )
+                )
+                if (persistToChatStore) {
+                    val now = System.currentTimeMillis()
+                    runCatching {
+                        chatStore.append(StoredMessage(now, cleanInput, true, now))
+                        chatStore.append(StoredMessage(now + 1, finalMacroText, false, now + 1))
+                    }
+                }
+                return KayaConversationReply(
+                    text = finalMacroText,
+                    style = KayAiSpeechStyle.NEUTRAL,
+                    actionNotes = macroResult.notes.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(10),
+                    plan = plan,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0),
+                )
+            } else {
+                macroFallbackNote = "Built-in macro '${macro.name}' required step fail hua: ${macroResult.failedStep}. " +
+                    "Ab AI agent current screen se isi kaam ko continue karega."
+            }
+        }
+
         onProgress("Soch rahi hoon…")
         val (rawResponse, webSources) = generateConversationResponseWithSources(appContext, requestHistory, onProgress)
         val taskKind = KayaTaskTemplates.kind(cleanInput)
@@ -186,13 +269,14 @@ object FeatureAiService {
         var actionNotes = KayAiActionEngine.executeAll(
             appContext, actionParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
         )
+        macroFallbackNote?.let { note -> actionNotes = listOf(note) + actionNotes }
         val skillGatePending = activeSkill != null &&
             KayaSkillConfirmationGate.pendingFor(cleanInput, activeSkill.id) != null
         val screenActionTypes = setOf(
             "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
             "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
             "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
-            "LONG_PRESS", "SWIPE", "FIND_UI"
+            "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO"
         )
         val firstHadScreenActions = actionParsed.actions.any { it.type in screenActionTypes }
         var lastModelText = actionParsed.text.trim()

@@ -45,6 +45,8 @@ object KayAiActionEngine {
         - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use CLICK_POINT only as a last resort.
         - If a result says Screen Agent/accessibility is OFF or the app is blocked, stop retrying and tell the user the exact setting from the result to enable.
         - Verify after every tap/type/scroll (READ_SCREEN or VERIFY_TEXT) before claiming the task is done.
+        - Built-in screen macros fix fast, reliable workflows for common app tasks. Use one when the user's request matches its intent: [[KAYA_ACTION:RUN_MACRO:chatgpt image|a cute cat in space]]
+          Available macros: ${KayaBuiltinMacros.summaryForPrompt()}
         - If an action fails, try a different route or report the exact failure; never pretend success.
         - NEVER reply with only progress narration like "ruko", "check karke batati hoon", "dekh rahi hoon". Either emit the next action tag now, or give the verified final answer/blocker.
 
@@ -415,6 +417,41 @@ object KayAiActionEngine {
                             }
                         }
                     }
+                    "RUN_MACRO" -> {
+                        val name = action.payload.substringBefore("|").trim()
+                        val param = action.payload.substringAfter("|", "").trim()
+                        val macro = KayaBuiltinMacros.byName(name)
+                        if (macro == null) {
+                            completed = false
+                            notes += "Built-in macro '$name' nahi mila. Available: ${KayaBuiltinMacros.all.joinToString(", ") { it.name }}"
+                        } else {
+                            val params = if (macro.params.isEmpty()) emptyMap()
+                            else macro.params.associateWith { param }
+                            val result = KayaMacroRunner.run(
+                                context = context,
+                                match = MacroMatch(macro, params),
+                                trackTaskState = false,
+                            )
+                            notes += result.notes
+                            when {
+                                result.cancelled -> {
+                                    completed = false
+                                    notes += "Built-in macro '${macro.name}' user ne stop kiya."
+                                }
+                                result.ok -> {
+                                    if (macro.steps.lastOrNull()?.tool == "read_screen_text") {
+                                        notes += "Macro '${macro.name}' complete. Screen answer: ${result.capturedText.take(1_800)}"
+                                    } else {
+                                        notes += "Built-in macro '${macro.name}' complete."
+                                    }
+                                }
+                                else -> {
+                                    completed = false
+                                    notes += "Built-in macro '${macro.name}' fail hua: ${result.failedStep ?: "unknown step"}"
+                                }
+                            }
+                        }
+                    }
                     "CAPTURE_AND_ANALYZE" -> {
                         val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
                         if (KayaTaskSafety.isSensitiveFieldLabel(pkg) || KayaTaskSafety.classify(pkg) == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
@@ -695,7 +732,7 @@ object KayAiActionEngine {
             // Navigation / screen-interaction steps are part of completing any user task.
             "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
             "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
-            "LONG_PRESS", "SWIPE", "FIND_UI" -> taskIntent || screenTaskRunning || has(
+            "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO" -> taskIntent || screenTaskRunning || has(
                 "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
                 "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
             )
