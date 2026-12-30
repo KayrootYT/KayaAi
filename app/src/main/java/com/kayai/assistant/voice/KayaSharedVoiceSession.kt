@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.ai.KayaCloudStt
+import com.kayai.assistant.KayaLiveSessionState
 import com.kayai.assistant.ai.KayaVoiceApiClient
 import com.kayai.assistant.ai.KayAiSpeechStyle
 import com.kayai.assistant.security.SecureSecretStore
@@ -265,7 +266,10 @@ class KayaSharedVoiceSession(
             onSpeechStart = { handleSpeechStart() },
             onPcmUtterance = { pcm -> main.post { handleUtterance(pcm) } },
             onBargeIn = { interruptForNewSpeech() },
-            onLevel = { level -> main.post { if (!released) onLevel(level) } },
+            onLevel = { level ->
+                KayaLiveSessionState.micLevel = level.coerceIn(0f, 1f)
+                main.post { if (!released) onLevel(level) }
+            },
         )
         vad = capture
         val started = runCatching { capture.start() }
@@ -669,6 +673,7 @@ class KayaSharedVoiceSession(
     fun stop() {
         if (released) return
         active = false
+        KayaLiveSessionState.micLevel = 0f
         startingJob?.cancel()
         startingJob = null
         pendingManual = null

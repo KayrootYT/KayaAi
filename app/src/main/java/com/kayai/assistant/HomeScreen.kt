@@ -97,6 +97,14 @@ internal fun HomeScreen(
     var brief by remember { mutableStateOf("") }
     var reminderCount by remember { mutableIntStateOf(0) }
     var memoryCount by remember { mutableIntStateOf(0) }
+    var liveMicLevel by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            liveMicLevel = KayaLiveSessionState.micLevel.coerceIn(0f, 1f)
+            kotlinx.coroutines.delay(40)
+        }
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -211,7 +219,6 @@ internal fun HomeScreen(
                                 CircleShape
                             )
                     )
-                    val orbPalette = rememberGlassPalette()
                     val heroCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
                     Box(
                         Modifier.size(228.dp).clickable { openVoice() },
@@ -241,25 +248,13 @@ internal fun HomeScreen(
                             )
                         }
                     }
-                    // Liquid Glass lens rim around the orb
-                    Box(
-                        Modifier
-                            .size(236.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.White.copy(alpha = 0.04f))
-                                )
-                            )
-                            .border(BorderStroke(1.2.dp, orbPalette.specularRim), CircleShape)
-                    )
                 }
                 Spacer(Modifier.height(2.dp))
                 KayaWaveform(
                     modifier = Modifier.width(168.dp).height(30.dp),
                     barCount = 24,
-                    level = 0.12f,
-                    active = false
+                    level = liveMicLevel,
+                    active = liveMicLevel > 0.015f
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(

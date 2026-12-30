@@ -50,6 +50,9 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
         setEGLContextClientVersion(3);
         setEGLConfigChooser(8, 8, 8, 8, 16, 0);
         getHolder().setFormat(PixelFormat.TRANSLUCENT);
+        // Keep the GL surface translucent over the Compose screen instead of showing
+        // an opaque black rectangle around the rendered orb.
+        setZOrderMediaOverlay(true);
         setRenderer(this);
     }
 

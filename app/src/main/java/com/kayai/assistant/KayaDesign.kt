@@ -978,8 +978,10 @@ internal fun KayaWaveform(
         for (i in 0 until n) {
             val wave = (sin(phase + i * 0.72f) * 0.5f + 0.5f)
             val wave2 = (cos(phase * 0.7f + i * 1.31f) * 0.5f + 0.5f)
-            val amp = if (active) (0.22f + 0.55f * wave * (0.45f + 0.55f * wave2)) else 0.18f
-            val height = size.height * (amp + level.coerceIn(0f, 1f) * 0.30f * (0.4f + 0.6f * wave))
+            val input = level.coerceIn(0f, 1f)
+            val idleMotion = if (active) 0.10f + 0.18f * wave * (0.35f + 0.65f * wave2) else 0.055f
+            // Real microphone energy controls bar height; louder speech rises more.
+            val height = size.height * (idleMotion + input * (0.24f + 0.58f * wave))
             val left = i * gap + (gap - barW) / 2f
             drawRoundRect(
                 brush = brush,
