@@ -395,16 +395,8 @@ private fun DrawScope.drawApexScene(
     }
 
     // ------------------------------------------------------------------
-    // Deep navy backdrop with a soft central glow.
-    // ------------------------------------------------------------------
-    drawRect(
-        Brush.verticalGradient(
-            listOf(Color(0xFF050D22), Color(0xFF081A3D), Color(0xFF030814)),
-            startY = 0f,
-            endY = h,
-        ),
-        size = Size(w, h),
-    )
+    // Transparent canvas: let the app's scenic background show through.
+    // The avatar body below renders its own depth and glow.
     drawCircle(
         Brush.radialGradient(
             listOf(
