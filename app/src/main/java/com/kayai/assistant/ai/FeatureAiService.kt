@@ -162,7 +162,11 @@ object FeatureAiService {
         val builtinMacro = runCatching { KayaBuiltinMacros.match(cleanInput) }.getOrNull()
         if (builtinMacro != null) {
             onProgress("${builtinMacro.macro.name} macro chala rahi hoon…")
-            val macroResult = KayaMacroRunner.run(appContext, builtinMacro) { progress -> onProgress(progress) }
+            val macroResult = KayaMacroRunner.run(
+                context = appContext,
+                match = builtinMacro,
+                onProgress = { progress -> onProgress(progress) },
+            )
             coroutineContext.ensureActive()
             val macro = builtinMacro.macro
             if (macroResult.ok) {
