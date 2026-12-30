@@ -391,7 +391,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                             state = state,
                             level = level,
                             accent = accent,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            onTap = { toggleMic() }
                         )
                     }
                     else -> {

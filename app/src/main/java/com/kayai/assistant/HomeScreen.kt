@@ -229,7 +229,7 @@ internal fun HomeScreen(
                                 )
                             }
                             KayaAvatarCharacter.TRIANGLE -> {
-                                KayaTriAvatar(modifier = Modifier.fillMaxSize())
+                                KayaTriAvatar(modifier = Modifier.fillMaxSize(), onTap = { openVoice() })
                             }
                             else -> {
                                 KayaHologramAvatar(

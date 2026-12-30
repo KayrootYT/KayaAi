@@ -97,7 +97,7 @@ internal fun KayaCharacterPicker() {
                                     )
                                 }
                                 KayaAvatarCharacter.TRIANGLE -> {
-                                    KayaTriAvatar(modifier = Modifier.fillMaxSize())
+                                    KayaTriAvatar(modifier = Modifier.fillMaxSize(), interactive = false)
                                 }
                                 else -> {
                                     KayaHologramAvatar(
