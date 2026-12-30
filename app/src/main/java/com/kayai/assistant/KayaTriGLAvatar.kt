@@ -14,10 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kayai.assistant.voice.KayaVoiceState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -26,18 +26,19 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Real 3D version of the triangular Kaya avatar, rendered with OpenGL ES 3.0.
- *
- * Approach adapted (geometry, blink/squash deformation and fresnel shell shading)
- * from the fun.inc Joyride "Unwrap" artwork. Copyright 2026 Thomas Dimson and
- * contributors / Fun Limited Liability Company; Joyride is MIT/Apache-2.0 licensed.
- * Outline points, sizes, colours, motion timing and the Android/Compose plumbing
- * here are KayaAi's own. If GL cannot start, the Canvas avatar is shown instead.
+ * Real 3D triangular Kaya avatar rendered with OpenGL ES 3.0, using the same code
+ * approach as the fun.inc Joyride "Unwrap" artwork: procedural cursor/knot meshes
+ * (KayaTriMesh.kt), their vertex/fragment shaders (KayaTriShaders.kt), this
+ * renderer, and the spin/idle motion formulas from UnwrapMotion. Copyright 2026
+ * Thomas Dimson and contributors / Fun Limited Liability Company; Joyride is
+ * MIT/Apache-2.0 licensed. KayaAi additions: voice-state squash/gaze tweaks on
+ * top of the idle formulas, transparent clear colour, Canvas fallback on GL error.
  */
 @Composable
 internal fun KayaTriAvatar(
@@ -79,7 +80,7 @@ internal fun KayaTriAvatar(
                 setEGLContextClientVersion(3)
                 setEGLConfigChooser(8, 8, 8, 8, 16, 0)
                 holder.setFormat(PixelFormat.TRANSLUCENT)
-                setRenderer(KayaTriRenderer(motionState) { failed = true })
+                setRenderer(TriRenderer(motionState) { failed = true })
                 renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                 glView = this
             }
@@ -94,118 +95,119 @@ private class KayaTriMotionState {
     @Volatile var level: Float = 0.12f
 }
 
-// ---------- Shaders (adapted: blink + volume-preserving squash, fresnel shell) ----------
+private fun triSq(v: Float) = v * v
 
-private const val TRI_VERTEX = """
-        #version 300 es
-        precision highp float;
-        layout(location=0) in vec3 point;
-        layout(location=1) in vec3 normal;
-        layout(location=2) in vec2 pattern;
-        uniform vec3 uScreen;
-        uniform vec4 uObject;
-        uniform mat3 uRot;
-        uniform vec3 uBody;
-        uniform vec4 uFace;
-        uniform highp int uPart;
-        uniform vec2 uScene;
-        out vec3 vN, vV, vLocal, vCore;
-        out vec2 vUv;
+private fun triPulse(t: Float, start: Float, peak: Float, end: Float): Float =
+    triEase(start, peak, t) - triEase(peak, end, t)
 
-        void blink(inout vec3 p, inout vec3 n) {
-            float lid = pattern.x < 1.5 ? uFace.x : uFace.y;
-            float arch = .051 * (1. - smoothstep(.1, .63, lid));
-            p.y = .14 + (p.y - .14) * lid + arch * (.25 - pattern.y * pattern.y);
-            n.y /= lid;
-            n.x += 2. * arch * pattern.y / .082 * n.y;
-            p.z -= .45 * dot(p.xy - vec2(-.15, .14) + .5 * uFace.zw, uFace.zw);
-            p.xy += uFace.zw;
-            n.xy += .45 * n.z * uFace.zw;
+/**
+ * Motion port: the free-spin integration and damped tilt spring from
+ * UnwrapMotion.advance()/level(), plus the idle() breath/blink/gaze formulas.
+ */
+private class TriMotion {
+    var yaw = -.38f
+    var pitch = .09f
+    var roll = -.048f
+    private var spin = 0f
+    private var tiltSpeed = 0f
+    private var direction = 1f
+    var clockMs = 0f
+    var idleMs = 0f
+
+    val angularSpeed: Float get() = spin
+    val age: Float get() = idleMs * .001f
+
+    fun advance(ms: Float) {
+        idleMs += ms
+        clockMs += ms
+        val dt = ms * .001f
+        val t = clockMs * .001f
+        // Integrate the slowing spin over the whole frame, coasting in one direction.
+        val target = direction * (.16f + .52f * triSq(sin(yaw)))
+        val drag = 1.65f
+        val lost = (spin - target) * (1f - exp(-drag * dt))
+        yaw = (yaw + target * dt + lost / drag) % (2f * PI.toFloat())
+        spin -= lost
+        level(.12f * cos(t * 1.1f), dt)
+        roll = roll + (-.043f * cos(t * .81f) - roll) * min(1f, 3f * dt)
+    }
+
+    /** Tilt has stops. A critically damped spring carries a diagonal flick back to upright. */
+    private fun level(rest: Float, dt: Float) {
+        val offset = pitch - rest
+        val drift = (tiltSpeed + 5f * offset) * dt
+        val decay = exp(-5f * dt)
+        pitch = rest + (offset + drift) * decay
+        tiltSpeed = (tiltSpeed - 5f * drift) * decay
+        if (abs(pitch) > 1.14f) {
+            pitch = if (pitch > 0) 1.14f else -1.14f
+            tiltSpeed = 0f
         }
+    }
 
-        void squash(inout vec3 p, inout vec3 n) {
-            float width = 1. + uBody.y * p.y;
-            float spread = inversesqrt(uBody.x);
-            float vertical = uBody.x / (width * width);
-            vec2 slope = spread * uBody.y * p.xz + vec2(uBody.z * (.85 + p.y), 0.);
-            p.xz *= width * spread;
-            p.x += uBody.z * p.y * (.85 + .5 * p.y);
-            p.y *= uBody.x / width;
-            n.xz /= width * spread;
-            n.y = (n.y - dot(n.xz, slope)) / vertical;
+    data class Pose(
+        val rotation: FloatArray,
+        val squash: Float,
+        val taper: Float,
+        val bend: Float,
+        val eyes: Float,
+        val rightEye: Float,
+        val lookX: Float,
+        val lookY: Float,
+        val yaw: Float,
+        val pitch: Float,
+        val roll: Float
+    )
+
+    /** idle() from UnwrapMotion, with Kaya voice-state squash/gaze additions. */
+    fun idlePose(centerX: Float, centerY: Float, radius: Float, state: KayaVoiceState, levelIn: Float): Pose {
+        val t = clockMs * .001f
+        val breath = sin(idleMs * .00236f)
+        val sway = sin(t * 1.58f)
+        val turn = sin(t * 1.19f)
+        val glance = triPulse(t % 8f, 1.6f, 1.84f, 2.55f) - triPulse(t % 8f, 5.1f, 5.32f, 6.15f)
+        val beat = idleMs % 12300f
+        val blink = triPulse(beat, 1020f, 1090f, 1220f) + triPulse(beat, 4640f, 4705f, 4840f) +
+            triPulse(beat, 8760f, 8830f, 8960f) + triPulse(beat, 9060f, 9120f, 9230f)
+        val poseYaw = yaw + .15f * turn
+        val posePitch = pitch - .066f * sway
+        val poseRoll = .095f * sin(t * 1.88f)
+        var squash = 1f + .021f * breath
+        var lookY = -.021f * sway
+        when (state) {
+            KayaVoiceState.SPEAKING -> squash += .05f * levelIn.coerceIn(0f, 1f) * abs(sin(t * 9f))
+            KayaVoiceState.THINKING -> lookY -= .02f
+            else -> Unit
         }
+        return Pose(
+            rotation = triRotation(poseYaw, posePitch, poseRoll),
+            squash = squash,
+            taper = .012f * breath,
+            bend = .014f * sway,
+            eyes = 1f - .92f * blink,
+            rightEye = 1f - .92f * blink,
+            lookX = .034f * glance - .025f * turn,
+            lookY = lookY,
+            yaw = poseYaw,
+            pitch = posePitch,
+            roll = poseRoll
+        )
+    }
+}
 
-        void main() {
-            vec3 p = point, n = normal;
-            if (uPart == 2 && pattern.x > .5) blink(p, n);
-            if (uPart == 3) {
-                float c = cos(uScene.y), s = sin(uScene.y);
-                mat2 spin = mat2(c, s, -s, c);
-                p.xy = spin * p.xy * .635 + vec2(-.135, .014);
-                n.xy = spin * n.xy;
-            }
-            vLocal = p;
-            p = uRot * p;
-            n = uRot * n;
-            if (uPart == 2 || uPart == 3) squash(p, n);
-            vec3 camera = p * uObject.z;
-            camera.z += uObject.w;
-            vV = vec3(0., 0., uScreen.z) - camera;
-            vec3 ray = normalize(vV * uRot);
-            vCore = vLocal - dot(ray, vLocal) * ray;
-            vN = normalize(n);
-            vUv = pattern;
-            vec2 center = vec2(1., -1.) * (2. * uObject.xy / uScreen.xy - 1.);
-            float w = 1. - camera.z / uScreen.z;
-            gl_Position = vec4(center * w + camera.xy * 2. / uScreen.xy, -camera.z * 2. / uScreen.z, w);
-        }
-        """
+/** Rz Rx Ry rotation, columns in GL order (ObjectPose.place). */
+private fun triRotation(turn: Float, tilt: Float, lean: Float): FloatArray {
+    val a = cos(turn); val b = sin(turn)
+    val c = cos(tilt); val d = sin(tilt)
+    val e = cos(lean); val f = sin(lean)
+    return floatArrayOf(
+        e * a - f * d * b, f * a + e * d * b, -c * b,
+        -f * c, e * c, d,
+        e * b + f * d * a, f * b - e * d * a, c * a
+    )
+}
 
-private const val TRI_FRAGMENT = """
-        #version 300 es
-        precision highp float;
-        in vec3 vN, vV, vLocal, vCore;
-        in vec2 vUv;
-        uniform highp int uPart;
-        uniform vec2 uScene;
-        out vec4 outColor;
-
-        vec4 bodyShell(vec3 n, vec3 v) {
-            float facing = clamp(dot(n, v), 0., 1.);
-            float rim = 1. - facing;
-            vec3 blue = vec3(.05, .42, .98);
-            vec3 ice = vec3(.55, .93, 1.);
-            float glow = exp(-8. * abs(length(vCore) - .26));
-            float veil = .29 + .64 * smoothstep(.46, 1., rim);
-            float caustic = sin(9. * vLocal.x + 5. * vLocal.z + 2. * sin(vLocal.y * 6.)) * sin(8. * vLocal.y - 3. * vLocal.x);
-            float haze = sin(vLocal.y * 17. + caustic * 4.) * sin(17. * vLocal.z + 2. * vLocal.x);
-            vec3 lit = vec3(.01, .09, .19) + blue * (.54 * glow + .40 * rim + .07 * caustic + .035 * haze)
-                + ice * (1.04 * pow(rim, 2.23) + .51 * pow(max(0., dot(n, normalize(vec3(-.66, .75, .39)))), 12.));
-            lit += vec3(.19, .54, .72) * pow(1. - abs(caustic), 10.) * (.26 * glow + .14 * rim);
-            if (vUv.x > .5) {
-                lit = vec3(.003, .042, .084) + ice * (.89 * pow(rim, 1.52) + .88 * pow(max(0., dot(n, normalize(vec3(-.4, .4, .84)))), 80.));
-                veil = 1.;
-            }
-            float kick = 4. * uScene.x * (1. - uScene.x);
-            vec3 col = lit + ice * kick * (.067 + .29 * pow(max(0., dot(n, normalize(vec3(-.6, .65, .49)))), 2.));
-            return vec4(col, veil * uScene.x);
-        }
-
-        void main() {
-            vec3 n = normalize(vN), v = normalize(vV);
-            if (uPart == 3) {
-                float facing = clamp(dot(n, v), 0., 1.);
-                float shine = max(0., dot(n, normalize(vec3(-.39, .69, .7) + v)));
-                vec3 pearl = vec3(.07, .34, .70) + vec3(1.25, .95, .80) * pow(1. - facing, .93)
-                    + vec3(.22, .32, .38) * max(0., n.y) + .39 * pow(shine, 12.);
-                outColor = vec4(pearl, uScene.x);
-                return;
-            }
-            outColor = bodyShell(n, v);
-        }
-        """
-
-// ---------- GL renderer ----------
+// ---------- Geometry upload (SetupGl port) ----------
 
 private class TriGeometry(mesh: TriMesh) {
     val vao: Int
@@ -245,40 +247,48 @@ private class TriGeometry(mesh: TriMesh) {
     }
 }
 
-private class KayaTriRenderer(
-    private val motion: KayaTriMotionState,
+// ---------- Renderer (UnwrapRenderer character path, SIGN_IN scene) ----------
+
+private class TriRenderer(
+    private val motionState: KayaTriMotionState,
     private val onFailed: () -> Unit
 ) : GLSurfaceView.Renderer {
 
     private var program = 0
     private var uScreen = 0
     private var uObject = 0
-    private var uRot = 0
+    private var uRotation = 0
     private var uPart = 0
+    private var uTear = 0
     private var uBody = 0
     private var uFace = 0
+    private var uIllumination = 0
     private var uScene = 0
     private var cursorGeo: TriGeometry? = null
     private var knotGeo: TriGeometry? = null
     private var width = 1
     private var height = 1
-    private var startNanos = 0L
+    private val motion = TriMotion()
+    private var lastNanos = 0L
 
     override fun onSurfaceCreated(gl: GL10, config: EGLConfig) {
-        startNanos = System.nanoTime()
+        lastNanos = System.nanoTime()
         try {
-            program = compileProgram(TRI_VERTEX, TRI_FRAGMENT)
-            uScreen = GLES30.glGetUniformLocation(program, "uScreen")
-            uObject = GLES30.glGetUniformLocation(program, "uObject")
-            uRot = GLES30.glGetUniformLocation(program, "uRot")
-            uPart = GLES30.glGetUniformLocation(program, "uPart")
-            uBody = GLES30.glGetUniformLocation(program, "uBody")
-            uFace = GLES30.glGetUniformLocation(program, "uFace")
-            uScene = GLES30.glGetUniformLocation(program, "uScene")
+            program = compileProgram(TRI_VERTEX_SHADER, TRI_FRAGMENT_SHADER)
+            uScreen = GLES30.glGetUniformLocation(program, "screen")
+            uObject = GLES30.glGetUniformLocation(program, "object")
+            uRotation = GLES30.glGetUniformLocation(program, "rotation")
+            uPart = GLES30.glGetUniformLocation(program, "part")
+            uTear = GLES30.glGetUniformLocation(program, "tear")
+            uBody = GLES30.glGetUniformLocation(program, "body")
+            uFace = GLES30.glGetUniformLocation(program, "face")
+            uIllumination = GLES30.glGetUniformLocation(program, "illumination")
+            uScene = GLES30.glGetUniformLocation(program, "scene")
             cursorGeo = TriGeometry(buildTriCursor())
             knotGeo = TriGeometry(buildTriKnot())
+            // Transparent clear (KayaAi avatar sits on any background).
             GLES30.glClearColor(0f, 0f, 0f, 0f)
-            GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         } catch (t: Throwable) {
             Log.w("KayaTriGL", "init failed", t)
             program = 0
@@ -296,59 +306,43 @@ private class KayaTriRenderer(
         if (program == 0) return
         val cursor = cursorGeo ?: return
         val knot = knotGeo ?: return
-        val t = (System.nanoTime() - startNanos) / 1e9f
-        val state = motion.state
-        val lvl = motion.level.coerceIn(0f, 1f)
+        val now = System.nanoTime()
+        val dtMs = ((now - lastNanos) / 1e6f).coerceIn(0f, 50f)
+        lastNanos = now
+        motion.advance(dtMs)
 
-        val breathePeriod = when (state) {
-            KayaVoiceState.THINKING -> 1.05f
-            KayaVoiceState.LISTENING -> 1.6f
-            KayaVoiceState.SPEAKING -> 0.95f
-            else -> 2.1f
-        }
-        val breath = sin(2f * PI.toFloat() * t / breathePeriod)
-        var squash = 1f + .028f * breath
-        var taper = .014f * breath
-        var bend = .018f * sin(t * 1.58f)
-        when (state) {
-            KayaVoiceState.SPEAKING -> {
-                squash += .05f * lvl * abs(sin(t * 9f))
-                bend += .02f * lvl * sin(t * 11f)
-            }
-            KayaVoiceState.LISTENING -> {
-                bend += .03f * sin(t * 2.03f)
-                taper += .01f * sin(t * 2.2f)
-            }
-            KayaVoiceState.THINKING -> squash += .012f * sin(t * 6.28f)
-            else -> Unit
-        }
-
-        val blinkCycle = t % 3.9f
-        val blink = triPulse(blinkCycle, 0f, .07f, .22f) +
-            0.6f * triPulse(t % 7.7f, .1f, .16f, .3f)
-        val eyes = (1f - .92f * blink).coerceIn(0.08f, 1f)
-        val lookX = .03f * sin(t * .7f) + if (state == KayaVoiceState.LISTENING) .015f else 0f
-        val lookY = .02f * sin(t * .9f + 1f) + if (state == KayaVoiceState.THINKING) -.035f else 0f
-
-        val yaw = t * (2f * PI.toFloat() / 12f) + .12f * sin(t * .8f)
-        val pitch = .14f * sin(t * .55f) + if (state == KayaVoiceState.THINKING) -.05f else 0f
-        val roll = .05f * sin(t * .8f + 1f)
-        val rotation = rotationMatrix(yaw, pitch, roll)
         val radius = min(width, height) * .36f
-        val exposure = triEase(0f, .8f, t)
+        val focal = max(1f, 7f * radius)
+        val centerX = width * .5f
+        val centerY = height * .52f
+        val pose = motion.idlePose(centerX, centerY, radius, motionState.state, motionState.level)
+        val age = motion.age
+        val speed = motion.angularSpeed
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-        GLES30.glEnable(GLES30.GL_CULL_FACE)
-        GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glUseProgram(program)
-        GLES30.glUniform3f(uScreen, width.toFloat(), height.toFloat(), 7f * radius)
-        GLES30.glUniform4f(uObject, width * .5f, height * .52f, radius, 0f)
-        GLES30.glUniformMatrix3fv(uRot, 1, false, rotation, 0)
-        GLES30.glUniform3f(uBody, squash, taper, bend)
-        GLES30.glUniform4f(uFace, eyes, eyes, lookX, lookY)
-        GLES30.glUniform2f(uScene, exposure, yaw * .6f)
+        GLES30.glUniform3f(uScreen, width.toFloat(), height.toFloat(), focal)
+        // No pouch in KayaAi: tear stays at rest so the vertex bend never runs.
+        GLES30.glUniform4f(uTear, -1f, 1f, 0f, 0f)
+        GLES30.glUniform1f(uIllumination, 1f)
+        GLES30.glEnable(GLES30.GL_CULL_FACE)
+
+        // SIGN_IN character lighting: exposure ramp + knot twist, verbatim formulas.
+        val exposure = .68f * (triEase(.26f, .335f, age) - triEase(.335f, .412f, age)) +
+            triEase(.38f, .515f, age) - .21f * (triEase(.50f, .55f, age) - triEase(.55f, .645f, age))
+        val spin = 6.283f * triEase(0f, .9f, age) + .115f * sin(age * 1.6f) - .03f * speed
+        GLES30.glUniform2f(uScene, exposure, spin)
+        val lookX = pose.lookX - .055f * triEase(.12f, .39f, age)
+        val lookY = pose.lookY + .265f * triEase(.12f, .39f, age)
+
+        GLES30.glUniform4f(uObject, centerX, centerY, radius, 0f)
+        GLES30.glUniformMatrix3fv(uRotation, 1, false, pose.rotation, 0)
+        GLES30.glUniform3f(uBody, pose.squash, pose.taper, pose.bend)
+        GLES30.glUniform4f(uFace, pose.eyes, pose.rightEye, lookX, lookY)
         GLES30.glUniform1i(uPart, 3)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
         knot.draw()
         GLES30.glUniform1i(uPart, 2)
         cursor.draw()
@@ -356,20 +350,6 @@ private class KayaTriRenderer(
         GLES30.glDisable(GLES30.GL_CULL_FACE)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glBindVertexArray(0)
-    }
-
-    private fun triPulse(t: Float, start: Float, peak: Float, end: Float): Float =
-        triEase(start, peak, t) - triEase(peak, end, t)
-
-    private fun rotationMatrix(turn: Float, tilt: Float, lean: Float): FloatArray {
-        val a = cos(turn); val b = sin(turn)
-        val c = cos(tilt); val d = sin(tilt)
-        val e = cos(lean); val f = sin(lean)
-        return floatArrayOf(
-            e * a - f * d * b, f * a + e * d * b, -c * b,
-            -f * c, e * c, d,
-            e * b + f * d * a, f * b - e * d * a, c * a
-        )
     }
 
     private fun compileProgram(vertex: String, fragment: String): Int {
