@@ -374,37 +374,25 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                     .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
                 contentAlignment = Alignment.Center
             ) {
-                when (jarvisCharacter) {
-                    KayaAvatarCharacter.APEX -> {
-                        KayaApexAvatar(
-                            state = state,
-                            level = level,
-                            modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
-                            subtitle = if (state == KayaVoiceState.SPEAKING) reply else "",
-                            showHud = false,
-                            showCaption = false,
-                            interactive = false
-                        )
-                    }
-                    KayaAvatarCharacter.TRIANGLE -> {
-                        KayaTriAvatar(
-                            state = state,
-                            level = level,
-                            accent = accent,
-                            modifier = Modifier.fillMaxSize(),
-                            onTap = { toggleMic() }
-                        )
-                    }
-                    else -> {
-                        KayaHologramAvatar(
-                            male = jarvisCharacter == KayaAvatarCharacter.MALE,
-                            state = state,
-                            level = level,
-                            accent = accent,
-                            modifier = Modifier.fillMaxSize(),
-                            emotion = activeEmotion
-                        )
-                    }
+                if (jarvisCharacter == KayaAvatarCharacter.APEX) {
+                    KayaApexAvatar(
+                        state = state,
+                        level = level,
+                        modifier = Modifier.fillMaxSize().clip(androidx.compose.foundation.shape.CircleShape),
+                        subtitle = if (state == KayaVoiceState.SPEAKING) reply else "",
+                        showHud = false,
+                        showCaption = false,
+                        interactive = false
+                    )
+                } else {
+                    KayaHologramAvatar(
+                        male = jarvisCharacter == KayaAvatarCharacter.MALE,
+                        state = state,
+                        level = level,
+                        accent = accent,
+                        modifier = Modifier.fillMaxSize(),
+                        emotion = activeEmotion
+                    )
                 }
             }
         }

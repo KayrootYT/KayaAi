@@ -3,6 +3,7 @@ package com.kayai.assistant
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -78,6 +80,38 @@ private fun frac(x: Float): Float = x - kotlin.math.floor(x)
 
 private fun hash(i: Int, seed: Float): Float =
     frac(abs(sin(i * seed) * 43758.5453f))
+
+/**
+ * Per-particle randoms precomputed once. The draw loop used to call [hash]
+ * (a sin) for every particle on every frame; tables make each frame cheap
+ * and stable (same values, same look).
+ */
+private class ApexSeedTables {
+    val starRx = FloatArray(70) { hash(it, 91.73f) }
+    val starRy = FloatArray(70) { hash(it, 45.31f) }
+    val ridgeS1 = FloatArray(2 * 4 * 38) { idx ->
+        val j = idx % 38
+        val layer = (idx / 38) % 4
+        val side = idx / (38 * 4)
+        hash(layer * 97 + j * 3 + side * 41, 12.9898f)
+    }
+    val ridgeS2 = FloatArray(2 * 4 * 38) { idx ->
+        val j = idx % 38
+        val layer = (idx / 38) % 4
+        val side = idx / (38 * 4)
+        hash(layer * 31 + j * 7 + side * 13, 78.233f)
+    }
+    val dustRx = FloatArray(90) { hash(it, 17.31f) }
+    val dustRy = FloatArray(90) { hash(it, 63.97f) }
+    val haloS1 = FloatArray(100) { hash(it, 12.9898f) }
+    val haloS2 = FloatArray(100) { hash(it, 78.233f) }
+    val haloS3 = FloatArray(100) { hash(it, 37.719f) }
+    val farS1 = FloatArray(36) { hash(it + 500, 11.173f) }
+    val farS2 = FloatArray(36) { hash(it + 500, 53.771f) }
+    val orbS1 = FloatArray(34) { hash(it + 900, 21.37f) }
+    val orbS2 = FloatArray(34) { hash(it + 900, 67.11f) }
+    val orbS3 = FloatArray(34) { hash(it + 900, 39.53f) }
+}
 
 /**
  * Native Compose/Skia Apex energy avatar.
@@ -107,6 +141,14 @@ internal fun KayaApexAvatar(
     val smoothLevel = remember { mutableFloatStateOf(0f) }
     val speakAmt = remember { mutableFloatStateOf(0f) }
     val listenAmt = remember { mutableFloatStateOf(0f) }
+    val thinkAmt = remember { mutableFloatStateOf(0f) }
+    val gazeX = remember { mutableFloatStateOf(0f) }
+    val gazeY = remember { mutableFloatStateOf(0f) }
+    val dragX = remember { mutableFloatStateOf(0f) }
+    val dragY = remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val seeds = remember { ApexSeedTables() }
+    val contourPaths = remember { List(160) { Path() } }
 
     LaunchedEffect(resolvedHandle) {
         var lastMs = 0L
@@ -134,6 +176,32 @@ internal fun KayaApexAvatar(
             val listenTarget = if (st == KayaVoiceState.LISTENING || st == KayaVoiceState.THINKING) 1f else 0f
             speakAmt.floatValue += (speakTarget - speakAmt.floatValue) * min(1f, dt * 6f)
             listenAmt.floatValue += (listenTarget - listenAmt.floatValue) * min(1f, dt * 6f)
+            val thinkTarget = if (st == KayaVoiceState.THINKING) 1f else 0f
+            thinkAmt.floatValue += (thinkTarget - thinkAmt.floatValue) * min(1f, dt * 4f)
+
+            // Gaze: eyes lead the head. Drag adds an offset that springs back on release.
+            val tt = time.floatValue
+            val gxTarget = when (st) {
+                KayaVoiceState.THINKING -> 0.55f
+                KayaVoiceState.SPEAKING -> sin(tt * 0.9f) * 0.25f
+                KayaVoiceState.INTERRUPTED -> sin(tt * 28f) * 0.3f
+                KayaVoiceState.LISTENING -> 0f
+                else -> sin(tt * 0.31f) * 0.45f
+            } + dragX.floatValue * 0.85f
+            val gyTarget = when (st) {
+                KayaVoiceState.THINKING -> -0.4f
+                KayaVoiceState.SPEAKING -> sin(tt * 7f) * smoothLevel.floatValue * 0.35f
+                KayaVoiceState.INTERRUPTED -> cos(tt * 26f) * 0.2f
+                KayaVoiceState.LISTENING -> 0f
+                else -> cos(tt * 0.23f) * 0.25f
+            } + dragY.floatValue * 0.85f
+            gazeX.floatValue += (gxTarget.coerceIn(-1f, 1f) - gazeX.floatValue) * min(1f, dt * 5f)
+            gazeY.floatValue += (gyTarget.coerceIn(-1f, 1f) - gazeY.floatValue) * min(1f, dt * 5f)
+            if (!dragging) {
+                val decay = exp(-dt * 2.2f)
+                dragX.floatValue *= decay
+                dragY.floatValue *= decay
+            }
         }
     }
 
@@ -165,8 +233,20 @@ internal fun KayaApexAvatar(
     val latestOnTap by rememberUpdatedState(onTap)
     val tapModifier = if (interactive) {
         Modifier.pointerInput(Unit) {
-            detectTapGestures(onTap = { latestOnTap?.invoke() })
-        }
+            detectDragGestures(
+                onDragStart = { dragging = true },
+                onDragEnd = { dragging = false },
+                onDragCancel = { dragging = false }
+            ) { change, dragAmount ->
+                change.consume()
+                dragX.floatValue = (dragX.floatValue + dragAmount.x / size.width.coerceAtLeast(1f) * 2.4f).coerceIn(-1f, 1f)
+                dragY.floatValue = (dragY.floatValue + dragAmount.y / size.height.coerceAtLeast(1f) * 2.4f).coerceIn(-1f, 1f)
+            }
+        }.then(
+            Modifier.pointerInput(Unit) {
+                detectTapGestures(onTap = { latestOnTap?.invoke() })
+            }
+        )
     } else {
         Modifier
     }
@@ -211,10 +291,15 @@ internal fun KayaApexAvatar(
                 lvl = lvl,
                 speak = speak,
                 listen = listen,
+                think = thinkAmt.floatValue.coerceIn(0f, 1f),
+                gazeX = gazeX.floatValue,
+                gazeY = gazeY.floatValue,
                 energy = energy,
                 flicker = flicker,
                 reveal = reveal,
                 state = state,
+                seeds = seeds,
+                contourPaths = contourPaths,
             )
         }
 
@@ -286,10 +371,28 @@ private fun DrawScope.drawApexScene(
     flicker: Float,
     reveal: Float,
     state: KayaVoiceState,
+    think: Float = 0f,
+    gazeX: Float = 0f,
+    gazeY: Float = 0f,
+    seeds: ApexSeedTables,
+    contourPaths: List<Path>,
 ) {
     val twoPi = (PI * 2.0).toFloat()
     fun sx(x: Float) = cx + x * unit
     fun sy(yUp: Float) = baseY - yUp * unit
+
+    // Layered parallax from gaze/drag: face moves most, background least.
+    val parX = gazeX * unit * 0.018f
+    val parY = gazeY * unit * 0.014f
+    val fbx = gazeX * 0.018f
+    val fbyUp = -gazeY * 0.014f
+    // Blink every ~3.7 s: smooth close-open over ~170 ms.
+    val blinkCycle = frac(t / 3.7f)
+    val blink = if (blinkCycle < 0.045f) {
+        sin(blinkCycle / 0.045f * PI.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     // ------------------------------------------------------------------
     // Deep navy backdrop with a soft central glow.
@@ -321,8 +424,8 @@ private fun DrawScope.drawApexScene(
         if (waveGrow > 0.01f) {
             // Sparse star dust across the sky.
             for (i in 0 until 70) {
-                val rx = hash(i, 91.73f)
-                val ry = hash(i, 45.31f)
+                val rx = seeds.starRx[i]
+                val ry = seeds.starRy[i]
                 val px = rx * w
                 val py = ry * h * 0.86f + sin(t * 0.25f + i) * unit * 0.004f
                 val tw = 0.45f + 0.55f * sin(t * (0.8f + rx * 1.6f) + ry * 20f)
@@ -348,11 +451,11 @@ private fun DrawScope.drawApexScene(
                         val ridgeY = -0.02f - layer * 0.064f - u * 0.16f +
                             sin(u * 7.4f + t * (0.38f + 0.07f * layer) + phase) * 0.055f +
                             sin(u * 15.2f - t * 0.34f + layer * 1.3f + side) * 0.019f
-                        val px = sx(x)
+                        val px = sx(x) + parX * 0.3f
                         val py = sy(ridgeY)
                         if (j == 0) ridge.moveTo(px, py) else ridge.lineTo(px, py)
-                        val s1 = hash(layer * 97 + j * 3 + side * 41, 12.9898f)
-                        val s2 = hash(layer * 31 + j * 7 + side * 13, 78.233f)
+                        val s1 = seeds.ridgeS1[(side * 4 + layer) * 38 + j]
+                        val s2 = seeds.ridgeS2[(side * 4 + layer) * 38 + j]
                         val jitterX = (s1 - 0.5f) * 0.022f * unit
                         val jitterY = (s2 - 0.5f) * 0.028f * unit
                         val tw = 0.45f + 0.55f * sin(t * (1.1f + 1.8f * s1) + j * 0.9f + layer)
@@ -501,21 +604,22 @@ private fun DrawScope.drawApexScene(
             while (yBase >= yBottom) {
                 val bottomFade = if (tall) smoothEdge(-1.10f, -0.74f, yBase) else 1f
                 if (bottomFade > 0.01f) {
-                    val path = Path()
+                    val path = contourPaths[idx]
+                    path.reset()
                     var x = -0.53f
                     var first = true
-                    val wavePhase1 = t * (0.65f + 0.35f * lvl) + idx * 0.24f
+                    val wavePhase1 = t * (0.65f + 0.35f * lvl + 0.85f * think) + idx * 0.24f
                     val wavePhase2 = t * 0.52f - idx * 0.17f
                     while (x <= 0.53f) {
                         var yy = yBase
-                        if (yBase > -0.075f && yBase < 0.36f && abs(x) < 0.155f) {
-                            val hx = (x / 0.138f).coerceIn(-1f, 1f)
+                        if (yBase > -0.075f && yBase < 0.36f && abs(x - fbx) < 0.155f) {
+                            val hx = ((x - fbx) / 0.138f).coerceIn(-1f, 1f)
                             val arch = kotlin.math.sqrt((1f - hx * hx).coerceAtLeast(0f))
-                            val faceUp = ((yBase - 0.145f) / 0.150f).coerceIn(-1f, 1f)
+                            val faceUp = ((yBase - (0.145f + fbyUp)) / 0.150f).coerceIn(-1f, 1f)
                             yy += 0.036f * arch * faceUp
-                            yy += 0.021f * bump(x / 0.036f) * bump((yBase - 0.128f) / 0.085f)
-                            yy -= 0.010f * bump((abs(x) - 0.052f) / 0.028f) * bump((yBase - 0.176f) / 0.034f)
-                            yy -= 0.007f * bump(x / 0.040f) * bump((yBase - 0.046f) / 0.030f)
+                            yy += 0.021f * bump((x - fbx) / 0.036f) * bump((yBase - (0.128f + fbyUp)) / 0.085f)
+                            yy -= 0.010f * bump((abs(x - fbx) - 0.052f) / 0.028f) * bump((yBase - (0.176f + fbyUp)) / 0.034f)
+                            yy -= 0.007f * bump((x - fbx) / 0.040f) * bump((yBase - (0.046f + fbyUp)) / 0.030f)
                         }
                         yy += sin(x * 26f + wavePhase1 + yBase * 26f) * 0.0042f
                         yy += sin(x * 13f - wavePhase2 + yBase * 41f) * 0.0023f
@@ -566,8 +670,8 @@ private fun DrawScope.drawApexScene(
         // --------------------------------------------------------------
         if (contourAlpha > 0.01f) {
             for (i in 0 until 90) {
-                val rx = hash(i, 17.31f)
-                val ry = hash(i, 63.97f)
+                val rx = seeds.dustRx[i]
+                val ry = seeds.dustRy[i]
                 val bx = (rx - 0.5f) * 0.92f
                 val by = 0.32f - ry * 1.05f
                 val insideFace = by > 0.005f && by < 0.285f &&
@@ -596,10 +700,11 @@ private fun DrawScope.drawApexScene(
         // --------------------------------------------------------------
         // Amber / gold face heat-map with rippling scan lines.
         // --------------------------------------------------------------
-        val faceCx = sx(0f)
-        val faceCy = sy(0.142f)
+        val faceCx = sx(0f) + parX
+        val faceCy = sy(0.142f) + parY
         val faceRx = 0.096f * unit
         val faceRy = 0.132f * unit
+        val faceRyAdj = faceRy * (1f - 0.5f * blink)
         val faceReveal = smoothEdge(0.45f, 0.96f, asm)
         val facePower = ((0.55f + 0.45f * faceReveal) * (0.80f + 0.38f * lvl + 0.10f * speak) * flicker)
             .coerceIn(0f, 1f)
@@ -616,17 +721,17 @@ private fun DrawScope.drawApexScene(
                     center = Offset(faceCx, faceCy - faceRy * 0.15f),
                     radius = faceRy * 1.28f,
                 ),
-                topLeft = Offset(faceCx - faceRx, faceCy - faceRy),
-                size = Size(faceRx * 2f, faceRy * 2f),
+                topLeft = Offset(faceCx - faceRx, faceCy - faceRyAdj),
+                size = Size(faceRx * 2f, faceRyAdj * 2f),
             )
             val faceClip = Path().apply {
-                addOval(Rect(faceCx - faceRx, faceCy - faceRy, faceCx + faceRx, faceCy + faceRy))
+                addOval(Rect(faceCx - faceRx, faceCy - faceRyAdj, faceCx + faceRx, faceCy + faceRyAdj))
             }
             clipPath(faceClip) {
                 val scanStep = 0.0092f * unit
-                var fy = faceCy - faceRy
+                var fy = faceCy - faceRyAdj
                 var fi = 0
-                while (fy <= faceCy + faceRy) {
+                while (fy <= faceCy + faceRyAdj) {
                     val path = Path()
                     var fx = faceCx - faceRx
                     var first = true
@@ -666,6 +771,27 @@ private fun DrawScope.drawApexScene(
                     center = Offset(faceCx, faceCy),
                 )
             }
+        }
+
+        // Speaking mouth glow: opens with level, rides the gaze offset.
+        if (speak > 0.02f) {
+            val mouthOpen = speak * (0.35f + 0.65f * lvl) * (0.75f + 0.25f * sin(t * 11f))
+            val mouthW = unit * 0.054f * (0.8f + 0.2f * speak)
+            val mouthH = unit * (0.004f + 0.016f * mouthOpen)
+            val mouthCenter = Offset(faceCx, sy(0.052f + fbyUp))
+            drawOval(
+                brush = Brush.radialGradient(
+                    listOf(
+                        Color(0xFFFFF3BC).copy(alpha = (0.85f * speak * faceReveal).coerceIn(0f, 1f)),
+                        Color(0xFFFF9A1F).copy(alpha = (0.50f * speak * faceReveal).coerceIn(0f, 1f)),
+                        Color.Transparent,
+                    ),
+                    center = mouthCenter,
+                    radius = mouthW,
+                ),
+                topLeft = Offset(mouthCenter.x - mouthW / 2f, mouthCenter.y - mouthH / 2f),
+                size = Size(mouthW, mouthH),
+            )
         }
 
         // --------------------------------------------------------------
@@ -773,10 +899,10 @@ private fun DrawScope.drawApexScene(
     val particleReveal = smoothEdge(0.08f, 0.95f, asm)
     val headCy = sy(0.150f)
     for (i in 0 until 100) {
-        val s1 = hash(i, 12.9898f)
-        val s2 = hash(i, 78.233f)
-        val s3 = hash(i, 37.719f)
-        val ang = s1 * twoPi + t * (0.03f + 0.06f * s2)
+        val s1 = seeds.haloS1[i]
+        val s2 = seeds.haloS2[i]
+        val s3 = seeds.haloS3[i]
+        val ang = s1 * twoPi + t * (0.03f + 0.06f * s2 + 0.5f * think + 0.3f * listen)
         val spread = s2 * s2 * 0.068f
         val tx = cx + cos(ang) * (0.130f + spread) * unit * 0.95f
         val ty = headCy + sin(ang) * (0.198f + spread * 1.08f) * unit
@@ -804,8 +930,8 @@ private fun DrawScope.drawApexScene(
     }
     // Wider distant halo dust.
     for (i in 0 until 36) {
-        val s1 = hash(i + 500, 11.173f)
-        val s2 = hash(i + 500, 53.771f)
+        val s1 = seeds.farS1[i]
+        val s2 = seeds.farS2[i]
         val ang = s1 * twoPi + t * (0.06f + 0.10f * s2)
         val dist = unit * (0.24f + 0.28f * s1)
         val x = cx + cos(ang) * dist * 0.92f
@@ -825,7 +951,7 @@ private fun DrawScope.drawApexScene(
     // Chest energy orb: particle cluster + soft vertical beam.
     // ------------------------------------------------------------------
     val orbCenter = Offset(sx(0f), sy(-0.302f))
-    val orbPulse = 1f + 0.10f * sin(t * 2.4f) + 0.32f * lvl
+    val orbPulse = 1f + 0.10f * sin(t * 2.4f) + 0.32f * lvl + 0.18f * think * sin(t * 7f)
     val orbReveal = smoothEdge(0.30f, 0.90f, asm)
     if (orbReveal > 0.01f) {
         val beam = Path().apply {
@@ -862,9 +988,9 @@ private fun DrawScope.drawApexScene(
             center = orbCenter,
         )
         for (i in 0 until 34) {
-            val s1 = hash(i + 900, 21.37f)
-            val s2 = hash(i + 900, 67.11f)
-            val s3 = hash(i + 900, 39.53f)
+            val s1 = seeds.orbS1[i]
+            val s2 = seeds.orbS2[i]
+            val s3 = seeds.orbS3[i]
             val a = s2 * twoPi + t * (0.5f + 1.1f * s3)
             val rr = unit * (0.004f + 0.044f * s1 * s1) * orbPulse
             val tw = 0.5f + 0.5f * sin(t * (1.6f + 2.2f * s3) + i * 1.7f)
@@ -939,7 +1065,7 @@ internal fun KayaApexAvatarScreen(onBack: () -> Unit, onOpenLiveVoice: () -> Uni
                     fontSize = 15.sp
                 )
                 Text(
-                    "Tap avatar to start live voice, ya neeche state chuno. Yehi live avatar Home / Voice screen par Apex character ke saath chalta hai.",
+                    "Tap avatar to start live voice, drag karke ghumao, ya neeche state chuno. Yehi live avatar Home / Voice screen par Apex character ke saath chalta hai.",
                     color = colors.onSurfaceVariant,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
