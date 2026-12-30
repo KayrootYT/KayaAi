@@ -169,6 +169,11 @@ internal fun KayaCharacterPicker() {
                         }
                     )
                 }
+                Text(
+                    "Idle me yahi logo rahega. Live voice par mood ke hisaab se logo badlega: sunne par Voice, sochne par Orbit, bolkar batane par Wave K.",
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("Orb logo", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GlassPill(
