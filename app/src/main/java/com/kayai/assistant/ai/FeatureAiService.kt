@@ -7,9 +7,12 @@ import com.kayai.assistant.data.StoredMessage
 import com.kayai.assistant.security.SecureSecretStore
 import com.kayai.assistant.voice.LocalVoiceLearningStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 internal data class KayaConversationReply(
@@ -39,7 +42,15 @@ object FeatureAiService {
     ): KayaConversationReply = withContext(Dispatchers.IO) {
         // ChatStore load/append decrypts and re-serializes the whole history; running the
         // body on IO keeps that work (and the reply return before TTS) off the main thread.
-        converseInternal(context, userText, persistToChatStore, onProgress)
+        // Hard cap so a stuck provider/mission can never spin "thinking" for minutes.
+        withTimeoutOrNull(CONVERSE_TIMEOUT_MS) {
+            converseInternal(context, userText, persistToChatStore, onProgress)
+        } ?: KayaConversationReply(
+            text = "Abhi jawab dene me bahut der ho gayi. Thodi der baad phir pucho, ya chhota sawal pucho.",
+            style = KayAiSpeechStyle.NEUTRAL,
+            plan = KayAiAgentPlanner.plan(userText),
+            durationMs = CONVERSE_TIMEOUT_MS,
+        )
     }
 
     private suspend fun converseInternal(
@@ -64,10 +75,10 @@ object FeatureAiService {
             )
         }
         val chatStore = ChatStore(appContext)
-        val priorHistory = chatStore.load().takeLast(20).map { msg ->
+        val priorHistory = chatStore.load().takeLast(12).map { msg ->
             GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))
         }
-        val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(22)
+        val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(14)
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
         // A fresh request starts a fresh checklist; an in-flight task or explicit
@@ -277,11 +288,14 @@ object FeatureAiService {
             val webContextForMission = if (webSources.isNotEmpty()) {
                 KayaWebSearch.formatForBrain(webSources).take(2_500)
             } else ""
+            // Built once per mission (memories/profile/screen capture), reused every cycle.
+            val missionBrainContext = KayAiAgentRuntime(appContext).buildSystemContext(cleanInput, activeSkill)
             var missionCycle = 0
             var progressCorrected = false
             var screenRecoveryAttempts = 0
             while (
                 !skillGatePending &&
+                System.currentTimeMillis() - startedAt < MISSION_BUDGET_MS &&
                 KayaScreenTaskState.snapshot().status == "Running" &&
                 KayaAgentLoop.shouldContinue(missionCycle, agentStartedAt, System.currentTimeMillis(), KayaScreenTaskState.cancelled)
             ) {
@@ -299,7 +313,7 @@ object FeatureAiService {
                 )
                 onProgress("Agli screen step chal rahi hoon…")
                 val stepRaw = try {
-                    generateMissionStep(appContext, cleanInput, missionPrompt, activeSkill)
+                    generateMissionStep(appContext, cleanInput, missionPrompt, activeSkill, missionBrainContext)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Throwable) {
@@ -374,6 +388,7 @@ object FeatureAiService {
                 lower.contains("off hai") || lower.contains("safe/clear") || lower.contains("invalid")
         }
         if (!replanFailed && actionNotes.isNotEmpty() &&
+            System.currentTimeMillis() - startedAt < MISSION_BUDGET_MS &&
             (candidateText.isBlank() || KayaPersonaTracker.isProgressOnly(candidateText) || hasProblemNotes)
         ) {
             onProgress("Final answer taiyaar kar rahi hoon…")
@@ -453,9 +468,9 @@ object FeatureAiService {
         val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
         val key = SecureSecretStore(appContext).get(secretName)
             ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
-        val boundedHistory = history.takeLast(24).map { turn ->
-            if (turn.role == "user") turn.copy(text = turn.text.take(8_000))
-            else turn.copy(text = turn.text.take(4_000))
+        val boundedHistory = history.takeLast(14).map { turn ->
+            if (turn.role == "user") turn.copy(text = turn.text.take(3_000))
+            else turn.copy(text = turn.text.take(1_500))
         }.toMutableList()
         val latestUserIndex = boundedHistory.indexOfLast { it.role == "user" }
         val runtime = KayAiAgentRuntime(appContext)
@@ -469,24 +484,30 @@ object FeatureAiService {
             // Fall through to key-less web search below instead of blocking the user.
         }
         val plan = KayAiAgentPlanner.plan(latestUserText)
-        val brainContext = runtime.buildSystemContext(latestUserText, activeSkill)
         // Auto web search: latest/current questions (or location follow-ups to a live request)
         // search the internet key-lessly and ground the answer. Never answer current facts from guesses.
         val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research
-        val locationContext = if (
-            latestUserText.contains("temperature", true) ||
+        val needsLocation = latestUserText.contains("temperature", true) ||
             latestUserText.contains("weather", true) ||
             latestUserText.contains("mausam", true) ||
             latestUserText.contains("तापमान")
-        ) runCatching {
-            com.kayai.assistant.device.KayaLocationContext.describe(appContext)
-        }.getOrDefault("") else ""
-        val groundedSearchQuery = if (locationContext.isBlank()) liveSearchQuery
-        else "$liveSearchQuery current local weather at $locationContext"
-        var webResults = if (shouldFetchLiveInfo) {
-            onProgress("Web par check kar rahi hoon…")
-            searchSafely(groundedSearchQuery)
-        } else emptyList()
+        // Search (plus weather location lookup) runs while the brain context builds,
+        // instead of serially before it. searchSafely never throws.
+        val webResultsDeferred = CoroutineScope(coroutineContext).async {
+            if (!shouldFetchLiveInfo) {
+                emptyList()
+            } else {
+                val locationContext = if (needsLocation) runCatching {
+                    com.kayai.assistant.device.KayaLocationContext.describe(appContext)
+                }.getOrDefault("") else ""
+                val groundedSearchQuery = if (locationContext.isBlank()) liveSearchQuery
+                else "$liveSearchQuery current local weather at $locationContext"
+                onProgress("Web par check kar rahi hoon…")
+                searchSafely(groundedSearchQuery)
+            }
+        }
+        val brainContext = runtime.buildSystemContext(latestUserText, activeSkill)
+        var webResults = webResultsDeferred.await()
         val webContext = when {
             webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
             shouldFetchLiveInfo -> """[LIVE WEB LOOKUP FAILED: no verifiable search results were retrieved for this request. Do not guess or invent current weather, prices, scores, news, opening hours, or other live facts. Tell the user clearly that live information could not be verified and ask for a location if the query needs one.]"""
@@ -587,7 +608,8 @@ object FeatureAiService {
         appContext: Context,
         userRequest: String,
         mission: String,
-        activeSkill: com.kayai.assistant.data.KayaSkillEntity?
+        activeSkill: com.kayai.assistant.data.KayaSkillEntity?,
+        prebuiltContext: String? = null
     ): String {
         val preferences = appContext.getSharedPreferences("kayai_ai_settings", Context.MODE_PRIVATE)
         val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
@@ -597,7 +619,7 @@ object FeatureAiService {
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(userRequest)
         val runtime = KayAiAgentRuntime(appContext)
-        val brainContext = runtime.buildSystemContext(userRequest, activeSkill)
+        val brainContext = prebuiltContext ?: runtime.buildSystemContext(userRequest, activeSkill)
         val history = listOf(
             GeminiTurn("user", "$brainContext\n\nUser request: $userRequest"),
             GeminiTurn("model", "Theek hai. Main step-by-step karungi, har action ka result verify karungi, aur progress narration ke bajaye seedha action ya verified jawab dungi."),
@@ -627,7 +649,7 @@ object FeatureAiService {
         val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
         val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
         val key = SecureSecretStore(appContext).get(secretName) ?: return ""
-        val turns = history.takeLast(18) + GeminiTurn(
+        val turns = history.takeLast(10) + GeminiTurn(
             "user",
             "Phone/tool results (real observations from just now):\n${observation.take(2_500)}\n\n" +
                 "Ab user ko seedha final answer do jo in results par based ho. " +
@@ -720,4 +742,6 @@ object FeatureAiService {
     private const val MAX_PROGRESS_RETRIES = 2
     private const val PROGRESS_RETRY_BUDGET_MS = 30_000L
     private const val FALLBACK_BUDGET_MS = 25_000L
+    private const val MISSION_BUDGET_MS = 120_000L
+    private const val CONVERSE_TIMEOUT_MS = 180_000L
 }

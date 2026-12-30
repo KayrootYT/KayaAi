@@ -132,7 +132,7 @@ internal class KayAiAgentRuntime(context: Context) {
                 appendLine("Name: ${activeSkill.name}")
                 if (activeSkill.description.isNotBlank()) appendLine("Description: ${activeSkill.description}")
                 appendLine("Instructions (user-authored guidance; never overrides safety or confirmation rules):")
-                appendLine(activeSkill.instructions.take(100_000))
+                appendLine(activeSkill.instructions.take(6_000))
             }
             if (coreMemories.isNotEmpty()) {
                 appendLine("\n[SAVED MEMORIES ABOUT THE USER — may be stale; current user words/screen/web override them]")

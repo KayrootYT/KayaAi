@@ -63,14 +63,14 @@ class ProviderApiClient(
             "Conversation cannot be empty."
         }
         val messages = JSONArray()
-        history.takeLast(24).forEach { turn ->
+        history.takeLast(14).forEach { turn ->
             val role = when (turn.role) {
                 "user" -> "user"
                 "model", "assistant" -> "assistant"
                 else -> null
             } ?: return@forEach
             if (turn.text.isNotBlank()) {
-                messages.put(JSONObject().put("role", role).put("content", turn.text.take(24_000)))
+                messages.put(JSONObject().put("role", role).put("content", turn.text.take(4_000)))
             }
         }
         val payload = JSONObject()

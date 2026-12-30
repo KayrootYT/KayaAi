@@ -162,8 +162,8 @@ class GeminiClient(
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
         private const val INTERACTIONS_ENDPOINT =
             "https://generativelanguage.googleapis.com/v1beta/interactions"
-        private const val MAX_CONTEXT_TURNS = 20
-        private const val MAX_INPUT_CHARS = 60_000
+        private const val MAX_CONTEXT_TURNS = 14
+        private const val MAX_INPUT_CHARS = 28_000
     }
 }
 
