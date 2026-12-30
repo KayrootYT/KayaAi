@@ -265,7 +265,10 @@ class KayaSharedVoiceSession(
             onSpeechStart = { handleSpeechStart() },
             onPcmUtterance = { pcm -> main.post { handleUtterance(pcm) } },
             onBargeIn = { interruptForNewSpeech() },
-            onLevel = { level -> main.post { if (!released) onLevel(level) } },
+            onLevel = { level ->
+                KayaLiveSessionState.micLevel = level.coerceIn(0f, 1f)
+                main.post { if (!released) onLevel(level) }
+            },
         )
         vad = capture
         val started = runCatching { capture.start() }
