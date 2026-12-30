@@ -126,7 +126,7 @@ class KayaOwnTtsEngine(context: Context) {
                 } else null
                 val sarvamSpeaker = prefs.getString(KEY_SARVAM_VOICE, DEFAULT_SARVAM_VOICE) ?: DEFAULT_SARVAM_VOICE
                 val profile = neural?.profile
-                val basePitchHz = (profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH) * characterPitchFactor
+                val basePitchHz = profile?.medianF0Hz ?: DEFAULT_SYNTH_PITCH
                 if (backend == VALUE_SARVAM) {
                     val key = sarvamKey ?: error("Sarvam API key saved nahi hai.")
                     val fullText = units.joinToString(" ") { it.text }.take(2_500)
