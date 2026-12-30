@@ -36,6 +36,19 @@ object KayAiActionEngine {
     )
     private val directiveLike = Regex("""\[\[KAYA_ACTION:[^\]\r\n]{0,820}\]\]""", RegexOption.IGNORE_CASE)
 
+    /**
+     * Single source of truth for actions that drive the screen / mission loop.
+     * Shared by authorization here and by the mission-loop entry check in FeatureAiService.
+     */
+    val SCREEN_ACTION_TYPES: Set<String> = setOf(
+        "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
+        "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
+        "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
+        "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO"
+    )
+
+    fun isScreenActionType(type: String): Boolean = type in SCREEN_ACTION_TYPES
+
     fun instructions(): String = """
         SCREEN AGENT PROTOCOL (work like a careful mission executor):
         - One step at a time: emit at most ONE screen action tag per reply and wait for its result.
@@ -730,13 +743,12 @@ object KayAiActionEngine {
                 "खोल", "चालू", "बंद", "ऐप"
             )
             // Navigation / screen-interaction steps are part of completing any user task.
-            "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
-            "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
-            "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO" -> taskIntent || screenTaskRunning || has(
-                "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
-                "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
-            )
-            else -> false
+            else -> if (action.type in SCREEN_ACTION_TYPES) {
+                taskIntent || screenTaskRunning || has(
+                    "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
+                    "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
+                )
+            } else false
         }
     }
 

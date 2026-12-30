@@ -1371,6 +1371,7 @@ private fun MyModelsTab(
 private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: Int = 0) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
+    val featurePrefs = remember { context.getSharedPreferences("kayai_feature_data", android.content.Context.MODE_PRIVATE) }
     val ttsEngine = remember { KayaOwnTtsEngine(context) }
     val scope = rememberCoroutineScope()
 
@@ -1387,6 +1388,10 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: In
     var baseRate by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_RATE, KayaOwnTtsEngine.DEFAULT_BASE_RATE)) }
     var basePitch by remember { mutableFloatStateOf(prefs.getFloat(KayaOwnTtsEngine.KEY_BASE_PITCH, KayaOwnTtsEngine.DEFAULT_BASE_PITCH)) }
     var autoLearn by remember { mutableStateOf(store.isAutoLearningEnabled()) }
+    var assistantRules by remember { mutableStateOf(featurePrefs.getString("assistant_rules", "").orEmpty()) }
+    var characterProfile by remember { mutableStateOf(featurePrefs.getString("character_profile", "").orEmpty()) }
+    var soulProfile by remember { mutableStateOf(featurePrefs.getString("soul_profile", "").orEmpty()) }
+    var skillsProfile by remember { mutableStateOf(featurePrefs.getString("skills_profile", "").orEmpty()) }
     var modeMenu by remember { mutableStateOf(false) }
     var languageMenu by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -1698,6 +1703,27 @@ private fun VoicePersonalityTab(store: LocalVoiceLearningStore, labeledCount: In
                 prefs.edit().putString("mode", mode).putString("language", language).putString("personality", personality.trim()).apply()
                 status = "Personality saved!"
             }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Save Personality") }
+            // Optional brain-profile overrides read by KayAiAgentRuntime.buildSystemContext.
+            // These shape Chat, Voice and Overlay replies together; empty fields are ignored.
+            Text("Brain Profile (Chat + Voice + Overlay)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "Yahan likhe rules aur profile har reply mein brain context ke saath jaate hain. Khaali chhodne par default behaviour chalu rehta hai; safety aur confirmation rules hamesha upar rehte hain.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            OutlinedTextField(assistantRules, { assistantRules = it.take(2_000) }, Modifier.fillMaxWidth(), label = { Text("Assistant Rules") }, minLines = 2, maxLines = 4)
+            OutlinedTextField(characterProfile, { characterProfile = it.take(1_500) }, Modifier.fillMaxWidth(), label = { Text("Character Profile") }, minLines = 2, maxLines = 4)
+            OutlinedTextField(soulProfile, { soulProfile = it.take(1_500) }, Modifier.fillMaxWidth(), label = { Text("Soul / Values") }, minLines = 2, maxLines = 4)
+            OutlinedTextField(skillsProfile, { skillsProfile = it.take(1_500) }, Modifier.fillMaxWidth(), label = { Text("Skills Profile") }, minLines = 2, maxLines = 4)
+            Button(onClick = {
+                featurePrefs.edit()
+                    .putString("assistant_rules", assistantRules.trim())
+                    .putString("character_profile", characterProfile.trim())
+                    .putString("soul_profile", soulProfile.trim())
+                    .putString("skills_profile", skillsProfile.trim())
+                    .apply()
+                status = "Brain profile saved! Chat, Voice aur Overlay par lagu ho gaya."
+            }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Save Brain Profile") }
             status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
         }
     }

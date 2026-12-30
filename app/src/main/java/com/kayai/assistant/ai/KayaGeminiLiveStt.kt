@@ -282,8 +282,6 @@ class KayaGeminiLiveSttSession(
         }
     }
 
-    fun isTurnActive(): Boolean = synchronized(lock) { activeTurn }
-
     fun sendPcm(pcm: ShortArray) {
         if (pcm.isEmpty()) return
         synchronized(lock) {
@@ -324,21 +322,6 @@ class KayaGeminiLiveSttSession(
             }
             throw timeout
         }
-    }
-
-    /** Cancels a too-short/false-start turn and closes it on the server. */
-    fun cancelTurn() {
-        val deferred: CompletableDeferred<String>?
-        synchronized(lock) {
-            if (!activeTurn) return
-            activeTurn = false
-            chunkFill = 0
-            deferred = activeDeferred
-            activeDeferred = null
-            turnFinal.setLength(0)
-            sendOrQueueLocked(KayaGeminiLiveStt.activityEndJson())
-        }
-        deferred?.completeExceptionally(IllegalStateException("turn cancelled"))
     }
 
     fun close() {

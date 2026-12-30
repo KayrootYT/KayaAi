@@ -241,7 +241,7 @@ private fun AgentDashboardScreen(onBack: () -> Unit) {
                 }
                 Text(task.task.ifBlank { "Abhi koi active screen task nahi hai." }, color = Color.White, fontSize = 14.sp)
                 if (task.stepCount > 0) {
-                    LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth(), color = Color(0xFF83D9FF))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF83D9FF))
                     Text("Step ${task.stepIndex} / ${task.stepCount}  •  ${(progress * 100).toInt()}%", color = Color(0xFFAAB6D0), fontSize = 11.sp)
                 }
                 if (task.step.isNotBlank()) Text("Now: ${task.step}", color = Color(0xFFAAB6D0), fontSize = 12.sp)

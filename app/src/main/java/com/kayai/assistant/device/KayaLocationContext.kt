@@ -12,6 +12,7 @@ import java.util.Locale
 
 /** Best-effort current location context. It never requests location silently. */
 object KayaLocationContext {
+    @Suppress("DEPRECATION")
     suspend fun describe(context: Context): String = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val allowed = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) ==

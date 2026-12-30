@@ -167,31 +167,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun launchKnownApp(context: android.content.Context, packages: List<String>, label: String) {
-    val launch = packages.firstNotNullOfOrNull { packageName ->
-        runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull()
-    }
-    if (launch == null) {
-        Toast.makeText(context, "$label is not installed. Open Phone apps to see available alternatives.", Toast.LENGTH_LONG).show()
-        return
-    }
-    runCatching { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(launch) }
-        .onFailure { Toast.makeText(context, "Could not open $label: ${it.message ?: "unavailable"}", Toast.LENGTH_LONG).show() }
-}
-
-private fun launchMusicApp(context: android.content.Context) {
-    val packages = listOf("com.spotify.music", "com.google.android.apps.youtube.music", "com.sec.android.app.music", "com.google.android.music")
-    val launch = packages.firstNotNullOfOrNull { packageName ->
-        runCatching { context.packageManager.getLaunchIntentForPackage(packageName) }.getOrNull()
-    }
-    if (launch == null) {
-        Toast.makeText(context, "No supported music app found. Open Phone apps to choose another player.", Toast.LENGTH_LONG).show()
-        return
-    }
-    runCatching { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(launch) }
-        .onFailure { Toast.makeText(context, "Could not open music player.", Toast.LENGTH_SHORT).show() }
-}
-
 private enum class Destination(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     VOICE("Voice", Icons.Outlined.Mic),

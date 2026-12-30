@@ -129,13 +129,6 @@ internal object KayaAccessState {
         }
     }
 
-    fun openVoiceFromShortcut(context: Context) {
-        val intent = Intent(context, MainActivity::class.java)
-            .putExtra(KayaOnboarding.EXTRA_OPEN_VOICE, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        runCatching { context.startActivity(intent) }
-    }
-
     fun uptime(): Long = SystemClock.uptimeMillis()
 }
 

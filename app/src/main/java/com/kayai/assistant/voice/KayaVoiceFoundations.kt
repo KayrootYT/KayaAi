@@ -71,16 +71,6 @@ object KayaLiveRecognitionRouter {
         // no-op; kept for binary compatibility with older preference keys
     }
 
-    fun clearLegacyBackendPreference(context: Context) {
-        context.applicationContext.getSharedPreferences("kayai_voice_studio", Context.MODE_PRIVATE)
-            .edit().remove("live_speech_backend").apply()
-    }
-
-    fun activeModelInfo(context: Context): KayaModelStore.ModelInfo? =
-        KayaModelStore(context).listModels().firstOrNull {
-            it.isActive && it.isTrained
-        }
-
     fun hasUsableActiveModel(context: Context): Boolean =
         runCatching { KayaModelStore(context).loadActiveTrainedModel() }.getOrNull() != null
 

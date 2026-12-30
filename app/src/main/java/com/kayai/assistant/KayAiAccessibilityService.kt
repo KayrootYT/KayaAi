@@ -786,43 +786,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         return pressEnter()
     }
 
-    /** Taps the first clickable video result in YouTube search results (skipping tabs/chips). */
-    fun clickFirstYouTubeVideo(): Boolean {
-        if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = activeRoot() ?: return false
-        val pkg = root.packageName?.toString().orEmpty()
-        if ("youtube" !in pkg.lowercase()) return false
-        val screenH = resources.displayMetrics.heightPixels
-        val candidates = mutableListOf<AccessibilityNodeInfo>()
-
-        fun collect(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 14 || candidates.size >= 25) return
-            if (!node.isVisibleToUser) return
-            val desc = (node.contentDescription?.toString().orEmpty() + " " + node.text?.toString().orEmpty()).trim()
-            val lower = desc.lowercase()
-            val bounds = Rect()
-            node.getBoundsInScreen(bounds)
-            val looksLikeVideo = bounds.width() > resources.displayMetrics.widthPixels * 0.45 &&
-                bounds.height() > 140 &&
-                bounds.top > (screenH * 0.14f).toInt() &&
-                bounds.bottom < (screenH * 0.90f).toInt() &&
-                (desc.contains("minute", true) || desc.contains("second", true) ||
-                    desc.contains("views", true) || desc.contains("ago", true) ||
-                    desc.contains("play", true) || desc.contains("मिनट", true) ||
-                    desc.contains("व्यू", true) || node.isClickable) &&
-                !listOf("search", "voice search", "navigate up", "more options", "filters", "subscribe").any { it == lower.trim() }
-            if (looksLikeVideo && desc.length >= 12) {
-                candidates += node
-            }
-            for (i in 0 until node.childCount) collect(node.getChild(i), depth + 1)
-        }
-        runCatching { collect(root, 0) }
-        val first = candidates.minByOrNull { n ->
-            val r = Rect(); n.getBoundsInScreen(r); r.top
-        } ?: return false
-        return clickNodeOrParent(first)
-    }
-
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
         val bounds = Rect()
         runCatching { node.getBoundsInScreen(bounds) }
@@ -926,39 +889,6 @@ class KayAiAccessibilityService : AccessibilityService() {
         val wrote = runCatching { field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
         if (wrote) invalidateScreenElements()
         return wrote
-    }
-
-    fun typeIntoTarget(targetLabel: String, text: String): Boolean {
-        if (!screenAwarenessAllowed() || !automationAllowed()) return false
-        val root = activeRoot() ?: return false
-        if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
-        val target = targetLabel.trim().lowercase()
-        val commentNode = findVisibleNode(root) { node ->
-            val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty()).lowercase()
-            val matchesLabel = target.isBlank() || label.contains(target) || (
-                target.contains("comment") && ("comment" in label || "add a comment" in label || "टिप्पणी" in label || "reply" in label)
-            )
-            (node.isEditable || node.isClickable) && matchesLabel
-        } ?: return false
-        if (!commentNode.isPassword && commentNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            // Give the app one frame to open/focus the comment editor.
-            Thread.sleep(350)
-            val refreshedRoot = activeRoot() ?: root
-            val field = refreshedRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                ?: findVisibleNode(refreshedRoot) { it.isEditable && !it.isPassword && it.isVisibleToUser }
-            if (field != null && !field.isPassword) {
-                val label = (field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty() + " " + field.hintText?.toString().orEmpty())
-                if (com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label) || looksSensitive(text)) return false
-                val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-                val wrote = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-                if (wrote) {
-                    runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-                    invalidateScreenElements()
-                }
-                return wrote
-            }
-        }
-        return false
     }
 
     private fun showActionCursor(x: Int, y: Int) {

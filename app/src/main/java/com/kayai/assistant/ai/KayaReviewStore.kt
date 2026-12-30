@@ -30,7 +30,7 @@ object KayaReviewStore {
     }
 
     fun latest(context: Context): Review? {
-        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return null
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         val arr = o.optJSONArray("lines") ?: JSONArray()
         val lines = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { v -> v.isNotBlank() } }
@@ -39,7 +39,8 @@ object KayaReviewStore {
 
     fun approve(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val o = runCatching { JSONObject(prefs.getString(KEY, "{}")) }.getOrElse { JSONObject() }
+        val raw = prefs.getString(KEY, "{}") ?: "{}"
+        val o = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
         o.put("approved", true)
         prefs.edit().putString(KEY, o.toString()).commit()
     }

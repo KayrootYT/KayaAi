@@ -95,6 +95,16 @@ class KayaBrowserAgentActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildBrowserUi()
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (tabViews.isNotEmpty() && webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
         androidx.core.content.ContextCompat.registerReceiver(
             this, downloadReceiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
@@ -148,7 +158,7 @@ class KayaBrowserAgentActivity : ComponentActivity() {
             setOnClickListener { onTap() }
         }
 
-    @Suppress("SetJavaScriptEnabled")
+    @Suppress("SetJavaScriptEnabled", "DEPRECATION")
     private fun buildBrowserUi() {
         window.statusBarColor = bgPage
         window.navigationBarColor = bgPage
@@ -579,10 +589,6 @@ class KayaBrowserAgentActivity : ComponentActivity() {
         outState.putStringArrayList(KEY_URLS, ArrayList(ids.map { tabViews[it]?.url.orEmpty() }))
         outState.putStringArrayList(KEY_TITLES, ArrayList(ids.map { tabTitles[it] ?: "New tab" }))
         outState.putInt(KEY_ACTIVE_INDEX, ids.indexOf(activeTabId).coerceAtLeast(0))
-    }
-
-    override fun onBackPressed() {
-        if (tabViews.isNotEmpty() && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {

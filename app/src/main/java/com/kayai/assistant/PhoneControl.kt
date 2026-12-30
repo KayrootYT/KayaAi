@@ -336,6 +336,7 @@ internal object PhoneControl {
         return "WhatsApp message bhej rahi hoon."
     }
 
+    @Suppress("DEPRECATION")
     private fun answer(context: Context, accept: Boolean): String {
         if (!has(context, Manifest.permission.ANSWER_PHONE_CALLS)) return "Call sambhalne ki permission chahiye. Setup me allow karein."
         val telecom = context.getSystemService(Context.TELECOM_SERVICE) as TelecomManager

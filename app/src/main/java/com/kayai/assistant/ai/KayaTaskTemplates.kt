@@ -53,13 +53,20 @@ object KayaTaskTemplates {
     }
 
     fun instructions(request: String): String {
+        fun missingLine(fields: List<String>): String = if (fields.isEmpty()) {
+            "Key details look present; still confirm any ambiguity before searching."
+        } else {
+            "Missing details (ask only if needed before searching): ${fields.joinToString(", ")}."
+        }
         return when (kind(request)) {
             Kind.SHOPPING -> """
                 Use Shopping Workflow: ask for item, quantity, budget, preferred brand/variant/size/color, and delivery area only if missing.
+                ${missingLine(missingShopping(request))}
                 Prepare options and compare prices/specs. Never purchase or enter checkout details without explicit confirmation.
             """.trimIndent()
             Kind.TRIP -> """
                 Use Trip Workflow: ask for origin, destination, dates, traveler count, total/per-person budget, transport preference, stay preference, and activities.
+                ${missingLine(missingTrip(request))}
                 Search and prepare a complete itinerary. Never reserve hotel/flight/activity or pay without explicit confirmation.
             """.trimIndent()
             Kind.GENERIC -> "Answer the user's request directly and completely in this same reply. Use screen/phone action tags only when the user explicitly asks to operate the phone/app or asks about the current screen. Stop at login, secrets, checkout, booking, payment or external commitments."

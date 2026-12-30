@@ -97,6 +97,18 @@ class KayAiActionEngineTest {
         assertEquals(KayaTaskTemplates.Kind.SHOPPING, KayaTaskTemplates.kind("find a red shoe under 3000 rupees"))
         assertEquals(KayaTaskTemplates.Kind.TRIP, KayaTaskTemplates.kind("plan Goa trip for 5 days"))
         assertTrue(KayaTaskTemplates.missingTrip("goa trip").contains("origin") || KayaTaskTemplates.missingTrip("goa trip").contains("dates"))
+        assertTrue(KayaTaskTemplates.instructions("goa trip plan karo").contains("Missing details"))
+        assertTrue(KayaTaskTemplates.instructions("find a red shoe under 3000 rupees").contains("Shopping Workflow"))
+    }
+
+    @Test
+    fun screenActionTypesAreSharedBetweenMissionLoopAndAuthorization() {
+        assertTrue(KayAiActionEngine.isScreenActionType("TAP_ID"))
+        assertTrue(KayAiActionEngine.isScreenActionType("WAIT_FOR_TEXT"))
+        assertTrue(KayAiActionEngine.isScreenActionType("RUN_MACRO"))
+        assertTrue(KayAiActionEngine.isScreenActionType("OPEN_APP"))
+        assertFalse(KayAiActionEngine.isScreenActionType("SEND_WHATSAPP"))
+        assertFalse(KayAiActionEngine.isScreenActionType("REMEMBER"))
     }
 
     @Test

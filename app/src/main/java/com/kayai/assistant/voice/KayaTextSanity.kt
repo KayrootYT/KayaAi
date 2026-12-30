@@ -115,9 +115,4 @@ object KayaTextSanity {
         if (maxWordLen <= 12) score += 1
         return score >= 4
     }
-
-    /** For a short phrase, allow the model's own training lexicon to rescue it. */
-    fun isPlausibleShort(text: String, lexiconWords: Set<String>): Boolean =
-        isPlausible(text, lexiconWords) ||
-            lexiconWords.isNotEmpty() && text.trim().lowercase(Locale.ROOT) in lexiconWords.map { it.lowercase(Locale.ROOT) }
 }

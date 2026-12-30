@@ -39,10 +39,6 @@ class KayaVoiceApiClient(context: Context) {
         secrets.put(KEY_API_TOKEN, token.trim())
     }
 
-    fun clearCredentials() {
-        secrets.remove(KEY_API_TOKEN)
-    }
-
     suspend fun health(): JSONObject = request("GET", "/health", null, null)
 
     suspend fun transcribe(

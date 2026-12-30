@@ -21,33 +21,6 @@ internal data class KayaConversationReply(
 
 /** Shared BYOK entry point uniting Mind, Memory, Skills, Style Learning, Emotions, and Phone Actions. */
 object FeatureAiService {
-    suspend fun generateResponse(context: Context, prompt: String): String {
-        require(prompt.isNotBlank()) { "Enter a request first." }
-        val appContext = context.applicationContext
-        val preferences = appContext.getSharedPreferences("kayai_ai_settings", Context.MODE_PRIVATE)
-        val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
-        val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
-        val key = SecureSecretStore(appContext).get(secretName)
-            ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
-        val runtime = KayAiAgentRuntime(appContext)
-        val plan = KayAiAgentPlanner.plan(prompt)
-        val enrichedPrompt = runtime.prepareUserText(prompt.trim().take(8_000), plan)
-        val startedAt = System.currentTimeMillis()
-        return try {
-            val turns = listOf(GeminiTurn("user", enrichedPrompt))
-            val result = callProvider(provider, key, preferences, turns, webSearch = false)
-            val answer = result.trim().takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("The selected AI provider returned an empty response.")
-            runtime.record(provider.id, plan, startedAt, success = true)
-            answer
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            runtime.record(provider.id, plan, startedAt, success = false)
-            throw error
-        }
-    }
-
     /**
      * Unified conversation pipeline used by Chat, Voice (JarvisScreen), and Overlay.
      * - Loads shared history, memories, skills, soul, and learned speaking style.
@@ -276,13 +249,7 @@ object FeatureAiService {
         macroFallbackNote?.let { note -> actionNotes = listOf(note) + actionNotes }
         val skillGatePending = activeSkill != null &&
             KayaSkillConfirmationGate.pendingFor(cleanInput, activeSkill.id) != null
-        val screenActionTypes = setOf(
-            "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
-            "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
-            "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
-            "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO"
-        )
-        val firstHadScreenActions = actionParsed.actions.any { it.type in screenActionTypes }
+        val firstHadScreenActions = actionParsed.actions.any { KayAiActionEngine.isScreenActionType(it.type) }
         var lastModelText = actionParsed.text.trim()
         // Maya-style mission loop: a reply that only promises to check ("ruko/check karke
         // batati hoon") must not end the turn. Enter the tool loop and force the brain to
@@ -299,6 +266,7 @@ object FeatureAiService {
             } else ""
             var missionCycle = 0
             var progressCorrected = false
+            var screenRecoveryAttempts = 0
             while (
                 !skillGatePending &&
                 KayaScreenTaskState.snapshot().status == "Running" &&
@@ -337,11 +305,32 @@ object FeatureAiService {
                     lastModelText = stepText
                     break
                 }
-                actionNotes = actionNotes + KayAiActionEngine.executeAll(
+                val stepNotes = KayAiActionEngine.executeAll(
                     appContext, stepParsed.actions, cleanInput, finishTask = false, activeSkill = activeSkill
                 )
+                actionNotes = actionNotes + stepNotes
                 lastModelText = stepText
                 if (KayaScreenTaskState.snapshot().status != "Running") break
+                // Bounded screen-step recovery: repeated failures must change strategy, then stop
+                // honestly instead of burning all 8 mission cycles on the same broken step.
+                val stepHadScreenAction = stepParsed.actions.any { KayAiActionEngine.isScreenActionType(it.type) }
+                val stepFailed = stepHadScreenAction && stepNotes.any(::isScreenFailureNote)
+                if (stepFailed) {
+                    screenRecoveryAttempts++
+                    if (KayaTaskRecovery.shouldRetry(screenRecoveryAttempts, true)) {
+                        actionNotes = actionNotes + when (KayaTaskRecovery.recoveryAction(screenRecoveryAttempts)) {
+                            "SCROLL_DOWN" ->
+                                "Recovery SCROLL_DOWN: screen step fail hua. SCROLL:DOWN karo ya naya READ_SCREEN lekar visible target dhoondo; wahi fail step repeat mat karo."
+                            else ->
+                                "Recovery WAIT_AND_RECHECK: step abhi bhi fail ho raha hai. WAIT:1500 karke READ_SCREEN se fresh state dekho; target na mile to exact blocker batao."
+                        }
+                    } else {
+                        actionNotes = actionNotes + "Recovery STOP_AND_REPORT: lagataar $screenRecoveryAttempts screen attempts fail hue, isliye task rok kar user ko exact blocker report karo."
+                        break
+                    }
+                } else if (stepNotes.isNotEmpty()) {
+                    screenRecoveryAttempts = 0
+                }
             }
         }
         val loopStatus = KayaScreenTaskState.snapshot()
@@ -356,8 +345,9 @@ object FeatureAiService {
         coroutineContext.ensureActive()
         // Kaya persona layer: forbidden-line cleanup, serious-moment safety line,
         // gradual mood tracking, and a guaranteed leading [mood:level] tag on every reply.
-        var candidateText = if (skillGatePending && activeSkill != null) {
-            "Skill '${activeSkill.name}' ko call, message, email ya delete jaisa step karna hai. " +
+        val gatedSkill = activeSkill.takeIf { skillGatePending }
+        var candidateText = if (gatedSkill != null) {
+            "Skill '${gatedSkill.name}' ko call, message, email ya delete jaisa step karna hai. " +
                 "Pehle confirm karo — \"haan\" bolo to main aage badhun, ya \"cancel\" bolo."
         } else KayaPersonaTracker.sanitizeForbidden(
             if (needsMission) KayAiEmotionEngine.interpret(lastModelText).text else emotionParsed.text
@@ -427,9 +417,6 @@ object FeatureAiService {
             webSources = webSources
         )
     }
-
-    suspend fun generateConversationResponse(context: Context, history: List<GeminiTurn>): String =
-        generateConversationResponseWithSources(context, history).first
 
     suspend fun generateConversationResponseWithSources(
         context: Context,
@@ -533,21 +520,6 @@ object FeatureAiService {
             runtime.record(provider.id, plan, startedAt, success = false)
             throw error
         }
-    }
-
-    suspend fun generate(context: Context, instruction: String): String {
-        require(instruction.isNotBlank()) { "Enter a request first." }
-        val appContext = context.applicationContext
-        val preferences = appContext.getSharedPreferences("kayai_ai_settings", Context.MODE_PRIVATE)
-        val provider = AiProvider.fromId(preferences.getString("provider_id", "gemini"))
-        val secretName = if (provider == AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
-        val key = SecureSecretStore(appContext).get(secretName)
-            ?: throw IllegalStateException("No API key is saved for ${provider.title}. Configure it in Settings first.")
-        val prompt = "You are KayAI's marketing assistant. Create useful, accurate, non-deceptive marketing material. Do not invent product claims, prices, testimonials, guarantees or statistics. Ask for missing facts instead of making them up.\n\nUser request:\n${instruction.trim().take(8_000)}"
-        val turns = listOf(GeminiTurn("user", prompt))
-        val result = callProvider(provider, key, preferences, turns, webSearch = false)
-        return result.trim().takeIf { it.isNotBlank() }
-            ?: throw IllegalStateException("The selected AI provider returned an empty response.")
     }
 
     /** Builds the Maya-style mission prompt with tool results + fresh screen element #ids. */
@@ -701,6 +673,15 @@ object FeatureAiService {
             }
             throw lastFailure
         }
+    }
+
+    /** Failure phrases produced by KayAiActionEngine.executeAll for screen actions. */
+    private fun isScreenFailureNote(note: String): Boolean {
+        val lower = note.lowercase()
+        return lower.contains("fail") || lower.contains("nahi mila") || lower.contains("nahi mili") ||
+            lower.contains("nahi ho paya") || lower.contains("nahi hua") || lower.contains("nahi khul") ||
+            lower.contains("blocked") || lower.contains("invalid") || lower.contains("stale") ||
+            lower.contains("control nahi") || lower.contains("timeout")
     }
 
     private fun isTransientProviderFailure(failure: Throwable): Boolean {

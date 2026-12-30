@@ -1,10 +1,8 @@
 package com.kayai.assistant.voice
 
-import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.net.Uri
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -18,18 +16,6 @@ import kotlin.math.min
  */
 object KayaMediaAudioDecoder {
     const val TARGET_RATE = 16_000
-
-    fun decodeUriToWav(context: Context, uri: Uri, destWav: File): Boolean {
-        val tempIn = File(context.cacheDir, "kaya-decode-${System.currentTimeMillis()}.tmp")
-        return try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                tempIn.outputStream().buffered().use { input.copyTo(it) }
-            } ?: return false
-            decodeFileToWav(tempIn, destWav)
-        } finally {
-            tempIn.delete()
-        }
-    }
 
     fun decodeFileToWav(source: File, destWav: File): Boolean {
         if (!source.isFile || source.length() < 44L) return false

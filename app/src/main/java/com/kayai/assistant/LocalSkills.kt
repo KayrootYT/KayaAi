@@ -6,7 +6,6 @@ import com.kayai.assistant.data.KayaSkillDatabase
 import com.kayai.assistant.data.KayaSkillEntity
 import com.kayai.assistant.data.KayaSkillMatcher
 import com.kayai.assistant.data.MemoryStore
-import com.kayai.assistant.data.SkillConflictChoice
 import com.kayai.assistant.notifications.NotificationEventStore
 import com.kayai.assistant.reminders.ReminderScheduler
 import com.kayai.assistant.security.SecureSecretStore
@@ -117,24 +116,6 @@ internal object LocalSkills {
         return updated
     }
 
-    /**
-     * Applies an upload/manual-save conflict choice. No existing row is touched
-     * unless the user explicitly chose Replace.
-     */
-    fun importWithConflictChoice(
-        context: Context,
-        parsed: KayaParsedSkill,
-        existing: KayaSkillEntity?,
-        choice: SkillConflictChoice,
-    ): KayaSkillEntity? {
-        return when (choice) {
-            SkillConflictChoice.REPLACE -> if (existing != null) replaceSkill(context, existing.id, parsed)
-                else insertParsedSkill(context, parsed)
-            SkillConflictChoice.KEEP_BOTH -> insertWithUniqueName(context, parsed)
-            SkillConflictChoice.CANCEL -> null
-        }
-    }
-
     fun updateSkill(context: Context, skill: KayaSkillEntity): Boolean {
         ensureMigrated(context)
         val cleanName = skill.name.trim().take(80)
@@ -179,10 +160,6 @@ internal object LocalSkills {
             KayaParsedSkill(cleanName, "Custom skill", cleanInstruction),
         )
         return saved.name
-    }
-
-    fun deleteSkill(context: Context, name: String) {
-        findSkillsByName(context, name).forEach { dao(context).deleteById(it.id) }
     }
 
     fun deleteSkillById(context: Context, id: Long) {
