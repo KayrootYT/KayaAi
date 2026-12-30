@@ -306,7 +306,7 @@ object KayaBuiltinMacros {
         repeat(2) { s = s.replace(appPrefix, "").trim() }
         s = s.replace(Regex("^(?:(?:please|kripya|zara|kaya|hey|ok|okay)\\s+)+", RegexOption.IGNORE_CASE), "").trim()
         s = s.replace(
-            Regex("(?i)^(?:image|images|video|videos)\\s+(?:tool|option|feature)\\s+(?:se|me|mein|par|pe)\\s+"),
+            Regex("(?i)^(?:image|images|video|videos)\\s+(?:tool|option|feature)\\s+(?:se|me|mein|par|pe)(?:\\s+|$)"),
             ""
         ).trim()
         s = s.replace(Regex("^(?:ek)\\s+", RegexOption.IGNORE_CASE), "").trim()
