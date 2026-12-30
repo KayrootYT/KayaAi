@@ -226,6 +226,11 @@ internal fun HomeScreen(
                                 showCaption = false,
                                 interactive = false
                             )
+                        } else if (heroCharacter == KayaAvatarCharacter.ORB) {
+                            KayaOrbAvatar(
+                                modifier = Modifier.fillMaxSize(),
+                                onTap = { openVoice() }
+                            )
                         } else {
                             KayaHologramAvatar(
                                 male = heroCharacter == KayaAvatarCharacter.MALE,

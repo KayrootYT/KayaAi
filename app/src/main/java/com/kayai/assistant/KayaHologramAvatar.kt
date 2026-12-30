@@ -650,6 +650,7 @@ enum class KayaAvatarCharacter(val label: String, val gender: String, val taglin
     APEX("Apex", "Energy AI", "Holographic particle assistant"),
     FEMALE("Kaya", "Female", "Garam-dil, chulbuli AI companion"),
     MALE("Kabir", "Male", "Shaant, samajhdaar AI companion"),
+    ORB("Kaya Orb", "GL 3D Orb", "Sheeshe ke orb ke andar Kaya logo"),
 }
 
 object KayaAvatarCharacterPref {

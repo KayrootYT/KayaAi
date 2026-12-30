@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kayai.assistant.voice.KayaVoiceState
+import com.kayai.orb.KayaOrbView
 
 /**
  * VoisLabs-style character picker: round circular portraits in a horizontal strip,
@@ -43,11 +45,16 @@ internal fun KayaCharacterPicker() {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var selected by remember { mutableStateOf(KayaAvatarCharacterPref.read(context)) }
+    val orbPrefs = remember(context) {
+        context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE)
+    }
+    var orbShape by remember { mutableIntStateOf(orbPrefs.getInt("orb_shape", KayaOrbView.ORB)) }
+    var orbLogo by remember { mutableIntStateOf(orbPrefs.getInt("orb_logo", KayaOrbView.WAVE_K)) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("AI Character", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text(
-            "Apna assistant character chuno — gol portrait par tap karo. Apex holographic particle avatar hai; Kaya (Female) aur Kabir (Male) bhi ready hain.",
+            "Apna assistant character chuno — gol portrait par tap karo. Apex holographic particle avatar hai; Kaya (Female), Kabir (Male) aur Kaya Orb bhi ready hain.",
             color = colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
@@ -94,6 +101,13 @@ internal fun KayaCharacterPicker() {
                                     showHud = false,
                                     showCaption = false,
                                 )
+                            } else if (character == KayaAvatarCharacter.ORB) {
+                                KayaOrbAvatar(
+                                    shape = orbShape,
+                                    logo = orbLogo,
+                                    modifier = Modifier.fillMaxSize(),
+                                    interactive = false,
+                                )
                             } else {
                                 KayaHologramAvatar(
                                     state = KayaVoiceState.IDLE,
@@ -125,6 +139,58 @@ internal fun KayaCharacterPicker() {
                         character.gender,
                         fontSize = 11.sp,
                         color = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                    )
+                }
+            }
+        }
+        if (selected == KayaAvatarCharacter.ORB) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Orb shape", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill(
+                        label = "Orb", accent = Color(0xFF35C8FF), active = orbShape == KayaOrbView.ORB,
+                        onClick = {
+                            orbShape = KayaOrbView.ORB
+                            orbPrefs.edit().putInt("orb_shape", KayaOrbView.ORB).apply()
+                        }
+                    )
+                    GlassPill(
+                        label = "Squircle", accent = Color(0xFF9B7BFF), active = orbShape == KayaOrbView.SQUIRCLE,
+                        onClick = {
+                            orbShape = KayaOrbView.SQUIRCLE
+                            orbPrefs.edit().putInt("orb_shape", KayaOrbView.SQUIRCLE).apply()
+                        }
+                    )
+                    GlassPill(
+                        label = "Drop", accent = Color(0xFF4CE3B2), active = orbShape == KayaOrbView.DROP,
+                        onClick = {
+                            orbShape = KayaOrbView.DROP
+                            orbPrefs.edit().putInt("orb_shape", KayaOrbView.DROP).apply()
+                        }
+                    )
+                }
+                Text("Orb logo", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill(
+                        label = "Wave K", accent = Color(0xFF35C8FF), active = orbLogo == KayaOrbView.WAVE_K,
+                        onClick = {
+                            orbLogo = KayaOrbView.WAVE_K
+                            orbPrefs.edit().putInt("orb_logo", KayaOrbView.WAVE_K).apply()
+                        }
+                    )
+                    GlassPill(
+                        label = "Voice", accent = Color(0xFFFFB347), active = orbLogo == KayaOrbView.VOICE,
+                        onClick = {
+                            orbLogo = KayaOrbView.VOICE
+                            orbPrefs.edit().putInt("orb_logo", KayaOrbView.VOICE).apply()
+                        }
+                    )
+                    GlassPill(
+                        label = "Orbit", accent = Color(0xFF9B7BFF), active = orbLogo == KayaOrbView.ORBIT,
+                        onClick = {
+                            orbLogo = KayaOrbView.ORBIT
+                            orbPrefs.edit().putInt("orb_logo", KayaOrbView.ORBIT).apply()
+                        }
                     )
                 }
             }

@@ -384,6 +384,12 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         showCaption = false,
                         interactive = false
                     )
+                } else if (jarvisCharacter == KayaAvatarCharacter.ORB) {
+                    KayaOrbAvatar(
+                        level = level,
+                        modifier = Modifier.fillMaxSize(),
+                        onTap = { toggleMic() }
+                    )
                 } else {
                     KayaHologramAvatar(
                         male = jarvisCharacter == KayaAvatarCharacter.MALE,
