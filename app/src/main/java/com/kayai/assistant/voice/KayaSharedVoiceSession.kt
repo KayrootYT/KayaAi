@@ -672,6 +672,7 @@ class KayaSharedVoiceSession(
     fun stop() {
         if (released) return
         active = false
+        KayaLiveSessionState.micLevel = 0f
         startingJob?.cancel()
         startingJob = null
         pendingManual = null
