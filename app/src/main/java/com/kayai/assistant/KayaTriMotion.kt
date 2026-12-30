@@ -1,5 +1,6 @@
 package com.kayai.assistant
 
+import com.kayai.assistant.voice.KayaVoiceState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -564,6 +565,7 @@ internal class KayaTriMotion(private val dp: Float, private val floating: Boolea
         fun clamp01(x: Float): Float = max(0f, min(1f, x))
         fun mix(a: Float, b: Float, t: Float): Float = a + (b - a) * t
         fun sq(v: Float): Float = v * v
+        fun ease(a: Float, b: Float, v: Float): Float = triEase(a, b, v)
         fun pulse(t: Float, start: Float, peak: Float, end: Float): Float =
             triEase(start, peak, t) - triEase(peak, end, t)
         fun impact(t: Float, start: Float, peak: Float, end: Float): Float {

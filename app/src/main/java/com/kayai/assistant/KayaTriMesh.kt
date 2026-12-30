@@ -2,7 +2,6 @@ package com.kayai.assistant
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.copySign
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -278,7 +277,8 @@ internal fun buildTriTile(): TriMesh {
         for (j in 0..h) {
             val b = PI * (j / h.toDouble() - .5)
             val extent = r * cos(b).pow(.46)
-            val z = .32 * abs(sin(b)).pow(.53).copySign(b)
+            val zAbs = .32 * abs(sin(b)).pow(.53)
+            val z = if (b < 0) -zAbs else zAbs
             m.point(0, i, j, (extent * cos(a)).toFloat(), (extent * sin(a)).toFloat(), z.toFloat(), 0f, 0f)
         }
     }

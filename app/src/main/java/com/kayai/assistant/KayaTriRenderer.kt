@@ -143,7 +143,7 @@ internal class KayaTriRenderer(
         width = w
         height = h
         GLES30.glViewport(0, 0, w, h)
-        size = min(w, h)
+        size = min(w, h).toFloat()
         synchronized(motion) {
             motion.resize(w, h)
             when (scene) {
