@@ -1,29 +1,36 @@
 // Adapted from UnwrapMesh / UnwrapMotion / UnwrapRenderer (Copyright 2026 Fun Limited Liability Company).
 // SPDX-License-Identifier: Apache-2.0. Modified: standalone view with KayaAi logos and new body shapes.
-// KayaAi additions: transparent clear colour (sits on app backgrounds), tap callback
-// for tap-to-talk, and voice level scaling the logo halo shells.
+// KayaAi additions: transparent TextureView rendering (sits cleanly inside Compose
+// backgrounds with clipping and proper z-order), tap callback for tap-to-talk,
+// and voice level scaling the logo halo shells.
 package com.kayai.orb;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.PixelFormat;
-import android.opengl.GLSurfaceView;
+import android.graphics.SurfaceTexture;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLExt;
+import android.opengl.EGLSurface;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.view.MotionEvent;
+import android.view.TextureView;
 import android.view.VelocityTracker;
+import android.view.View;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import javax.microedition.khronos.egl.EGLConfig;
-import javax.microedition.khronos.opengles.GL10;
+import java.util.ArrayDeque;
 
 import static android.opengl.GLES30.*;
 import static java.lang.Math.*;
 
 /** Glowing glass body with a KayaAi logo inside. Drag or flick to spin. */
-public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Renderer {
+public final class KayaOrbView extends TextureView implements TextureView.SurfaceTextureListener {
     public static final int ORB = 0, SQUIRCLE = 1, DROP = 2;
     public static final int WAVE_K = 0, VOICE = 1, ORBIT = 2;
 
@@ -33,7 +40,7 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
     private final Mesh[] bodies = new Mesh[3], logos = new Mesh[3];
     private int program, screen, object, rotation, part, tear, body, face, light, scene, glowT, halo;
     private int width, height;
-    private float radius = 1;
+    private volatile float radius = 1;
 
     // Motion state: touched only on the GL thread.
     private float yaw, pitch, spin, tilt, front, clock, idle;
@@ -43,14 +50,20 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
     private VelocityTracker velocity;
     private float lastX, lastY, downX, downY;
 
+    // Render thread & EGL state.
+    private final Object renderLock = new Object();
+    private final ArrayDeque<Runnable> eventQueue = new ArrayDeque<>();
+    private RenderThread renderThread;
+    private boolean paused;
+    private int pendingWidth, pendingHeight;
+    private boolean sizeChanged;
+
     public KayaOrbView(Context context) { this(context, null); }
 
     public KayaOrbView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        setEGLContextClientVersion(3);
-        setEGLConfigChooser(8, 8, 8, 8, 16, 0);
-        getHolder().setFormat(PixelFormat.TRANSLUCENT);
-        setRenderer(this);
+        setOpaque(false);
+        setSurfaceTextureListener(this);
     }
 
     public void setShape(int value) { shape = value; }
@@ -58,11 +71,95 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
     public void setVoiceLevel(float value) { voiceLevel = value; }
     public void setOnTap(Runnable tap) { tapCallback = tap; }
 
+    private void queueEvent(Runnable r) {
+        synchronized (eventQueue) {
+            eventQueue.addLast(r);
+        }
+    }
+
+    private void drainEvents() {
+        while (true) {
+            Runnable r;
+            synchronized (eventQueue) {
+                r = eventQueue.pollFirst();
+            }
+            if (r == null) break;
+            r.run();
+        }
+    }
+
+    @Override public void onSurfaceTextureAvailable(SurfaceTexture surface, int w, int h) {
+        stopRenderThread();
+        synchronized (renderLock) {
+            pendingWidth = w;
+            pendingHeight = h;
+            sizeChanged = true;
+            paused = !isShown();
+            renderThread = new RenderThread(surface);
+            renderThread.start();
+        }
+    }
+
+    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int w, int h) {
+        synchronized (renderLock) {
+            pendingWidth = w;
+            pendingHeight = h;
+            sizeChanged = true;
+            renderLock.notifyAll();
+        }
+    }
+
+    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+        stopRenderThread();
+        return true;
+    }
+
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        updatePaused();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        updatePaused();
+    }
+
+    private void updatePaused() {
+        if (renderLock == null) return;
+        synchronized (renderLock) {
+            paused = !isShown();
+            renderLock.notifyAll();
+        }
+    }
+
+    private void stopRenderThread() {
+        RenderThread thread;
+        synchronized (renderLock) {
+            thread = renderThread;
+            renderThread = null;
+            if (thread != null) thread.running = false;
+            renderLock.notifyAll();
+        }
+        if (thread != null) {
+            try {
+                thread.join(1000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        synchronized (eventQueue) {
+            eventQueue.clear();
+        }
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (!isEnabled()) return false;
         final float r = radius;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                getParent().requestDisallowInterceptTouchEvent(true);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 velocity = VelocityTracker.obtain();
                 velocity.addMovement(e);
                 lastX = e.getX(); lastY = e.getY();
@@ -104,7 +201,159 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
         }
     }
 
-    @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+    private final class RenderThread extends Thread {
+        private final SurfaceTexture surfaceTexture;
+        volatile boolean running = true;
+        private EGLDisplay eglDisplay = EGL14.EGL_NO_DISPLAY;
+        private EGLContext eglContext = EGL14.EGL_NO_CONTEXT;
+        private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
+
+        RenderThread(SurfaceTexture surfaceTexture) {
+            super("KayaOrbGL");
+            this.surfaceTexture = surfaceTexture;
+        }
+
+        private boolean initEgl() {
+            eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) {
+                Log.e("KayaOrb", "eglGetDisplay failed");
+                return false;
+            }
+            int[] version = new int[2];
+            if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) {
+                Log.e("KayaOrb", "eglInitialize failed: " + EGL14.eglGetError());
+                return false;
+            }
+            EGLConfig config = chooseConfig(EGLExt.EGL_OPENGL_ES3_BIT_KHR);
+            if (config == null) config = chooseConfig(EGL14.EGL_OPENGL_ES2_BIT);
+            if (config == null) {
+                Log.e("KayaOrb", "eglChooseConfig failed");
+                return false;
+            }
+            int[] ctxAttribs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE};
+            eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0);
+            if (eglContext == EGL14.EGL_NO_CONTEXT) {
+                Log.e("KayaOrb", "eglCreateContext failed: " + EGL14.eglGetError());
+                return false;
+            }
+            int[] surfAttribs = {EGL14.EGL_NONE};
+            eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, config, surfaceTexture, surfAttribs, 0);
+            if (eglSurface == EGL14.EGL_NO_SURFACE) {
+                Log.e("KayaOrb", "eglCreateWindowSurface failed: " + EGL14.eglGetError());
+                return false;
+            }
+            if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
+                Log.e("KayaOrb", "eglMakeCurrent failed: " + EGL14.eglGetError());
+                return false;
+            }
+            EGL14.eglSwapInterval(eglDisplay, 1);
+            return true;
+        }
+
+        private EGLConfig chooseConfig(int renderableType) {
+            int[] attribs = {
+                EGL14.EGL_RENDERABLE_TYPE, renderableType,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, 16,
+                EGL14.EGL_STENCIL_SIZE, 0,
+                EGL14.EGL_NONE
+            };
+            EGLConfig[] configs = new EGLConfig[1];
+            int[] numConfigs = new int[1];
+            if (EGL14.eglChooseConfig(eglDisplay, attribs, 0, configs, 0, 1, numConfigs, 0)
+                    && numConfigs[0] > 0) {
+                return configs[0];
+            }
+            return null;
+        }
+
+        private void releaseEgl() {
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                if (eglSurface != EGL14.EGL_NO_SURFACE) {
+                    EGL14.eglDestroySurface(eglDisplay, eglSurface);
+                    eglSurface = EGL14.EGL_NO_SURFACE;
+                }
+                if (eglContext != EGL14.EGL_NO_CONTEXT) {
+                    EGL14.eglDestroyContext(eglDisplay, eglContext);
+                    eglContext = EGL14.EGL_NO_CONTEXT;
+                }
+                EGL14.eglTerminate(eglDisplay);
+                eglDisplay = EGL14.EGL_NO_DISPLAY;
+            }
+        }
+
+        @Override public void run() {
+            if (!initEgl()) {
+                releaseEgl();
+                return;
+            }
+            try {
+                onSurfaceCreated();
+                while (running) {
+                    int w = 0, h = 0;
+                    boolean changed = false;
+                    boolean wasPaused = false;
+                    synchronized (renderLock) {
+                        while (running && (paused || (!sizeChanged && (width <= 0 || height <= 0)))) {
+                            wasPaused = wasPaused || paused;
+                            try {
+                                renderLock.wait();
+                            } catch (InterruptedException e) {
+                                running = false;
+                                break;
+                            }
+                        }
+                        if (!running) break;
+                        if (sizeChanged) {
+                            w = pendingWidth;
+                            h = pendingHeight;
+                            sizeChanged = false;
+                            changed = true;
+                        }
+                    }
+                    if (wasPaused) last = 0;
+                    if (changed) {
+                        if (w > 0 && h > 0) onSurfaceChanged(w, h);
+                        else { width = 0; height = 0; }
+                    }
+                    if (width <= 0 || height <= 0) continue;
+
+                    long frameStart = SystemClock.uptimeMillis();
+                    drainEvents();
+                    onDrawFrame();
+                    if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
+                        int err = EGL14.eglGetError();
+                        if (err == EGL14.EGL_BAD_SURFACE || err == EGL14.EGL_BAD_CONTEXT) {
+                            Log.e("KayaOrb", "eglSwapBuffers lost surface: " + err);
+                            break;
+                        }
+                    }
+                    long waitMs = 16L - (SystemClock.uptimeMillis() - frameStart);
+                    if (waitMs > 0) {
+                        synchronized (renderLock) {
+                            if (running && !paused && !sizeChanged) {
+                                try {
+                                    renderLock.wait(waitMs);
+                                } catch (InterruptedException e) {
+                                    running = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                program = 0;
+                releaseEgl();
+            }
+        }
+    }
+
+    private void onSurfaceCreated() {
         program = glCreateProgram();
         glAttachShader(program, compile(GL_VERTEX_SHADER, KayaShaders.VERTEX));
         glAttachShader(program, compile(GL_FRAGMENT_SHADER, KayaShaders.FRAGMENT));
@@ -139,13 +388,13 @@ public final class KayaOrbView extends GLSurfaceView implements GLSurfaceView.Re
         return handle;
     }
 
-    @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
+    private void onSurfaceChanged(int w, int h) {
         width = w; height = h;
         radius = min(w, h) * .72f * .5f / .92f;
         glViewport(0, 0, w, h);
     }
 
-    @Override public void onDrawFrame(GL10 gl) {
+    private void onDrawFrame() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         if (program == 0) return;
         long now = SystemClock.uptimeMillis();

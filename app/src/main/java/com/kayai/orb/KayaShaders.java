@@ -269,7 +269,8 @@ final class KayaShaders {
             vec3 pearl = cursor(n,v);
             if (part == 3) {
                 if (halo > 0.) {
-                    color = vec4(kayaHue() * (.11 + .05*sin(glowT*2.4)) * facing, 1.);
+                    vec3 h = kayaHue() * (.11 + .05*sin(glowT*2.4)) * facing;
+                    color = vec4(h, max(h.r, max(h.g, h.b)));
                     return;
                 }
                 float sweep = pow(max(0., sin(local.x*6. - glowT*3.5)), 12.);
