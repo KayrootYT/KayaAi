@@ -139,6 +139,36 @@ class KayAiActionEngineTest {
     }
 
     @Test
+    fun parsesWaitForTextSpecWithModeAndBoundedTimeout() {
+        val appear = KayAiActionEngine.parseWaitForText("Your video is ready|appear|300")
+        assertEquals("Your video is ready", appear?.text)
+        assertEquals(true, appear?.waitForAppear)
+        assertEquals(300_000L, appear?.timeoutMs)
+
+        val disappear = KayAiActionEngine.parseWaitForText("Creating image|disappear|300")
+        assertEquals(false, disappear?.waitForAppear)
+        assertEquals(300_000L, disappear?.timeoutMs)
+
+        assertEquals(true, KayAiActionEngine.parseWaitForText("Loading")?.waitForAppear)
+        assertEquals(30_000L, KayAiActionEngine.parseWaitForText("Loading")?.timeoutMs)
+        assertEquals(600_000L, KayAiActionEngine.parseWaitForText("Done|appear|9999")?.timeoutMs)
+        assertEquals(1_000L, KayAiActionEngine.parseWaitForText("Done|appear|0")?.timeoutMs)
+        assertEquals(null, KayAiActionEngine.parseWaitForText("  |appear|30"))
+        assertEquals(null, KayAiActionEngine.parseWaitForText("Done|sideways|30"))
+    }
+
+    @Test
+    fun parsesWaitForTextDirectiveFromReply() {
+        val result = KayAiActionEngine.parse(
+            "Video ban raha hai. [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]]"
+        )
+        assertEquals("Video ban raha hai.", result.text)
+        assertEquals(1, result.actions.size)
+        assertEquals("WAIT_FOR_TEXT", result.actions.first().type)
+        assertEquals("Your video is ready|appear|300", result.actions.first().payload)
+    }
+
+    @Test
     fun finalStepGuardRecognizesCommitLabelsAndExplicitConfirmation() {
         assertTrue(KayaTaskSafety.isFinalCommitLabel("Place Order"))
         assertTrue(KayaTaskSafety.isFinalCommitLabel("Pay Now ₹249"))

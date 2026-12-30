@@ -191,7 +191,7 @@ object FeatureAiService {
         val screenActionTypes = setOf(
             "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
             "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
-            "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
+            "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
             "LONG_PRESS", "SWIPE", "FIND_UI"
         )
         val firstHadScreenActions = actionParsed.actions.any { it.type in screenActionTypes }
@@ -494,7 +494,7 @@ object FeatureAiService {
             }
             appendLine()
             appendLine("Reply with EITHER:")
-            appendLine("1) exactly ONE action tag for the next step (e.g. [[KAYA_ACTION:TAP_ID:3]], [[KAYA_ACTION:TYPE_TEXT:...]], [[KAYA_ACTION:READ_SCREEN:current]], [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [[KAYA_ACTION:BROWSER_SEARCH:...]], [[KAYA_ACTION:OPEN_APP:...]], [[KAYA_ACTION:WAIT:1500]], [[KAYA_ACTION:VERIFY_TEXT:...]], [[KAYA_ACTION:CAPTURE_AND_ANALYZE:<question>]]), or")
+            appendLine("1) exactly ONE action tag for the next step (e.g. [[KAYA_ACTION:TAP_ID:3]], [[KAYA_ACTION:TYPE_TEXT:...]], [[KAYA_ACTION:READ_SCREEN:current]], [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [[KAYA_ACTION:BROWSER_SEARCH:...]], [[KAYA_ACTION:OPEN_APP:...]], [[KAYA_ACTION:WAIT:1500]], [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]], [[KAYA_ACTION:VERIFY_TEXT:...]], [[KAYA_ACTION:CAPTURE_AND_ANALYZE:<question>]]), or")
             appendLine("2) the final verified answer for the user in simple Hinglish, once the result is actually confirmed.")
             append("Rules: never reply with only 'ruko/check karke batati hoon'. Act now or state the verified result or exact blocker. Verify before claiming success. Final payment/booking/order/login/CAPTCHA needs explicit user confirmation via CONFIRM_ACTION.")
         }

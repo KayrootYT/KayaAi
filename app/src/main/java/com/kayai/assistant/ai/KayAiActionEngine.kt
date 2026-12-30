@@ -20,6 +20,15 @@ data class KayAiActionParseResult(
     val actions: List<KayAiActionCommand>
 )
 
+/** Parsed `WAIT_FOR_TEXT:text|appear|disappear|seconds` action payload. */
+data class WaitForTextSpec(
+    val text: String,
+    val waitForAppear: Boolean,
+    val timeoutMs: Long
+) {
+    val timeoutSeconds: Long get() = timeoutMs / 1_000L
+}
+
 object KayAiActionEngine {
     private val directive = Regex(
         """\[\[KAYA_ACTION:([A-Z_]+):([^\]\r\n]{1,800})\]\]""",
@@ -55,6 +64,7 @@ object KayAiActionEngine {
          - Tap a visible screen coordinate from the screen snapshot: [[KAYA_ACTION:CLICK_POINT:540,1200]]
         - Before a final booking/order/payment, ask for approval: [[KAYA_ACTION:CONFIRM_ACTION:Review and confirm before payment]]
         - Wait for a page/loading state: [[KAYA_ACTION:WAIT:1500]]
+        - Wait until specific screen text appears or disappears (best for slow image/video generation, uploads, loading spinners; timeout in seconds, max 600): [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]] or [[KAYA_ACTION:WAIT_FOR_TEXT:Creating image|disappear|300]]. Prefer this over repeated WAIT guesses; after it succeeds, WAIT 1-2s if the UI is still animating before tapping.
         - Verify the expected text is visible: [[KAYA_ACTION:VERIFY_TEXT:Search results]]
         - Analyze one live shared screen frame: [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
@@ -76,6 +86,28 @@ object KayAiActionEngine {
         - For 3+ step tasks, emit a TODO plan first and update statuses as steps finish. Mark completed only after real verification.
         - When an uploaded user skill is active and its instructions involve call, message, email, delete or another external action, ask the user for explicit confirmation before emitting action tags for that work.
     """.trimIndent()
+
+    /**
+     * Parses `WAIT_FOR_TEXT` payload: `text|appear|300` or `text|disappear|300`.
+     * Mode defaults to appear, timeout defaults to 30s and is clamped to 1..600s.
+     */
+    fun parseWaitForText(payload: String): WaitForTextSpec? {
+        val parts = payload.split("|")
+        val text = parts.getOrNull(0)?.trim().orEmpty()
+        if (text.isBlank()) return null
+        val mode = parts.getOrNull(1)?.trim()?.lowercase().orEmpty()
+        val waitForAppear = when {
+            mode.isBlank() || mode == "appear" || mode == "aana" || mode == "aaye" || mode == "show" -> true
+            mode == "disappear" || mode == "gone" || mode == "hide" || mode == "hatao" || mode == "gayab" -> false
+            else -> return null
+        }
+        val seconds = parts.getOrNull(2)?.filter(Char::isDigit)?.toLongOrNull() ?: 30L
+        return WaitForTextSpec(
+            text = text.take(120),
+            waitForAppear = waitForAppear,
+            timeoutMs = seconds.coerceIn(1L, 600L) * 1_000L
+        )
+    }
 
     fun parse(response: String): KayAiActionParseResult {
         val actions = directive.findAll(response).mapNotNull { match ->
@@ -343,6 +375,45 @@ object KayAiActionEngine {
                         kotlinx.coroutines.delay(ms)
                         KayaScreenTaskState.verify("Waited ${ms}ms")
                         notes += "Waited ${ms}ms for screen update."
+                    }
+                    "WAIT_FOR_TEXT" -> {
+                        val spec = parseWaitForText(action.payload)
+                        if (spec == null) {
+                            completed = false
+                            notes += "WAIT_FOR_TEXT format galat hai. Use: [[KAYA_ACTION:WAIT_FOR_TEXT:Creating image|disappear|300]]"
+                        } else {
+                            val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                            val deadline = System.currentTimeMillis() + spec.timeoutMs
+                            var matched = false
+                            var sawAnyScreenText = false
+                            while (true) {
+                                if (KayaScreenTaskState.cancelled) break
+                                val screenText = svc?.captureScreenContext(4_000).orEmpty()
+                                if (screenText.isNotBlank()) sawAnyScreenText = true
+                                val visible = screenText.contains(spec.text, ignoreCase = true)
+                                if (screenText.isNotBlank() && visible == spec.waitForAppear) {
+                                    matched = true
+                                    break
+                                }
+                                if (System.currentTimeMillis() >= deadline) break
+                                // Poll read-only; delay() keeps cancellation responsive.
+                                kotlinx.coroutines.delay(700L)
+                            }
+                            if (matched) {
+                                val what = if (spec.waitForAppear) "appeared" else "disappeared"
+                                KayaScreenTaskState.verify("Verified text $what: ${spec.text.take(80)}")
+                                notes += "Verified: text '$what' on screen — '${spec.text.take(80)}' (${spec.timeoutSeconds}s window)."
+                            } else {
+                                completed = false
+                                val reason = when {
+                                    KayaScreenTaskState.cancelled -> "task stop ho gaya"
+                                    !sawAnyScreenText -> "screen text hi nahi mila (Accessibility/Screen awareness ON hai kya?)"
+                                    spec.waitForAppear -> "text abhi tak nahi dikha"
+                                    else -> "text abhi bhi screen par hai"
+                                }
+                                notes += "WAIT_FOR_TEXT timeout (${spec.timeoutSeconds}s): '${spec.text.take(80)}' — $reason."
+                            }
+                        }
                     }
                     "CAPTURE_AND_ANALYZE" -> {
                         val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
@@ -623,7 +694,7 @@ object KayAiActionEngine {
             )
             // Navigation / screen-interaction steps are part of completing any user task.
             "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "SCROLL", "TYPE_TEXT",
-            "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
+            "GLOBAL_ACTION", "PRESS_ENTER", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
             "LONG_PRESS", "SWIPE", "FIND_UI" -> taskIntent || screenTaskRunning || has(
                 "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
                 "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
