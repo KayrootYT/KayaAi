@@ -346,6 +346,7 @@ class WakeWordService : Service() {
         onnxModel = null
         sherpaModel = null
         whisperModel = false
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     override fun onDestroy() {

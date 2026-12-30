@@ -195,6 +195,8 @@ class KayaWhisperModelManager private constructor(context: Context) {
             downloadedBytes = 0L,
             totalBytes = KayaWhisperModelSpec.totalBytes,
         )
+        // Keep the process alive and show progress while downloading in background.
+        ModelDownloadService.start(app)
         downloadJob = scope.launch { runDownload() }
     }
 

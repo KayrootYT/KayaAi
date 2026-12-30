@@ -126,7 +126,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // Must match the libonnxruntime.so bundled in Sherpa-ONNX AAR 1.12.29 (1.23.2),
+    // otherwise duplicate JNI/native runtime versions can crash during ORT session load.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

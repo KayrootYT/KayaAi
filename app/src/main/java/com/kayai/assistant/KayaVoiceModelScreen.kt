@@ -130,7 +130,7 @@ internal fun KayaVoiceModelScreen(onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            "Download background mein chalta rahega; screen ghumane ya app background karne se rukega nahi (jab tak Android process band na kare).",
+                            "Download foreground notification ke saath background mein chalta rahega; screen ghumane ya app minimize karne se rukega nahi. Cancel dabane ya notification se app kholkar Cancel karne par download ruk jayega.",
                             color = colors.onSurfaceVariant,
                             fontSize = 11.sp
                         )
