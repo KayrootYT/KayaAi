@@ -239,8 +239,8 @@ internal fun KayaApexAvatar(
                 onDragCancel = { dragging = false }
             ) { change, dragAmount ->
                 change.consume()
-                dragX.floatValue = (dragX.floatValue + dragAmount.x / size.width.coerceAtLeast(1f) * 2.4f).coerceIn(-1f, 1f)
-                dragY.floatValue = (dragY.floatValue + dragAmount.y / size.height.coerceAtLeast(1f) * 2.4f).coerceIn(-1f, 1f)
+                dragX.floatValue = (dragX.floatValue + dragAmount.x / size.width.coerceAtLeast(1).toFloat() * 2.4f).coerceIn(-1f, 1f)
+                dragY.floatValue = (dragY.floatValue + dragAmount.y / size.height.coerceAtLeast(1).toFloat() * 2.4f).coerceIn(-1f, 1f)
             }
         }.then(
             Modifier.pointerInput(Unit) {
