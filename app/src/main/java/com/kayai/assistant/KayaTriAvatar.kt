@@ -34,7 +34,7 @@ import kotlin.math.sin
  * read inside the Canvas draw block, so animation invalidates drawing, not composition.
  */
 @Composable
-internal fun KayaTriAvatar(
+internal fun KayaTriCanvasAvatar(
     modifier: Modifier = Modifier,
     state: KayaVoiceState = KayaVoiceState.IDLE,
     level: Float = 0.12f,
