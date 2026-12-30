@@ -19,3 +19,4 @@ backend/models/
 .env
 node_modules/
 sarvam_first_tts.wav
+.kotlin/
