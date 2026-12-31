@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.rememberCoroutineScope
 import com.kayai.assistant.data.MemoryStore
+import com.kayai.assistant.ui.iosPressFeedback
 import com.kayai.assistant.reminders.ReminderScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -201,7 +202,7 @@ internal fun HomeScreen(
                 Box(contentAlignment = Alignment.Center) {
                     val heroCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
                     Box(
-                        Modifier.size(234.dp).clickable { openVoice() },
+                        Modifier.size(234.dp).iosPressFeedback(scale = 0.97f).clickable { openVoice() },
                         contentAlignment = Alignment.Center
                     ) {
                         if (heroCharacter == KayaAvatarCharacter.ORB) {

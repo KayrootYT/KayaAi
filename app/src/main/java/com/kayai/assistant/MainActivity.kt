@@ -10,7 +10,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -88,6 +98,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -184,6 +195,8 @@ internal data class ChatMessage(val id: Long, val text: String, val fromUser: Bo
 private fun KayAiApp() {
     val context = LocalContext.current
     val secrets = remember { SecureSecretStore(context) }
+    com.kayai.assistant.data.KayaChatHistoryState.init(context)
+    val chatHistoryEnabled by com.kayai.assistant.data.KayaChatHistoryState.enabled.collectAsState()
     val appearancePrefs = remember { context.getSharedPreferences(THEME_PREFS, android.content.Context.MODE_PRIVATE) }
     var onboardingCompleted by remember { mutableStateOf(KayaOnboarding.isComplete(context)) }
     var themeMode by remember { mutableStateOf(normalizeThemeMode(appearancePrefs.getString(THEME_KEY, "dark"))) }
@@ -249,13 +262,33 @@ private fun KayAiApp() {
     }
 
     KayaTheme(mode = themeMode, blurEnabled = blurEnabled, motionEnabled = motionEnabled) {
-        if (!onboardingCompleted) {
+        val rootPage = when {
+            !onboardingCompleted -> "onboarding"
+            apexAvatarOpen -> "apex"
+            else -> "main"
+        }
+        AnimatedContent(
+            targetState = rootPage,
+            transitionSpec = {
+                if (targetState == "apex") {
+                    (slideInVertically(animationSpec = com.kayai.assistant.ui.IosNavSpec) { it / 5 } + fadeIn(tween(260))) togetherWith
+                        (fadeOut(tween(180)))
+                } else if (initialState == "apex") {
+                    (fadeIn(tween(220))) togetherWith
+                        (slideOutVertically(animationSpec = tween(240)) { it / 5 } + fadeOut(tween(180)))
+                } else {
+                    fadeIn(tween(260)) togetherWith fadeOut(tween(200))
+                }
+            },
+            label = "rootPage"
+        ) { page ->
+        if (page == "onboarding") {
             Box(Modifier.fillMaxSize()) {
                 KayaScenicBackdrop(Modifier.fillMaxSize()) {
                     KayAiFirstRunTutorial { onboardingCompleted = true }
                 }
             }
-        } else if (apexAvatarOpen) {
+        } else if (page == "apex") {
             KayaApexAvatarScreen(
                 onBack = { apexAvatarOpen = false },
                 onOpenLiveVoice = {
@@ -280,7 +313,21 @@ private fun KayAiApp() {
                     }
                 ) { padding ->
                     Box(Modifier.fillMaxSize().padding(padding)) {
-                        when (destination) {
+                        AnimatedContent(
+                            targetState = destination,
+                            transitionSpec = {
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                if (forward) {
+                                    (slideInHorizontally(animationSpec = com.kayai.assistant.ui.IosNavSpec) { it / 7 } + fadeIn(tween(220))) togetherWith
+                                        (slideOutHorizontally(animationSpec = tween(200)) { -it / 12 } + fadeOut(tween(150)))
+                                } else {
+                                    (slideInHorizontally(animationSpec = com.kayai.assistant.ui.IosNavSpec) { -it / 7 } + fadeIn(tween(220))) togetherWith
+                                        (slideOutHorizontally(animationSpec = tween(200)) { it / 12 } + fadeOut(tween(150)))
+                                }
+                            },
+                            label = "kayaDestination"
+                        ) { dest ->
+                        when (dest) {
                             Destination.HOME -> HomeScreen(
                                 openVoice = { liveVoiceOpen = true; destination = Destination.VOICE },
                                 askChat = { pendingPrompt = it; liveVoiceOpen = false; destination = Destination.CHAT },
@@ -293,17 +340,23 @@ private fun KayAiApp() {
                                 onOpenSettings = { liveVoiceOpen = false; destination = Destination.SETTINGS },
                                 onOpenApexAvatar = { liveVoiceOpen = false; apexAvatarOpen = true }
                             )
-                            Destination.VOICE -> if (liveVoiceOpen) {
-                                JarvisScreen(
-                                    onClose = { liveVoiceOpen = false; destination = Destination.CHAT },
-                                    onOpenVoiceStudio = { tab ->
-                                        voiceStudioTab = tab
-                                        liveVoiceOpen = false
-                                        destination = Destination.VOICE
-                                    }
-                                )
-                            } else {
-                                VoiceStudioScreen(initialTab = voiceStudioTab)
+                            Destination.VOICE -> Crossfade(
+                                targetState = liveVoiceOpen,
+                                animationSpec = tween(260),
+                                label = "voiceMode"
+                            ) { isLive ->
+                                if (isLive) {
+                                    JarvisScreen(
+                                        onClose = { liveVoiceOpen = false; destination = Destination.CHAT },
+                                        onOpenVoiceStudio = { tab ->
+                                            voiceStudioTab = tab
+                                            liveVoiceOpen = false
+                                            destination = Destination.VOICE
+                                        }
+                                    )
+                                } else {
+                                    VoiceStudioScreen(initialTab = voiceStudioTab)
+                                }
                             }
                             Destination.CHAT -> ChatScreen(secrets, initialPrompt = pendingPrompt, onInitialPromptConsumed = { pendingPrompt = null })
                             Destination.MEMORY -> MemoryScreen(MemoryStore(context))
@@ -336,12 +389,23 @@ private fun KayAiApp() {
                                     liveVoiceOpen = false
                                     destination = Destination.HOME
                                     onboardingCompleted = false
+                                },
+                                chatHistoryEnabled = chatHistoryEnabled,
+                                onChatHistoryChanged = { enabled ->
+                                    com.kayai.assistant.data.KayaChatHistoryState.set(context, enabled)
+                                    if (!enabled) {
+                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                                            com.kayai.assistant.data.ChatStore(context).clearAllThreads()
+                                        }
+                                    }
                                 }
                             )
+                        }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

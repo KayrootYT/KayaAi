@@ -32,8 +32,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -368,7 +366,7 @@ internal fun MemoryScreen(store: MemoryStore) {
                                 Text(skill.description, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 3)
                             }
                         }
-                        Switch(
+                        KayaIosSwitch(
                             checked = skill.enabled,
                             onCheckedChange = { checked ->
                                 scope.launch(Dispatchers.IO) {
@@ -376,7 +374,6 @@ internal fun MemoryScreen(store: MemoryStore) {
                                     withContext(Dispatchers.Main) { reloadSkills() }
                                 }
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = colors.onPrimary, checkedTrackColor = colors.primary)
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {

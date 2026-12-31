@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
@@ -37,7 +38,9 @@ internal fun SettingsPreferencesSection(
     onOpenVoiceStudio: (String) -> Unit,
     onOpenMemory: () -> Unit,
     onReplaySetup: () -> Unit,
-    onPrivacyClick: () -> Unit
+    onPrivacyClick: () -> Unit,
+    chatHistoryEnabled: Boolean = true,
+    onChatHistoryChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -45,6 +48,14 @@ internal fun SettingsPreferencesSection(
         KayaSectionHeader("Preferences", "Look, voice aur bhasha")
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                KayaIosToggleRow(
+                    icon = Icons.Outlined.History,
+                    iconColors = listOf(Color(0xFF5FD7FF), Color(0xFF8C7BFF)),
+                    title = "Chat History",
+                    subtitle = if (chatHistoryEnabled) "Baatein save hoti hain aur history mein dikhti hain" else "OFF — naye chats save nahi honge",
+                    checked = chatHistoryEnabled,
+                    onCheckedChange = onChatHistoryChanged
+                )
                 val modeLabel = when (normalizeThemeMode(themeMode)) {
                     "light" -> "Light"
                     "dark" -> "Dark"

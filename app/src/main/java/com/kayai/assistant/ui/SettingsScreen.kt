@@ -1,6 +1,13 @@
 package com.kayai.assistant.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +60,9 @@ internal fun SettingsScreen(
     onMotionChanged: (Boolean) -> Unit = {},
     onOpenVoiceStudio: (String) -> Unit = {},
     onOpenMemory: () -> Unit = {},
-    onReplaySetup: () -> Unit = {}
+    onReplaySetup: () -> Unit = {},
+    chatHistoryEnabled: Boolean = true,
+    onChatHistoryChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -74,15 +83,32 @@ internal fun SettingsScreen(
     }
 
 
-    if (voiceModelOpen) {
-        BackHandler { voiceModelOpen = false }
-        KayaVoiceModelScreen(onBack = { voiceModelOpen = false })
-        return
+    BackHandler(enabled = voiceModelOpen || appearanceOpen) {
+        voiceModelOpen = false
+        appearanceOpen = false
     }
-
-    if (appearanceOpen) {
-        BackHandler { appearanceOpen = false }
-        AppearanceModeScreen(
+    val settingsPage = when {
+        voiceModelOpen -> "voiceModel"
+        appearanceOpen -> "appearance"
+        else -> "main"
+    }
+    AnimatedContent(
+        targetState = settingsPage,
+        transitionSpec = {
+            val pushing = targetState != "main"
+            if (pushing) {
+                (slideInHorizontally(animationSpec = IosNavSpec) { it / 4 } + fadeIn(tween(240))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(220)) { -it / 8 } + fadeOut(tween(160)))
+            } else {
+                (slideInHorizontally(animationSpec = IosNavSpec) { -it / 8 } + fadeIn(tween(240))) togetherWith
+                    (slideOutHorizontally(animationSpec = tween(220)) { it / 4 } + fadeOut(tween(160)))
+            }
+        },
+        label = "settingsPage"
+    ) { target ->
+    when (target) {
+        "voiceModel" -> KayaVoiceModelScreen(onBack = { voiceModelOpen = false })
+        "appearance" -> AppearanceModeScreen(
             themeMode = themeMode,
             pendingBlur = blurEnabled,
             pendingMotion = motionEnabled,
@@ -94,9 +120,7 @@ internal fun SettingsScreen(
             },
             onBack = { appearanceOpen = false }
         )
-        return
-    }
-
+        else -> {
     if (privacyOpen) {
         AlertDialog(
             onDismissRequest = { privacyOpen = false },
@@ -165,11 +189,16 @@ internal fun SettingsScreen(
             onOpenVoiceStudio = onOpenVoiceStudio,
             onOpenMemory = onOpenMemory,
             onReplaySetup = onReplaySetup,
-            onPrivacyClick = { privacyOpen = true }
+            onPrivacyClick = { privacyOpen = true },
+            chatHistoryEnabled = chatHistoryEnabled,
+            onChatHistoryChanged = onChatHistoryChanged
         )
         SettingsAiSection(secrets = secrets, onSavedChanged = { savedKey = it })
         SettingsDeviceSection(resumeTick)
         SettingsAssistantSection(resumeTick)
         Spacer(Modifier.height(16.dp))
+    }
+        }
+    }
     }
 }

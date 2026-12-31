@@ -28,7 +28,8 @@ data class ChatThread(
  *   Overlay, and agent callers keep working seamlessly.
  */
 class ChatStore(context: Context) {
-    private val secrets = SecureSecretStore(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val secrets = SecureSecretStore(appContext)
 
     fun load(): List<StoredMessage> = synchronized(cacheLock) {
         activeThreadLocked().messages
@@ -122,6 +123,7 @@ class ChatStore(context: Context) {
     }
 
     fun append(message: StoredMessage) = synchronized(cacheLock) {
+        if (!KayaChatHistoryState.isEnabled(appContext)) return
         var list = ensureLoadedLocked().toMutableList()
         var active = activeThreadLocked()
         // Auto-rollover cleanly when a new user turn arrives on a full window.

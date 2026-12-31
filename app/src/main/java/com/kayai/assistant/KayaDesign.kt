@@ -1,5 +1,6 @@
 package com.kayai.assistant
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -67,6 +68,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kayai.assistant.ui.animatedKayaColorScheme
+import com.kayai.assistant.ui.iosPressFeedback
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -223,7 +226,7 @@ internal fun KayaTheme(
         LocalKayaBlurEnabled provides blurEnabled,
         LocalKayaMotionEnabled provides motionEnabled
     ) {
-        MaterialTheme(colorScheme = scheme, typography = KayaTypography, shapes = shapes, content = content)
+        MaterialTheme(colorScheme = animatedKayaColorScheme(scheme), typography = KayaTypography, shapes = shapes, content = content)
     }
 }
 
@@ -238,110 +241,112 @@ internal fun KayaScenicBackdrop(
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val mode = LocalKayaThemeMode.current
-    Box(
-        modifier
-            .background(Color(0xFF061630))
-            .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val scrim: Brush
-                val halo: Brush
-                when (mode) {
-                    "light" -> {
-                        scrim = Brush.verticalGradient(
-                            0f to Color(0xFFEDF6FF).copy(alpha = 0.70f),
-                            0.30f to Color(0xFFD9EBFF).copy(alpha = 0.34f),
-                            0.62f to Color(0xFFE9F3FF).copy(alpha = 0.44f),
-                            1f to Color(0xFFF6FAFF).copy(alpha = 0.80f)
-                        )
-                        halo = Brush.radialGradient(
-                            listOf(Color.White.copy(alpha = 0.60f), Color.Transparent),
-                            center = Offset(w * 0.5f, h * 0.40f),
-                            radius = w * 0.95f
-                        )
+    Box(modifier.background(Color(0xFF061630))) {
+        Crossfade(targetState = mode, animationSpec = tween(420), label = "kayaThemeBackdrop") { sceneMode ->
+            Box(
+                Modifier.fillMaxSize().drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val scrim: Brush
+                    val halo: Brush
+                    when (sceneMode) {
+                        "light" -> {
+                            scrim = Brush.verticalGradient(
+                                0f to Color(0xFFEDF6FF).copy(alpha = 0.70f),
+                                0.30f to Color(0xFFD9EBFF).copy(alpha = 0.34f),
+                                0.62f to Color(0xFFE9F3FF).copy(alpha = 0.44f),
+                                1f to Color(0xFFF6FAFF).copy(alpha = 0.80f)
+                            )
+                            halo = Brush.radialGradient(
+                                listOf(Color.White.copy(alpha = 0.60f), Color.Transparent),
+                                center = Offset(w * 0.5f, h * 0.40f),
+                                radius = w * 0.95f
+                            )
+                        }
+                        "amoled" -> {
+                            // Night scene stays visible (faint moonlit Himalaya), still OLED-friendly dark.
+                            scrim = Brush.verticalGradient(
+                                0f to Color(0xFF010409).copy(alpha = 0.42f),
+                                0.42f to Color(0xFF020610).copy(alpha = 0.20f),
+                                1f to Color(0xFF010409).copy(alpha = 0.48f)
+                            )
+                            halo = Brush.radialGradient(
+                                listOf(Color(0xFF274B73).copy(alpha = 0.16f), Color.Transparent),
+                                center = Offset(w * 0.5f, h * 0.40f),
+                                radius = w * 0.82f
+                            )
+                        }
+                        "dark" -> {
+                            // Twilight tint only: the sunset Himalaya scene remains clearly visible.
+                            scrim = Brush.verticalGradient(
+                                0f to Color(0xFF0A1836).copy(alpha = 0.46f),
+                                0.42f to Color(0xFF10245A).copy(alpha = 0.20f),
+                                1f to Color(0xFF050F26).copy(alpha = 0.54f)
+                            )
+                            halo = Brush.radialGradient(
+                                listOf(Color(0xFF3D74D6).copy(alpha = 0.26f), Color.Transparent),
+                                center = Offset(w * 0.5f, h * 0.40f),
+                                radius = w * 0.82f
+                            )
+                        }
+                        else -> {
+                            scrim = Brush.verticalGradient(
+                                0f to Color(0xFF0C2F74).copy(alpha = 0.66f),
+                                0.28f to Color(0xFF1C54BC).copy(alpha = 0.22f),
+                                0.55f to Color(0xFF1550A8).copy(alpha = 0.22f),
+                                1f to Color(0xFF061B4B).copy(alpha = 0.82f)
+                            )
+                            halo = Brush.radialGradient(
+                                listOf(Color(0xFF5FB8FF).copy(alpha = 0.10f), Color.Transparent),
+                                center = Offset(w * 0.5f, h * 0.42f),
+                                radius = w * 0.9f
+                            )
+                        }
                     }
-                    "amoled" -> {
-                        // Night scene stays visible (faint moonlit Himalaya), still OLED-friendly dark.
-                        scrim = Brush.verticalGradient(
-                            0f to Color(0xFF010409).copy(alpha = 0.42f),
-                            0.42f to Color(0xFF020610).copy(alpha = 0.20f),
-                            1f to Color(0xFF010409).copy(alpha = 0.48f)
+                    onDrawBehind {
+                        drawKayaScene(sceneMode)
+                        drawRect(brush = scrim)
+                        drawRect(brush = halo)
+                        // Liquid Glass colour blooms: give the material vivid light to refract.
+                        val bloom = when (sceneMode) {
+                            "light" -> 0.26f
+                            "amoled" -> 0.10f
+                            else -> 0.18f
+                        }
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(KayaCyan.copy(alpha = bloom), Color.Transparent),
+                                center = Offset(w * 0.10f, h * 0.16f),
+                                radius = w * 0.78f
+                            )
                         )
-                        halo = Brush.radialGradient(
-                            listOf(Color(0xFF274B73).copy(alpha = 0.16f), Color.Transparent),
-                            center = Offset(w * 0.5f, h * 0.40f),
-                            radius = w * 0.82f
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(KayaViolet.copy(alpha = bloom), Color.Transparent),
+                                center = Offset(w * 0.92f, h * 0.34f),
+                                radius = w * 0.82f
+                            )
                         )
-                    }
-                    "dark" -> {
-                        // Twilight tint only: the sunset Himalaya scene remains clearly visible.
-                        scrim = Brush.verticalGradient(
-                            0f to Color(0xFF0A1836).copy(alpha = 0.46f),
-                            0.42f to Color(0xFF10245A).copy(alpha = 0.20f),
-                            1f to Color(0xFF050F26).copy(alpha = 0.54f)
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(KayaMagenta.copy(alpha = bloom * 0.62f), Color.Transparent),
+                                center = Offset(w * 0.48f, h * 0.86f),
+                                radius = w * 0.88f
+                            )
                         )
-                        halo = Brush.radialGradient(
-                            listOf(Color(0xFF3D74D6).copy(alpha = 0.26f), Color.Transparent),
-                            center = Offset(w * 0.5f, h * 0.40f),
-                            radius = w * 0.82f
-                        )
-                    }
-                    else -> {
-                        scrim = Brush.verticalGradient(
-                            0f to Color(0xFF0C2F74).copy(alpha = 0.66f),
-                            0.28f to Color(0xFF1C54BC).copy(alpha = 0.22f),
-                            0.55f to Color(0xFF1550A8).copy(alpha = 0.22f),
-                            1f to Color(0xFF061B4B).copy(alpha = 0.82f)
-                        )
-                        halo = Brush.radialGradient(
-                            listOf(Color(0xFF5FB8FF).copy(alpha = 0.10f), Color.Transparent),
-                            center = Offset(w * 0.5f, h * 0.42f),
-                            radius = w * 0.9f
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(KayaMint.copy(alpha = bloom * 0.42f), Color.Transparent),
+                                center = Offset(w * 0.82f, h * 0.10f),
+                                radius = w * 0.62f
+                            )
                         )
                     }
                 }
-                onDrawBehind {
-                    drawKayaScene(mode)
-                    drawRect(brush = scrim)
-                    drawRect(brush = halo)
-                    // Liquid Glass colour blooms: give the material vivid light to refract.
-                    val bloom = when (mode) {
-                        "light" -> 0.26f
-                        "amoled" -> 0.10f
-                        else -> 0.18f
-                    }
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(KayaCyan.copy(alpha = bloom), Color.Transparent),
-                            center = Offset(w * 0.10f, h * 0.16f),
-                            radius = w * 0.78f
-                        )
-                    )
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(KayaViolet.copy(alpha = bloom), Color.Transparent),
-                            center = Offset(w * 0.92f, h * 0.34f),
-                            radius = w * 0.82f
-                        )
-                    )
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(KayaMagenta.copy(alpha = bloom * 0.62f), Color.Transparent),
-                            center = Offset(w * 0.48f, h * 0.86f),
-                            radius = w * 0.88f
-                        )
-                    )
-                    drawRect(
-                        Brush.radialGradient(
-                            listOf(KayaMint.copy(alpha = bloom * 0.42f), Color.Transparent),
-                            center = Offset(w * 0.82f, h * 0.10f),
-                            radius = w * 0.62f
-                        )
-                    )
-                }
-            },
-        content = content
-    )
+            )
+        }
+        content()
+    }
 }
 
 private fun DrawScope.drawKayaScene(mode: String) {
@@ -930,6 +935,7 @@ internal fun KayaGradientButton(
                 ),
                 shape
             )
+            .iosPressFeedback(enabled = enabled, scale = 0.97f)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
@@ -1140,6 +1146,7 @@ internal fun KayaTopBar(
                     .background(palette.surfaceStrong)
                     .background(palette.topSheen)
                     .border(BorderStroke(1.dp, palette.specularRim), CircleShape)
+                    .iosPressFeedback()
                     .clickable(role = Role.Button, onClick = onBack),
                 contentAlignment = Alignment.Center
             ) {

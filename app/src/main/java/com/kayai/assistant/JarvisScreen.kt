@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.kayai.assistant.ui.iosPressFeedback
 import com.kayai.assistant.ai.FeatureAiService
 import com.kayai.assistant.ai.KayAiEmotion
 import com.kayai.assistant.ai.KayAiEmotionEngine
@@ -357,6 +358,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         ) {
             Box(
                 Modifier.size(200.dp)
+                    .iosPressFeedback(scale = 0.97f)
                     .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
                 contentAlignment = Alignment.Center
             ) {

@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -190,7 +191,9 @@ internal fun ChatScreen(
         error = null
         activeJob = scope.launch {
             // Auto-open a new window with the old chat's reference once the fixed limit is hit.
-            val rolled = withContext(Dispatchers.IO) { store.rolloverIfFull() }
+            val rolled = if (com.kayai.assistant.data.KayaChatHistoryState.isEnabled(context)) {
+                withContext(Dispatchers.IO) { store.rolloverIfFull() }
+            } else null
             if (rolled != null) {
                 val list = withContext(Dispatchers.IO) { store.threads() }
                 applyThreadToUi(rolled, list)
@@ -283,6 +286,7 @@ internal fun ChatScreen(
         }
     }
 
+    val historyEnabled by com.kayai.assistant.data.KayaChatHistoryState.enabled.collectAsState()
     val windowCount = messages.size
     val windowLimit = ChatStore.MAX_MESSAGES_PER_WINDOW
     val windowFull = windowCount >= windowLimit
@@ -294,6 +298,7 @@ internal fun ChatScreen(
         KayaTopBar(
             title = activeThread?.title?.takeIf { it != "New Chat" } ?: "Kaya Chat",
             subtitle = when {
+                !historyEnabled -> "Chat History OFF • Settings se ON karo"
                 windowFull -> "Window full ($windowCount/$windowLimit) • next msg opens new window"
                 nearLimit -> "$windowCount/$windowLimit messages • limit close"
                 windowCount == 0 -> "Fast single window • auto history (${threads.size})"
@@ -301,10 +306,20 @@ internal fun ChatScreen(
             },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showHistory = true }, enabled = !busy) {
-                        Icon(Icons.Outlined.History, contentDescription = "Chat history", tint = colors.onSurface)
+                    if (historyEnabled) {
+                        IconButton(
+                            onClick = { showHistory = true },
+                            enabled = !busy,
+                            modifier = Modifier.iosPressFeedback(enabled = !busy)
+                        ) {
+                            Icon(Icons.Outlined.History, contentDescription = "Chat history", tint = colors.onSurface)
+                        }
                     }
-                    IconButton(onClick = { openNewWindow(withReferenceFromCurrent = false) }, enabled = !busy) {
+                    IconButton(
+                        onClick = { openNewWindow(withReferenceFromCurrent = false) },
+                        enabled = !busy,
+                        modifier = Modifier.iosPressFeedback(enabled = !busy)
+                    ) {
                         Icon(Icons.Outlined.Add, contentDescription = "New chat", tint = colors.primary)
                     }
                 }

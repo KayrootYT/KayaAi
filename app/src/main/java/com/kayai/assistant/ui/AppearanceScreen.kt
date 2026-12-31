@@ -21,8 +21,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,6 +83,7 @@ internal fun AppearanceModeScreen(
                             if (selected) colors.primary.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
                             shape
                         )
+                        .iosPressFeedback(scale = 0.96f)
                         .clickable { selectedMode = mode }
                         .padding(7.dp)
                 ) {
@@ -115,10 +114,9 @@ internal fun AppearanceModeScreen(
                         Text("Glass Glow Boost", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text("Glass cards zyada bright aur translucent dikhenge", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
-                    Switch(
+                    KayaIosSwitch(
                         checked = blur,
                         onCheckedChange = { blur = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
                 HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(horizontal = 10.dp))
@@ -132,10 +130,9 @@ internal fun AppearanceModeScreen(
                         Text("Smooth Animations", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text("Orb, halo aur waveform ki halki animations", color = colors.onSurfaceVariant, fontSize = 11.sp)
                     }
-                    Switch(
+                    KayaIosSwitch(
                         checked = motion,
                         onCheckedChange = { motion = it },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
             }

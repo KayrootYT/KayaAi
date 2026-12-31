@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kayai.assistant.ui.iosPressFeedback
 
 /**
  * iOS 18 style Liquid Glass material tokens.
@@ -338,6 +339,7 @@ internal fun GlassPill(
             .background(bg)
             .background(palette.topSheen)
             .border(BorderStroke(1.dp, rim), shape)
+            .iosPressFeedback(enabled = onClick != null)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center

@@ -75,10 +75,11 @@ object FeatureAiService {
             )
         }
         val chatStore = ChatStore(appContext)
-        val referenceContext = chatStore.activeReferenceContext()
-        val priorHistory = chatStore.load().takeLast(12).map { msg ->
+        val historyOn = com.kayai.assistant.data.KayaChatHistoryState.isEnabled(appContext)
+        val referenceContext = if (historyOn) chatStore.activeReferenceContext() else ""
+        val priorHistory = if (historyOn) chatStore.load().takeLast(12).map { msg ->
             GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))
-        }
+        } else emptyList()
         val refTurns = if (referenceContext.isNotBlank()) {
             listOf(
                 GeminiTurn("user", referenceContext),

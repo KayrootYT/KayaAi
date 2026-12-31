@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kayai.assistant.ui.iosPressFeedback
 
 /** Small gradient "Pro" pill used beside the KayaAI wordmark. */
 @Composable
@@ -168,6 +169,7 @@ internal fun KayaSettingRow(
             .background(Brush.verticalGradient(listOf(fillTop, fillBottom)))
             .background(palette.topSheen)
             .border(BorderStroke(1.dp, palette.glassBorder), shape)
+            .iosPressFeedback(enabled = onClick != null)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -261,6 +263,7 @@ internal fun KayaChip(
                 ),
                 shape
             )
+            .iosPressFeedback()
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -376,7 +379,7 @@ internal fun KayaFeatureTile(
 ) {
     val tileShape = RoundedCornerShape(KayaRadii.tile)
     GlassCard(
-        modifier = modifier.clip(tileShape).clickable(onClick = onClick),
+        modifier = modifier.clip(tileShape).iosPressFeedback(scale = 0.96f).clickable(onClick = onClick),
         corner = KayaRadii.tile
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {

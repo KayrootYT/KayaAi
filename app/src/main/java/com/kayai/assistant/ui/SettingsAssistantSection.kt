@@ -21,8 +21,6 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,13 +96,12 @@ internal fun SettingsAssistantSection(resumeTick: Int) {
                             color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
                         )
                     }
-                    Switch(
+                    KayaIosSwitch(
                         checked = autoOverlay,
                         onCheckedChange = { enabled ->
                             autoOverlay = enabled
                             overlayPrefs.edit().putBoolean(MayaOverlayService.KEY_AUTO_ON_BACKGROUND, enabled).apply()
                         },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
                 Row(

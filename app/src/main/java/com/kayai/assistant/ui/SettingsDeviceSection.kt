@@ -24,8 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -116,13 +114,12 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
                             color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
                         )
                     }
-                    Switch(
+                    KayaIosSwitch(
                         checked = screenAware,
                         onCheckedChange = { enabled ->
                             screenAware = enabled
                             screenAwarePrefs.edit().putBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, enabled).apply()
                         },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
                 Row(
@@ -138,7 +135,7 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
                             color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
                         )
                     }
-                    Switch(
+                    KayaIosSwitch(
                         checked = screenAgent,
                         onCheckedChange = { enabled ->
                             screenAgent = enabled
@@ -149,7 +146,6 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
                                 .putBoolean(KayAiAccessibilityService.KEY_SCREEN_AWARE, screenAware || enabled)
                                 .apply()
                         },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = colors.primary)
                     )
                 }
                 Text(
@@ -248,7 +244,7 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
                                             Text("Blocked for safety", color = colors.error, fontSize = 10.sp)
                                         }
                                     }
-                                    Switch(
+                                    KayaIosSwitch(
                                         checked = app.packageName in blockedScreenApps,
                                         enabled = !sensitive,
                                         onCheckedChange = { enabled ->
