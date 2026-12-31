@@ -200,18 +200,6 @@ internal fun HomeScreen(
         ) {
             if (brief.isBlank()) {
                 Box(contentAlignment = Alignment.Center) {
-                    // Soft halo behind the orb
-                    Box(
-                        Modifier
-                            .size(230.dp)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(Color(0xFF58DCFF).copy(alpha = 0.26f), Color(0xFF8A5CFF).copy(alpha = 0.14f), Color.Transparent)
-                                ),
-                                CircleShape
-                            )
-                    )
-                    val orbPalette = rememberGlassPalette()
                     val heroCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
                     Box(
                         Modifier.size(234.dp).clickable { openVoice() },
@@ -233,25 +221,14 @@ internal fun HomeScreen(
                             )
                         }
                     }
-                    // Liquid Glass lens rim around the orb
-                    Box(
-                        Modifier
-                            .size(236.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.12f), Color.Transparent, Color.White.copy(alpha = 0.04f))
-                                )
-                            )
-                            .border(BorderStroke(1.2.dp, orbPalette.specularRim), CircleShape)
-                    )
                 }
                 Spacer(Modifier.height(2.dp))
                 KayaWaveform(
                     modifier = Modifier.width(168.dp).height(30.dp),
                     barCount = 24,
                     level = 0.12f,
-                    active = false
+                    active = false,
+                    liveLevel = { com.kayai.assistant.voice.KayaVoiceAmplitude.current() }
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(

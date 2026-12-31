@@ -408,17 +408,7 @@ private fun DrawScope.drawKayaScene(mode: String) {
         }
     }
     if (isAmoled) {
-        // Moon with soft halo at upper right.
-        drawCircle(
-            brush = Brush.radialGradient(
-                listOf(Color(0xFFDCEBFF).copy(alpha = 0.35f), Color.Transparent),
-                center = Offset(w * 0.78f, h * 0.13f), radius = w * 0.20f
-            ),
-            radius = w * 0.20f,
-            center = Offset(w * 0.78f, h * 0.13f)
-        )
-        drawCircle(Color(0xFFEAF2FF), w * 0.052f, Offset(w * 0.78f, h * 0.13f))
-        drawCircle(skyTop, w * 0.044f, Offset(w * 0.798f, h * 0.122f))
+        // No circular moon / crescent disc in the background — clean starry sky only.
     } else {
         val sunCY = if (isLight) h * 0.31f else h * 0.44f
         val sunCore = if (isLight) Color(0xFFFFF6DC) else Color(0xFFFFE3B0)
@@ -954,22 +944,39 @@ internal fun KayaGradientButton(
     }
 }
 
-/** Animated equalizer bars with the signature cyan/violet gradient. */
+/**
+ * Animated equalizer bars with the signature cyan/violet gradient.
+ * When [liveLevel] is supplied (mic RMS 0..1), the bars bounce faster and taller
+ * as the user speaks louder; quiet/idle keeps them as calm dots.
+ */
 @Composable
 internal fun KayaWaveform(
     modifier: Modifier = Modifier,
     barCount: Int = 22,
     colors: List<Color> = listOf(KayaCyan, KayaBlue, KayaViolet, KayaMagenta),
     level: Float = 0f,
-    active: Boolean = true
+    active: Boolean = true,
+    liveLevel: (() -> Float)? = null
 ) {
     val transition = rememberInfiniteTransition(label = "waveform")
     val motion = LocalKayaMotionEnabled.current
-    val animatedPhase = transition.animateFloat(
-        0f, (2 * PI).toFloat(), infiniteRepeatable(tween(2100, easing = LinearEasing)), label = "wavePhase"
+    // Integer revolution count makes the wrap seamless; phaseState adds smooth
+    // voice-driven acceleration without recomposing the whole screen per frame.
+    val tick = transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(60_000, easing = LinearEasing)), label = "waveTick"
     )
+    val phaseState = remember { DoubleArray(2) } // [extra phase, last time nanos]
     Canvas(modifier) {
-        val phase = if (motion) animatedPhase.value else 1.1f
+        val live = liveLevel?.invoke()?.coerceIn(0f, 1f)
+        val voice = (live ?: level).coerceIn(0f, 1f)
+        val speaking = live != null && (live > 0.012f || active)
+        val now = System.nanoTime()
+        val dt = if (phaseState[1] == 0.0) 0.0 else ((now - phaseState[1]) / 1_000_000_000.0)
+        phaseState[1] = now.toDouble()
+        if (motion && dt > 0.0) {
+            phaseState[0] = (phaseState[0] + dt.coerceAtMost(0.1) * (0.8 + voice * 12.0)) % (2 * PI)
+        }
+        val phase = if (motion) tick.value * (2 * PI).toFloat() * 32f + phaseState[0].toFloat() else 1.1f
         val n = barCount.coerceAtLeast(3)
         val gap = size.width / n
         val barW = gap * 0.48f
@@ -978,12 +985,13 @@ internal fun KayaWaveform(
         for (i in 0 until n) {
             val wave = (sin(phase + i * 0.72f) * 0.5f + 0.5f)
             val wave2 = (cos(phase * 0.7f + i * 1.31f) * 0.5f + 0.5f)
-            val amp = if (active) (0.22f + 0.55f * wave * (0.45f + 0.55f * wave2)) else 0.18f
-            val height = size.height * (amp + level.coerceIn(0f, 1f) * 0.30f * (0.4f + 0.6f * wave))
+            val amp = if (active || speaking) (0.20f + 0.48f * wave * (0.45f + 0.55f * wave2)) else 0.18f
+            val height = size.height * (amp + voice * 0.58f * (0.35f + 0.65f * wave))
+            val jitter = if (speaking) sin(phase * 1.4f + i * 0.9f) * voice * size.height * 0.20f else 0f
             val left = i * gap + (gap - barW) / 2f
             drawRoundRect(
                 brush = brush,
-                topLeft = Offset(left, mid - height / 2f),
+                topLeft = Offset(left, mid - height / 2f + jitter),
                 size = Size(barW, height.coerceAtLeast(size.height * 0.10f)),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f)
             )

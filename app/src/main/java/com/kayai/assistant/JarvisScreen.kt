@@ -356,20 +356,6 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             contentAlignment = Alignment.Center
         ) {
             Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.14f), Color.Transparent, Color.White.copy(alpha = 0.05f))
-                        )
-                    )
-                    .border(
-                        BorderStroke(1.2.dp, palette.specularRim),
-                        androidx.compose.foundation.shape.CircleShape
-                    )
-            )
-            Box(
                 Modifier.size(200.dp)
                     .clickable(onClickLabel = "Start, stop or interrupt listening") { toggleMic() },
                 contentAlignment = Alignment.Center

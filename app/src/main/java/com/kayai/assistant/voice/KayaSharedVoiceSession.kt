@@ -265,7 +265,10 @@ class KayaSharedVoiceSession(
             onSpeechStart = { handleSpeechStart() },
             onPcmUtterance = { pcm -> main.post { handleUtterance(pcm) } },
             onBargeIn = { interruptForNewSpeech() },
-            onLevel = { level -> main.post { if (!released) onLevel(level) } },
+            onLevel = { level ->
+                KayaVoiceAmplitude.publish(level)
+                main.post { if (!released) onLevel(level) }
+            },
         )
         vad = capture
         val started = runCatching { capture.start() }
@@ -669,6 +672,7 @@ class KayaSharedVoiceSession(
     fun stop() {
         if (released) return
         active = false
+        KayaVoiceAmplitude.publish(0f)
         startingJob?.cancel()
         startingJob = null
         pendingManual = null
@@ -695,6 +699,7 @@ class KayaSharedVoiceSession(
 
     private fun failSession(message: String?) {
         active = false
+        KayaVoiceAmplitude.publish(0f)
         startingJob?.cancel()
         startingJob = null
         pendingManual = null
