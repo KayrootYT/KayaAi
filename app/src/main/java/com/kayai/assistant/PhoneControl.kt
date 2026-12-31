@@ -131,7 +131,8 @@ internal object PhoneControl {
      * 4. falls back to typing/submitting the search if YouTube opened on Home instead of results.
      */
     private fun autoTapFirstYouTubeVideo(query: String) {
-        if (KayAiAccessibilityService.instance == null) return
+        val initialSvc = KayAiAccessibilityService.instance ?: return
+        initialSvc.wakePointer()
         val handler = Handler(Looper.getMainLooper())
         var ticks = 0
         var resultIndex = 0

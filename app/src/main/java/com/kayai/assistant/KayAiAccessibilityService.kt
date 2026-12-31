@@ -1070,6 +1070,11 @@ class KayAiAccessibilityService : AccessibilityService() {
         screenCursor?.moveToAndTap(x, y)
     }
 
+    /** Wakes the floating AI pointer so the user immediately sees Kaya active on screen. */
+    fun wakePointer() {
+        screenCursor?.wakeUp()
+    }
+
     fun isScreenAgentReady(): Boolean = screenAgentBlockReason() == null
 
     /**
