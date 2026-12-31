@@ -154,6 +154,12 @@ internal class KayAiAgentRuntime(context: Context) {
             if (screenAgentStatus.isNotBlank()) {
                 appendLine("\n[SCREEN AGENT READINESS — current device state]\n$screenAgentStatus")
             }
+            runCatching { KayaActionMemoryStore.promptContext(appContext, query) }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                appendLine("\n$it")
+            }
+            runCatching { KayaSmartRouter.decide(appContext, query).promptHint() }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                appendLine("\n$it")
+            }
             runCatching { KayaBrainStatus.snapshot(appContext) }.getOrNull()?.let { body ->
                 appendLine("\n" + KayaBrainStatus.describe(body))
             }

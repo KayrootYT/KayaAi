@@ -486,33 +486,58 @@ object FeatureAiService {
         val plan = KayAiAgentPlanner.plan(latestUserText)
         // Auto web search: latest/current questions (or location follow-ups to a live request)
         // search the internet key-lessly and ground the answer. Never answer current facts from guesses.
-        val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research
-        val needsLocation = latestUserText.contains("temperature", true) ||
-            latestUserText.contains("weather", true) ||
-            latestUserText.contains("mausam", true) ||
-            latestUserText.contains("तापमान")
-        // Search (plus weather location lookup) runs while the brain context builds,
-        // instead of serially before it. searchSafely never throws.
+        val smartStrategy = runCatching { KayaSmartRouter.decide(appContext, latestUserText) }.getOrNull()
+        val isWeatherQuery = smartStrategy?.intent == "weather" || KayaSmartRouter.isWeatherQuery(latestUserText)
+        val shouldFetchLiveInfo = KayaWebSearch.shouldSearch(liveSearchQuery) || research || isWeatherQuery
+        val needsLocation = isWeatherQuery
+        // Search (plus direct Open-Meteo weather lookup) runs in parallel while the brain context builds.
+        val weatherDeferred = CoroutineScope(coroutineContext).async {
+            if (!isWeatherQuery || smartStrategy?.userForced == true) ""
+            else {
+                onProgress("Weather check kar rahi hoon…")
+                KayaSmartRouter.fetchLiveWeatherSummary(appContext, liveSearchQuery)
+            }
+        }
         val webResultsDeferred = CoroutineScope(coroutineContext).async {
             if (!shouldFetchLiveInfo) {
                 emptyList()
             } else {
+                val searchStarted = System.currentTimeMillis()
                 val locationContext = if (needsLocation) runCatching {
                     com.kayai.assistant.device.KayaLocationContext.describe(appContext)
                 }.getOrDefault("") else ""
                 val groundedSearchQuery = if (locationContext.isBlank()) liveSearchQuery
                 else "$liveSearchQuery current local weather at $locationContext"
                 onProgress("Web par check kar rahi hoon…")
-                searchSafely(groundedSearchQuery)
+                val found = searchSafely(groundedSearchQuery)
+                KayaActionMemoryStore.record(
+                    context = appContext,
+                    intent = if (isWeatherQuery) "weather" else "live_web",
+                    strategy = "background_web",
+                    ok = found.isNotEmpty(),
+                    summary = if (found.isNotEmpty()) "Found ${found.size} results for: ${liveSearchQuery.take(70)}"
+                    else "No web results for: ${liveSearchQuery.take(70)}",
+                    durationMs = System.currentTimeMillis() - searchStarted,
+                )
+                found
             }
         }
         val brainContext = runtime.buildSystemContext(latestUserText, activeSkill)
+        val liveWeatherSummary = weatherDeferred.await()
         var webResults = webResultsDeferred.await()
-        val webContext = when {
-            webResults.isNotEmpty() -> KayaWebSearch.formatForBrain(webResults)
-            shouldFetchLiveInfo -> """[LIVE WEB LOOKUP FAILED: no verifiable search results were retrieved for this request. Do not guess or invent current weather, prices, scores, news, opening hours, or other live facts. Tell the user clearly that live information could not be verified and ask for a location if the query needs one.]"""
-            else -> ""
-        }
+        val webContext = buildString {
+            if (liveWeatherSummary.isNotBlank()) {
+                appendLine("[DIRECT BACKGROUND WEATHER — instant verified live reading; answer directly without opening an app]")
+                appendLine(liveWeatherSummary)
+                appendLine()
+            }
+            when {
+                webResults.isNotEmpty() -> append(KayaWebSearch.formatForBrain(webResults))
+                shouldFetchLiveInfo && liveWeatherSummary.isBlank() -> append(
+                    """[LIVE WEB LOOKUP FAILED: no verifiable background results were retrieved. Pick the next easiest fallback from SMART STRATEGY (e.g. open Weather app if installed, or BROWSER_SEARCH for Google weather + READ_SCREEN/CAPTURE_AND_ANALYZE), or ask for a city if location is unavailable. Do not guess live values.]"""
+                )
+            }
+        }.trim()
         if (latestUserIndex >= 0) {
             val suffix = if (webContext.isBlank()) "" else "\n\n$webContext"
             boundedHistory[latestUserIndex] = boundedHistory[latestUserIndex].copy(
@@ -597,7 +622,7 @@ object FeatureAiService {
             }
             appendLine()
             appendLine("Reply with EITHER:")
-            appendLine("1) exactly ONE action tag for the next step (e.g. [[KAYA_ACTION:TAP_ID:3]], [[KAYA_ACTION:TYPE_TEXT:...]], [[KAYA_ACTION:READ_SCREEN:current]], [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [[KAYA_ACTION:BROWSER_SEARCH:...]], [[KAYA_ACTION:OPEN_APP:...]], [[KAYA_ACTION:WAIT:1500]], [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]], [[KAYA_ACTION:VERIFY_TEXT:...]], [[KAYA_ACTION:CAPTURE_AND_ANALYZE:<question>]]), or")
+            appendLine("1) exactly ONE action tag for the next step (e.g. [[KAYA_ACTION:TAP_ID:3]], [[KAYA_ACTION:VISION_TAP:<element>]], [[KAYA_ACTION:TYPE_TEXT:...]], [[KAYA_ACTION:READ_SCREEN:current]], [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [[KAYA_ACTION:BROWSER_SEARCH:...]], [[KAYA_ACTION:OPEN_APP:...]], [[KAYA_ACTION:WAIT:1500]], [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]], [[KAYA_ACTION:VERIFY_TEXT:...]], [[KAYA_ACTION:CAPTURE_AND_ANALYZE:<question>]]), or")
             appendLine("2) the final verified answer for the user in simple Hinglish, once the result is actually confirmed.")
             append("Rules: never reply with only 'ruko/check karke batati hoon'. Act now or state the verified result or exact blocker. Verify before claiming success. Final payment/booking/order/login/CAPTCHA needs explicit user confirmation via CONFIRM_ACTION.")
         }

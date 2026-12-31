@@ -12,12 +12,68 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.coroutines.coroutineContext
 
+/** Result of asking Vision to locate a single UI control on a screenshot. */
+data class VisionElementMatch(
+    val found: Boolean,
+    val normX: Float = 0f,
+    val normY: Float = 0f,
+    val label: String = "",
+    val confidence: Float = 0f,
+    val note: String = "",
+)
+
 /**
  * Real image understanding via Gemini multimodal generateContent (user's own API key).
  * Sends ONE user-selected/captured frame per request — never continuous uploads.
  * Model choice uses the key's live available-models list (KayaCloudStt ordering).
  */
 object KayaVisionClient {
+    /**
+     * Asks Gemini Vision to locate [target] on the given screenshot JPEG and returns
+     * normalized (0..1) tap coordinates. Never clicks directly — callers apply safety checks.
+     */
+    suspend fun locateElement(
+        jpegBytes: ByteArray,
+        target: String,
+        apiKey: String,
+        preferredModel: String = KayaCloudStt.DEFAULT_MODEL,
+    ): VisionElementMatch {
+        val question = """Find the UI button, icon, link, input box, or text matching: "$target".
+Reply ONLY with valid JSON (no markdown, no explanation):
+{"found":true/false,"x":0.0_to_1.0,"y":0.0_to_1.0,"label":"visible label","confidence":0.0_to_1.0,"note":"short reason"}
+Where x is horizontal fraction (0=left, 1=right) and y is vertical fraction (0=top, 1=bottom) of the CENTER of the element. If not visible or unsure, return {"found":false,"x":0,"y":0,"label":"","confidence":0,"note":"not found"}.""".trimIndent()
+        val raw = analyzeImage(jpegBytes, question, apiKey, preferredModel)
+        return parseElementMatch(raw)
+    }
+
+    fun parseElementMatch(raw: String): VisionElementMatch {
+        val cleaned = raw
+            .replace(Regex("```(?:json)?", RegexOption.IGNORE_CASE), "")
+            .replace("```", "")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) return VisionElementMatch(found = false, note = cleaned.take(120))
+        val body = cleaned.substring(start, end + 1)
+        return runCatching {
+            val found = Regex(""""found"\s*:\s*(true|false)""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.equals("true", ignoreCase = true) ?: false
+            val x = Regex(""""x"\s*:\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+            val y = Regex(""""y"\s*:\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
+            val conf = Regex(""""confidence"\s*:\s*(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+            val label = Regex(""""label"\s*:\s*"((?:[^"\\]|\\.)*)"""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.replace("\\\"", "\"")?.trim()?.take(120).orEmpty()
+            val note = Regex(""""note"\s*:\s*"((?:[^"\\]|\\.)*)"""", RegexOption.IGNORE_CASE)
+                .find(body)?.groupValues?.get(1)?.replace("\\\"", "\"")?.trim()?.take(160).orEmpty()
+            val valid = found && x in 0f..1f && y in 0f..1f && conf >= 0.45f
+            VisionElementMatch(valid, x, y, label, conf, note)
+        }.getOrElse {
+            VisionElementMatch(found = false, note = "Invalid vision coordinates")
+        }
+    }
     suspend fun analyzeImage(
         jpegBytes: ByteArray,
         question: String,

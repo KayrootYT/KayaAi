@@ -239,9 +239,13 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (node != null && clickNodeOrParent(node)) {
             return "Tapped #$id: ${element.labelPreview()}"
         }
+        val label = element.labelPreview()
+        if (label.isNotBlank() && clickByText(label)) {
+            return "Tapped #$id via label match: $label"
+        }
         val cx = (element.left + element.right) / 2
         val cy = (element.top + element.bottom) / 2
-        return if (tapAt(cx, cy)) "Tapped #$id at $cx,$cy: ${element.labelPreview()}"
+        return if (tapAt(cx, cy)) "Tapped #$id at $cx,$cy: $label"
         else "Tap #$id fail hua."
     }
 
@@ -365,48 +369,87 @@ class KayAiAccessibilityService : AccessibilityService() {
         }.trim().take(maxChars)
     }
 
-    /** Taps the best visible control whose text or content description matches (exact > prefix > contains). */
+    /**
+     * Taps the best visible control matching [text] across text, contentDescription, hintText,
+     * and stateDescription in a single ranked pass:
+     * exact > prefix > contains > normalized > token-overlap fuzzy match.
+     */
     fun clickByText(text: String): Boolean {
         if (!screenAwarenessAllowed() || !automationAllowed()) return false
         val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val wanted = text.trim()
         if (wanted.isBlank()) return false
+        val probe = normalizeLabel(wanted)
+        val probeTokens = labelTokens(wanted)
+        if (probe.isBlank()) return false
+        val screenRect = Rect(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+
         var best: AccessibilityNodeInfo? = null
         var bestScore = Int.MAX_VALUE
-        fun consider(candidate: AccessibilityNodeInfo) {
-            if (!candidate.isVisibleToUser || candidate.isPassword) return
-            listOf(
-                candidate.text?.toString().orEmpty().trim(),
-                candidate.contentDescription?.toString().orEmpty().trim(),
-            ).forEach { value ->
-                if (value.isBlank()) return@forEach
-                val lower = value.lowercase()
-                val probe = wanted.lowercase()
-                val rank = when {
-                    lower == probe -> 0
-                    lower.startsWith(probe) -> 1
-                    lower.contains(probe) -> 2
-                    else -> return@forEach
+
+        fun scoreLabel(candidate: AccessibilityNodeInfo, raw: String, isDescription: Boolean) {
+            val value = raw.trim()
+            if (value.isBlank()) return
+            val lower = value.lowercase()
+            val norm = normalizeLabel(value)
+            val rank = when {
+                lower == wanted.lowercase() || norm == probe -> 0
+                lower.startsWith(wanted.lowercase()) || norm.startsWith(probe) -> 1
+                lower.contains(wanted.lowercase()) || norm.contains(probe) -> 2
+                probeTokens.size >= 2 -> {
+                    val vTokens = labelTokens(value)
+                    val overlap = probeTokens.count { it in vTokens }
+                    if (overlap >= 2 || (overlap * 2 >= probeTokens.size && vTokens.isNotEmpty())) 3 else return
                 }
-                val clickablePenalty = if (candidate.isClickable || candidate.isEditable) 0 else 1
-                val lengthPenalty = ((value.length - wanted.length).coerceAtLeast(0)).coerceAtMost(60) / 30
-                val score = rank * 10 + clickablePenalty + lengthPenalty
-                if (score < bestScore) {
-                    bestScore = score
-                    best = candidate
-                }
+                probeTokens.size == 1 && probe.length >= 3 && labelTokens(value).any { it.startsWith(probe) || probe.startsWith(it) && it.length >= 3 } -> 3
+                else -> return
+            }
+            val bounds = Rect()
+            runCatching { candidate.getBoundsInScreen(bounds) }
+            if (bounds.isEmpty || !Rect.intersects(bounds, screenRect)) return
+            val clickableSelf = candidate.isClickable || candidate.isEditable || hasClickAction(candidate)
+            val clickablePenalty = if (clickableSelf) 0 else 4
+            val descPenalty = if (isDescription) 1 else 0
+            val lengthPenalty = ((value.length - wanted.length).coerceAtLeast(0)).coerceAtMost(80) / 20
+            val score = rank * 12 + clickablePenalty + descPenalty + lengthPenalty
+            if (score < bestScore) {
+                bestScore = score
+                best = candidate
             }
         }
+
+        val seen = HashSet<AccessibilityNodeInfo>()
+        fun consider(candidate: AccessibilityNodeInfo) {
+            if (!candidate.isVisibleToUser || candidate.isPassword) return
+            if (!seen.add(candidate)) return
+            scoreLabel(candidate, candidate.text?.toString().orEmpty(), false)
+            scoreLabel(candidate, candidate.contentDescription?.toString().orEmpty(), true)
+            scoreLabel(candidate, candidate.hintText?.toString().orEmpty(), true)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                scoreLabel(candidate, candidate.stateDescription?.toString().orEmpty(), true)
+            }
+        }
+
         runCatching { root.findAccessibilityNodeInfosByText(wanted).orEmpty() }
             .getOrDefault(emptyList())
             .forEach { node -> if (node != null) consider(node) }
-        if (best == null) {
-            walkVisibleNodes(root) { node -> if (node.contentDescription?.toString()?.contains(wanted, true) == true) consider(node) }
-        }
+        // Always scan the visible tree too so an exact clickable icon/description beats a weak text match.
+        walkVisibleNodes(root) { node -> consider(node) }
         val node = best ?: return false
         return clickNodeOrParent(node)
     }
+
+    private fun normalizeLabel(raw: String): String =
+        raw.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+    private fun labelTokens(raw: String): Set<String> =
+        Regex("[\\p{L}\\p{N}]{2,}").findAll(raw.lowercase()).map { it.value }.toSet()
+
+    private fun hasClickAction(node: AccessibilityNodeInfo): Boolean =
+        runCatching {
+            node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+        }.getOrDefault(false)
 
     /** Clicks a visible content-description/icon label when text lookup is insufficient. */
     fun clickByDescription(description: String): Boolean {
@@ -789,7 +832,12 @@ class KayAiAccessibilityService : AccessibilityService() {
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
         val bounds = Rect()
         runCatching { node.getBoundsInScreen(bounds) }
-        if (!bounds.isEmpty) showActionCursor(bounds.centerX(), bounds.centerY())
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val visible = Rect(bounds).apply { intersect(0, 0, screenW - 1, screenH - 1) }
+        val tapX = if (!visible.isEmpty) visible.centerX() else bounds.centerX().coerceIn(0, (screenW - 1).coerceAtLeast(0))
+        val tapY = if (!visible.isEmpty) visible.centerY() else bounds.centerY().coerceIn(0, (screenH - 1).coerceAtLeast(0))
+        if (!bounds.isEmpty) showActionCursor(tapX, tapY)
         // Editable fields need the click/focus directly; clicking a wrapping row may not open the keyboard.
         if (node.isEditable) {
             val clickedField = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
@@ -802,23 +850,113 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
         var target: AccessibilityNodeInfo? = node
         var hops = 0
-        while (target != null && !target.isClickable && hops < 8) {
-            target = target.parent
+        while (target != null && !target.isClickable && !hasClickAction(target) && hops < 8) {
+            target = runCatching { target?.parent }.getOrNull()
             hops++
         }
-        if (target?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+        if (target != null && target.isEnabled &&
+            runCatching { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
+        ) {
             invalidateScreenElements()
             return true
         }
-        // Fallback: tap center of node bounds with a quick gesture.
-        if (bounds.isEmpty) return false
-        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        // Fallback: tap clamped center of visible bounds with a quick gesture and wait for completion off-main-thread.
+        if (bounds.isEmpty || screenW <= 0 || screenH <= 0) return false
+        return dispatchTapGesture(tapX, tapY)
+    }
+
+    /** Dispatches a single tap gesture and awaits completion when called off the main thread. */
+    private fun dispatchTapGesture(x: Int, y: Int): Boolean {
+        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 65L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val isMain = Looper.myLooper() == Looper.getMainLooper()
+        if (isMain) {
+            val dispatched = runCatching { dispatchGesture(gesture, null, null) }.getOrDefault(false)
+            if (dispatched) invalidateScreenElements()
+            return dispatched
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
         val dispatched = runCatching {
-            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+            dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    completed.set(true)
+                    finished.set(true)
+                    latch.countDown()
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    completed.set(false)
+                    finished.set(true)
+                    latch.countDown()
+                }
+            }, cursorHandler)
         }.getOrDefault(false)
-        if (dispatched) invalidateScreenElements()
-        return dispatched
+        if (!dispatched) return false
+        runCatching { latch.await(1_200L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        invalidateScreenElements()
+        return if (finished.get()) completed.get() else dispatched
+    }
+
+    /**
+     * One-shot privacy-safe screenshot via Android 11+ AccessibilityService.takeScreenshot.
+     * Used as fallback when MediaProjection isn't active. Never captures sensitive apps.
+     * Must be called off the main thread.
+     */
+    fun captureScreenshotJpeg(maxWidth: Int = 1080, quality: Int = 75): ByteArray? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        if (!screenAwarenessAllowed()) return null
+        val pkg = activeRoot()?.packageName?.toString().orEmpty().ifBlank { currentPackageName }
+        if (pkg.isNotBlank() && isSensitivePackage(pkg)) return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val result = java.util.concurrent.atomic.AtomicReference<ByteArray?>(null)
+        runCatching {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hw = screenshot.hardwareBuffer
+                            val cs = screenshot.colorSpace
+                            val wrapped = android.graphics.Bitmap.wrapHardwareBuffer(hw, cs)
+                            val software = wrapped?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            wrapped?.recycle()
+                            hw.close()
+                            if (software != null) {
+                                try {
+                                    val scaled = if (software.width > maxWidth && software.width > 0) {
+                                        val h = (software.height.toLong() * maxWidth / software.width).toInt().coerceAtLeast(1)
+                                        android.graphics.Bitmap.createScaledBitmap(software, maxWidth, h, true)
+                                    } else software
+                                    try {
+                                        val out = java.io.ByteArrayOutputStream()
+                                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality.coerceIn(45, 90), out)
+                                        result.set(out.toByteArray())
+                                    } finally {
+                                        if (scaled !== software) scaled.recycle()
+                                    }
+                                } finally {
+                                    software.recycle()
+                                }
+                            }
+                        } catch (_: Throwable) {
+                            result.set(null)
+                        } finally {
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        result.set(null)
+                        latch.countDown()
+                    }
+                }
+            )
+        }.onFailure { latch.countDown() }
+        runCatching { latch.await(3_000L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+        return result.get()
     }
 
     /** Smoothly scrolls the active screen down or up. */

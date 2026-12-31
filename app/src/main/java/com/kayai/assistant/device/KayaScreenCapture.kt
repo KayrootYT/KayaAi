@@ -153,6 +153,19 @@ object KayaScreenCapture {
         runCatching { projection?.stop() }
     }
 
+    /**
+     * Captures a single privacy-safe frame using the best available consented source:
+     * 1) Active MediaProjection virtual display, if running.
+     * 2) Android 11+ AccessibilityService.takeScreenshot fallback (no extra prompt).
+     */
+    fun captureBestFrame(context: Context): ByteArray? {
+        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+        val pkg = svc?.currentPackageName.orEmpty()
+        if (pkg.isNotBlank() && isSensitivePackage(pkg)) return null
+        captureFrame(context)?.let { return it }
+        return runCatching { svc?.captureScreenshotJpeg() }.getOrNull()
+    }
+
     private val blockedTerms = listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator")
 
     fun isSensitivePackage(packageName: String): Boolean =

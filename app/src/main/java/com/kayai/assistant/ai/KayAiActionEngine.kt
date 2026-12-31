@@ -41,7 +41,7 @@ object KayAiActionEngine {
      * Shared by authorization here and by the mission-loop entry check in FeatureAiService.
      */
     val SCREEN_ACTION_TYPES: Set<String> = setOf(
-        "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT",
+        "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "VISION_TAP",
         "SCROLL", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION",
         "OPEN_APP", "OPEN_URL", "BROWSER_SEARCH", "WAIT", "WAIT_FOR_TEXT", "VERIFY_TEXT", "CAPTURE_AND_ANALYZE",
         "LONG_PRESS", "SWIPE", "FIND_UI", "RUN_MACRO"
@@ -55,7 +55,8 @@ object KayAiActionEngine {
         - Read current screen elements with numbered #ids: [[KAYA_ACTION:READ_SCREEN:current]]
         - Tap an element by its #id from the latest screen list: [[KAYA_ACTION:TAP_ID:3]]
         - Screen changes invalidate old ids. If a result says stale, call READ_SCREEN again; never reuse old numbers.
-        - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use CLICK_POINT only as a last resort.
+        - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use VISION_TAP when an icon/button has no text label or is inside a WebView/canvas; use CLICK_POINT only as a last resort.
+        - Pick the simplest route first: for live info (like temperature/weather/news), answer directly from verified background web/weather data when available instead of opening apps; only open an app or Google search if background data fails or the user explicitly asks.
         - If a result says Screen Agent/accessibility is OFF or the app is blocked, stop retrying and tell the user the exact setting from the result to enable.
         - Verify after every tap/type/scroll (READ_SCREEN or VERIFY_TEXT) before claiming the task is done.
         - Built-in screen macros fix fast, reliable workflows for common app tasks. Use one when the user's request matches its intent: [[KAYA_ACTION:RUN_MACRO:chatgpt image|a cute cat in space]]
@@ -81,7 +82,8 @@ object KayAiActionEngine {
         - Wait for a page/loading state: [[KAYA_ACTION:WAIT:1500]]
         - Wait until specific screen text appears or disappears (best for slow image/video generation, uploads, loading spinners; timeout in seconds, max 600): [[KAYA_ACTION:WAIT_FOR_TEXT:Your video is ready|appear|300]] or [[KAYA_ACTION:WAIT_FOR_TEXT:Creating image|disappear|300]]. Prefer this over repeated WAIT guesses; after it succeeds, WAIT 1-2s if the UI is still animating before tapping.
         - Verify the expected text is visible: [[KAYA_ACTION:VERIFY_TEXT:Search results]]
-        - Analyze one live shared screen frame: [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
+        - Analyze one live screen frame (works via MediaProjection or Android 11+ Accessibility screenshot): [[KAYA_ACTION:CAPTURE_AND_ANALYZE:Find the Search button and give exact screen text]]
+        - Locate & tap an element visually on screen by description: [[KAYA_ACTION:VISION_TAP:Search icon at top right]]
         - Scroll current screen: [[KAYA_ACTION:SCROLL:DOWN]] or [[KAYA_ACTION:SCROLL:UP]]
         - Android navigation: [[KAYA_ACTION:GLOBAL_ACTION:BACK]], [HOME], [RECENTS], [NOTIFICATIONS]
         - Press Enter/Submit in focused field: [[KAYA_ACTION:PRESS_ENTER:submit]]
@@ -201,12 +203,20 @@ object KayAiActionEngine {
             try {
                 when (action.type) {
                     "OPEN_APP" -> {
+                        val started = System.currentTimeMillis()
                         val res = PhoneActionDispatcher.execute(context, "open ${action.payload}")
                         if (res.message.isNotBlank()) notes += res.message
+                        KayaActionMemoryStore.record(
+                            context, "open_app", "native_app",
+                            res.message.isNotBlank() && !res.message.contains("nahi", true),
+                            res.message.ifBlank { "OPEN_APP ${action.payload}" },
+                            durationMs = System.currentTimeMillis() - started
+                        )
                         // Let the launched window become the active app before the next screen read.
                         kotlinx.coroutines.delay(1_000L)
                     }
                     "OPEN_URL", "BROWSER_SEARCH" -> {
+                        val started = System.currentTimeMillis()
                         val safeUrl = if (action.type == "BROWSER_SEARCH") {
                             "https://www.google.com/search?q=" + java.net.URLEncoder.encode(action.payload.take(240), Charsets.UTF_8.name())
                         } else action.payload.trim()
@@ -222,6 +232,14 @@ object KayAiActionEngine {
                         notes += if (opened) {
                             "Browser page khol di gayi: ${uri.host}"
                         } else "Browser page nahi khul payi."
+                        KayaActionMemoryStore.record(
+                            context,
+                            if (KayaSmartRouter.isWeatherQuery(userRequest)) "weather" else "live_web",
+                            "browser_search",
+                            opened,
+                            if (opened) "Opened ${uri.host} for: ${action.payload.take(80)}" else "Browser open failed",
+                            durationMs = System.currentTimeMillis() - started
+                        )
                         if (opened) kotlinx.coroutines.delay(1_000L)
                     }
                     "SET_ALARM" -> {
@@ -274,6 +292,7 @@ object KayAiActionEngine {
                         }
                     }
                     "TAP_ID" -> {
+                        val started = System.currentTimeMillis()
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         val blocked = svc?.screenAgentBlockReason()
                         if (svc == null) {
@@ -283,11 +302,20 @@ object KayAiActionEngine {
                             completed = false
                         } else {
                             val id = Regex("\\d+").find(action.payload)?.value?.toIntOrNull()
-                            notes += if (id == null) "Invalid element id. Pehle READ_SCREEN karo."
+                            val msg = if (id == null) "Invalid element id. Pehle READ_SCREEN karo."
                             else svc.tapElement(id)
+                            notes += msg
+                            KayaActionMemoryStore.record(
+                                context, "screen_ui", "accessibility_click",
+                                msg.startsWith("Tapped", ignoreCase = true),
+                                msg,
+                                app = svc.currentPackageName,
+                                durationMs = System.currentTimeMillis() - started
+                            )
                         }
                     }
                     "CLICK_TEXT" -> {
+                        val started = System.currentTimeMillis()
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         val firstTap = svc?.clickByText(action.payload) == true
                         val tapped = if (!firstTap && svc != null && svc.isScreenAgentReady()) {
@@ -296,7 +324,13 @@ object KayAiActionEngine {
                             svc.clickByText(action.payload)
                         } else firstTap
                         if (tapped) {
-                            notes += if (firstTap) "Tapped: ${action.payload}" else "Tapped after one recovery retry: ${action.payload}"
+                            val msg = if (firstTap) "Tapped: ${action.payload}" else "Tapped after one recovery retry: ${action.payload}"
+                            notes += msg
+                            KayaActionMemoryStore.record(
+                                context, "screen_ui", "accessibility_click", true, msg,
+                                app = svc?.currentPackageName.orEmpty(),
+                                durationMs = System.currentTimeMillis() - started
+                            )
                         } else if (svc == null) {
                             notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
                         } else {
@@ -305,17 +339,79 @@ object KayAiActionEngine {
                                 completed = false
                                 notes += blocked
                             } else {
-                                notes += "Screen par '${action.payload}' control nahi mila. Naya READ_SCREEN karo ya exact label do."
+                                // Automatic Vision fallback when the Accessibility tree cannot find the control.
+                                val visionMsg = tryVisionTap(context, svc, action.payload, finalActionConfirmed, started)
+                                if (visionMsg != null) {
+                                    notes += visionMsg
+                                    if (visionMsg.contains("blocked", true) || visionMsg.contains("fail", true) || visionMsg.contains("nahi", true)) {
+                                        completed = false
+                                    }
+                                } else {
+                                    KayaActionMemoryStore.record(
+                                        context, "screen_ui", "accessibility_click", false,
+                                        "Control not found: ${action.payload}",
+                                        app = svc.currentPackageName,
+                                        durationMs = System.currentTimeMillis() - started
+                                    )
+                                    notes += "Screen par '${action.payload}' control nahi mila. Naya READ_SCREEN, VISION_TAP, ya exact label do."
+                                }
                             }
                         }
                     }
                     "CLICK_DESCRIPTION" -> {
+                        val started = System.currentTimeMillis()
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
                         val blocked = svc?.screenAgentBlockReason()
                         if (svc == null) notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
                         else if (blocked != null) { completed = false; notes += blocked }
-                        else if (svc.clickByDescription(action.payload)) notes += "Icon tapped: ${action.payload}"
-                        else notes += "Screen par '${action.payload}' icon nahi mila. Naya READ_SCREEN karo."
+                        else if (svc.clickByDescription(action.payload)) {
+                            val msg = "Icon tapped: ${action.payload}"
+                            notes += msg
+                            KayaActionMemoryStore.record(
+                                context, "screen_ui", "accessibility_click", true, msg,
+                                app = svc.currentPackageName,
+                                durationMs = System.currentTimeMillis() - started
+                            )
+                        } else {
+                            val visionMsg = tryVisionTap(context, svc, action.payload, finalActionConfirmed, started)
+                            if (visionMsg != null) {
+                                notes += visionMsg
+                                if (visionMsg.contains("blocked", true) || visionMsg.contains("fail", true) || visionMsg.contains("nahi", true)) {
+                                    completed = false
+                                }
+                            } else {
+                                KayaActionMemoryStore.record(
+                                    context, "screen_ui", "accessibility_click", false,
+                                    "Icon not found: ${action.payload}",
+                                    app = svc.currentPackageName,
+                                    durationMs = System.currentTimeMillis() - started
+                                )
+                                notes += "Screen par '${action.payload}' icon nahi mila. Naya READ_SCREEN ya VISION_TAP karo."
+                            }
+                        }
+                    }
+                    "VISION_TAP" -> {
+                        val started = System.currentTimeMillis()
+                        val svc = com.kayai.assistant.KayAiAccessibilityService.instance
+                        val blocked = svc?.screenAgentBlockReason()
+                        if (svc == null) {
+                            completed = false
+                            notes += "Screen tap ke liye Android Settings mein KayaAi ki Accessibility service ON karo."
+                        } else if (blocked != null) {
+                            completed = false
+                            notes += blocked
+                        } else {
+                            val visionMsg = tryVisionTap(context, svc, action.payload, finalActionConfirmed, started)
+                            if (visionMsg != null) {
+                                notes += visionMsg
+                                if (visionMsg.contains("blocked", true) || visionMsg.contains("fail", true) || visionMsg.contains("nahi", true)) {
+                                    completed = false
+                                }
+                            } else {
+                                completed = false
+                                notes += "Vision tap ke liye screenshot ya Gemini API key available nahi hai."
+                            }
+                        }
                     }
                     "CLICK_POINT" -> {
                         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
@@ -466,32 +562,51 @@ object KayAiActionEngine {
                         }
                     }
                     "CAPTURE_AND_ANALYZE" -> {
+                        val started = System.currentTimeMillis()
                         val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
-                        if (KayaTaskSafety.isSensitiveFieldLabel(pkg) || KayaTaskSafety.classify(pkg) == KayaTaskSafety.Risk.CONFIRMATION_REQUIRED) {
+                        if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg) ||
+                            KayaTaskSafety.isSensitiveFieldLabel(pkg)
+                        ) {
                             notes += "Screen capture blocked on sensitive package."
                             continue
                         }
                         val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            com.kayai.assistant.device.KayaScreenCapture.captureFrame(context)
+                            com.kayai.assistant.device.KayaScreenCapture.captureBestFrame(context)
                         }
                         if (jpeg == null) {
                             completed = false
-                            notes += "Live screen frame नहीं मिला; पहले screen sharing allow करो."
+                            notes += "Live screen frame nahi mila; Accessibility ON karo (Android 11+) ya screen sharing allow karo."
                         } else {
                             val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
                             if (key.isNullOrBlank()) {
                                 completed = false
-                                notes += "Vision ke liye Gemini API key saved नहीं है."
+                                notes += "Vision ke liye Gemini API key saved nahi hai."
                             } else {
                                 runCatching {
                                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                         com.kayai.assistant.ai.KayaVisionClient.analyzeImage(jpeg, action.payload, key)
                                     }
                                 }.onSuccess {
-                                    KayaScreenTaskState.verify(it.take(220))
-                                    notes += it.take(220)
+                                    val summary = it.take(800)
+                                    KayaScreenTaskState.verify(summary.take(220))
+                                    KayaActionMemoryStore.record(
+                                        context,
+                                        if (KayaSmartRouter.isWeatherQuery(userRequest)) "weather" else "screen_ui",
+                                        "screen_capture",
+                                        true,
+                                        summary.take(180),
+                                        app = pkg,
+                                        durationMs = System.currentTimeMillis() - started
+                                    )
+                                    notes += summary
                                 }.onFailure {
                                     completed = false
+                                    KayaActionMemoryStore.record(
+                                        context, "screen_ui", "screen_capture", false,
+                                        "Vision error: ${it.message?.take(120)}",
+                                        app = pkg,
+                                        durationMs = System.currentTimeMillis() - started
+                                    )
                                     notes += "Screen vision fail: ${it.message?.take(160)}"
                                 }
                             }
@@ -680,6 +795,68 @@ object KayAiActionEngine {
         return notes.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
+    /**
+     * Screenshot + Gemini Vision fallback to locate and tap a control by label/description.
+     * Returns null only when no screenshot or Gemini key is available so callers can show
+     * the normal Accessibility error message.
+     */
+    private suspend fun tryVisionTap(
+        context: Context,
+        svc: com.kayai.assistant.KayAiAccessibilityService,
+        target: String,
+        finalActionConfirmed: Boolean,
+        startedAt: Long,
+    ): String? {
+        val pkg = svc.currentPackageName
+        if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg)) {
+            return "Vision tap blocked on sensitive package."
+        }
+        val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.kayai.assistant.device.KayaScreenCapture.captureBestFrame(context)
+        } ?: return null
+        val match = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                KayaVisionClient.locateElement(jpeg, target, key)
+            }
+        }.getOrElse {
+            KayaActionMemoryStore.record(
+                context, "screen_ui", "vision_tap", false,
+                "Vision locate failed for '$target': ${it.message?.take(100)}",
+                app = pkg, durationMs = System.currentTimeMillis() - startedAt
+            )
+            return "Vision tap fail: ${it.message?.take(140)}"
+        }
+        if (!match.found) {
+            KayaActionMemoryStore.record(
+                context, "screen_ui", "vision_tap", false,
+                "Vision could not find '$target'",
+                app = pkg, durationMs = System.currentTimeMillis() - startedAt
+            )
+            return "Screen dekh kar bhi '$target' control nahi mila."
+        }
+        val guardLabel = match.label.ifBlank { target }
+        if (KayaTaskSafety.isFinalCommitLabel(guardLabel) && !finalActionConfirmed) {
+            KayaScreenTaskState.requireConfirmation("Final step '${guardLabel.take(80)}' ke liye user confirmation chahiye.")
+            return "Final payment/order/booking step '${guardLabel.take(80)}' blocked — user ki explicit confirmation chahiye."
+        }
+        val metrics = context.resources.displayMetrics
+        val px = (match.normX * metrics.widthPixels).toInt().coerceIn(0, (metrics.widthPixels - 1).coerceAtLeast(0))
+        val py = (match.normY * metrics.heightPixels).toInt().coerceIn(0, (metrics.heightPixels - 1).coerceAtLeast(0))
+        val tapped = svc.tapAt(px, py)
+        val msg = if (tapped) {
+            "Vision tap OK at $px,$py: ${guardLabel.take(60)}"
+        } else {
+            "Vision ne '$guardLabel' ($px,$py) dhoonda par tap dispatch fail hua."
+        }
+        KayaActionMemoryStore.record(
+            context, "screen_ui", "vision_tap", tapped, msg,
+            app = pkg, durationMs = System.currentTimeMillis() - startedAt
+        )
+        return msg
+    }
+
     /** Resolves the on-screen label a label-based tap will hit, for final-step safety checks. */
     private fun finalCommitLabelFor(action: KayAiActionCommand): String? {
         val raw = when (action.type) {
@@ -737,17 +914,20 @@ object KayAiActionEngine {
             "OPEN_URL", "BROWSER_SEARCH" -> has(
                 "open", "khol", "search", "browse", "browser", "website", "link", "google",
                 "dhoond", "dhundo", "khoj", "खोल", "खोज", "ढूंढ", "वेबसाइट", "लिंक"
-            )
+            ) || (action.type == "BROWSER_SEARCH" && (KayaSmartRouter.isWeatherQuery(q) || KayaWebSearch.shouldSearch(q)))
             "OPEN_APP" -> taskIntent || has(
                 "open", "khol", "launch", "start", "app", "chalao", "chalu", "band",
                 "खोल", "चालू", "बंद", "ऐप"
-            )
+            ) || (KayaSmartRouter.isWeatherQuery(q) &&
+                listOf("weather", "mausam").any { action.payload.contains(it, ignoreCase = true) })
             // Navigation / screen-interaction steps are part of completing any user task.
             else -> if (action.type in SCREEN_ACTION_TYPES) {
-                taskIntent || screenTaskRunning || has(
-                    "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
-                    "verify", "dekho", "dikhao", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
-                )
+                taskIntent || screenTaskRunning ||
+                    (action.type in setOf("READ_SCREEN", "CAPTURE_AND_ANALYZE") && KayaSmartRouter.isWeatherQuery(q)) ||
+                    has(
+                        "click", "tap", "press", "type", "scroll", "screen", "button", "back", "home",
+                        "verify", "dekho", "dikhao", "screenshot", "क्लिक", "दबाओ", "स्क्रीन", "स्क्रॉल", "लिखो", "दिखाओ"
+                    )
             } else false
         }
     }
