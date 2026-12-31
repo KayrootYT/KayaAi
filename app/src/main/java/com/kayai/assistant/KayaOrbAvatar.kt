@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kayai.assistant.voice.KayaVoiceState
@@ -66,8 +65,6 @@ internal fun KayaOrbAvatar(
                 orbView = view
             }
         },
-        // Overscan the GL surface beyond the visible orb so there is no square
-        // TextureView wall for the body to hit while being dragged.
-        modifier = modifier.graphicsLayer { scaleX = 1.26f; scaleY = 1.26f }
+        modifier = modifier
     )
 }

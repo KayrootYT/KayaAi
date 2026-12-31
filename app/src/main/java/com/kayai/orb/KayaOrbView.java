@@ -396,8 +396,8 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
 
     private static float computeRadius(int w, int h, int shape) {
         float maxExtent = shape == ORB ? .82f : (shape == SQUIRCLE ? .904f : .87f);
-        // Leave generous margin around the body so drag rotation, breath and lean never clip.
-        return min(w, h) * .35f / maxExtent;
+        // Leave margin around the body so drag rotation, breath and lean never clip.
+        return min(w, h) * .38f / maxExtent;
     }
 
     private void onDrawFrame() {
@@ -439,7 +439,10 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
 
         int currentShape = shape;
         float drawRadius = computeRadius(width, height, currentShape);
-        float cyOff = currentShape == DROP ? .03f : 0f;
+        // makeBody() builds the mesh around (-.17, +.155); the object centre must
+        // counterbalance that exact offset or the orb shifts and clips on drag.
+        float cxOff = .17f;
+        float cyOff = .155f;
         radius = drawRadius;
 
         glUseProgram(program);
@@ -448,8 +451,8 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
         glUniform3f(screen, width, height, 7 * drawRadius);
         glUniform4f(
             object,
-            width * .5f,
-            height * .5f + cyOff * drawRadius,
+            width * .5f + cxOff * drawRadius,
+            height * .5f + (cyOff - .015f * breath) * drawRadius,
             drawRadius,
             0
         );
