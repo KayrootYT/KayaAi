@@ -6,14 +6,11 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.view.WindowManager
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.kayai.assistant.device.KayaScreenCursor
 
 /**
  * Gives Kaya optional, user-enabled screen awareness and safe on-screen actions.
@@ -41,7 +38,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     }
 
     private val cursorHandler = Handler(Looper.getMainLooper())
-    private var actionCursor: View? = null
+    private var screenCursor: KayaScreenCursor? = null
     @Volatile private var screenElements: List<ScreenElement> = emptyList()
     @Volatile private var screenGeneration: Int = 0
     @Volatile private var screenStale: Boolean = true
@@ -53,6 +50,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        screenCursor = KayaScreenCursor(this)
     }
 
     /** True for Kaya's own windows, system UI and blank packages. */
@@ -299,8 +297,8 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         cursorHandler.removeCallbacksAndMessages(null)
-        actionCursor?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }
-        actionCursor = null
+        screenCursor?.destroy()
+        screenCursor = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -492,14 +490,8 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (x !in 0 until w || y !in 0 until h) return false
         val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
-        val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         showActionCursor(x, y)
-        val dispatched = runCatching {
-            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
-        }.getOrDefault(false)
-        if (dispatched) invalidateScreenElements()
-        return dispatched
+        return dispatchTapGesture(x, y)
     }
 
     /**
@@ -543,7 +535,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
         val path = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(500L, 1_800L))
-        showActionCursor(x, y)
+        screenCursor?.moveToAndTap(x, y, longPress = true)
         val dispatched = runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
             .getOrDefault(false)
         if (dispatched) invalidateScreenElements()
@@ -558,12 +550,13 @@ class KayAiAccessibilityService : AccessibilityService() {
         if (listOf(startX, endX).any { it !in 0 until w } || listOf(startY, endY).any { it !in 0 until h }) return false
         val root = activeRoot() ?: return false
         if (isSensitivePackage(root.packageName?.toString().orEmpty())) return false
+        val clampedDuration = durationMs.coerceIn(120L, 1_500L)
         val path = Path().apply {
             moveTo(startX.toFloat(), startY.toFloat())
             lineTo(endX.toFloat(), endY.toFloat())
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(120L, 1_500L))
-        showActionCursor(endX, endY)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, clampedDuration)
+        screenCursor?.animateSwipe(startX, startY, endX, endY, clampedDuration)
         val dispatched = runCatching { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null) }
             .getOrDefault(false)
         if (dispatched) invalidateScreenElements()
@@ -713,6 +706,7 @@ class KayAiAccessibilityService : AccessibilityService() {
 
     private data class YouTubeCandidate(
         val node: AccessibilityNodeInfo,
+        val bounds: Rect,
         val top: Int,
         val height: Int,
     )
@@ -723,47 +717,55 @@ class KayAiAccessibilityService : AccessibilityService() {
         val screenH = resources.displayMetrics.heightPixels
         val found = mutableListOf<YouTubeCandidate>()
         val excluded = setOf(
-            "search", "voice search", "search youtube", "filters", "filter", "home", "shorts",
-            "subscriptions", "you", "create", "menu", "more options", "back", "navigate up",
+            "search", "voice search", "search youtube", "search videos", "filters", "filter", "home", "shorts",
+            "subscriptions", "you", "create", "menu", "more options", "action menu", "back", "navigate up",
             "notifications", "cast", "account", "sign in", "allow", "cancel", "skip ad",
-            "play", "pause", "next", "previous", "shuffle", "repeat"
+            "play", "pause", "next", "previous", "shuffle", "repeat", "subscribe", "share", "save",
+            "download", "go to channel", "play next", "add to queue", "watch later"
         )
         fun boundsOf(node: AccessibilityNodeInfo): Rect = Rect().also { node.getBoundsInScreen(it) }
 
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 16 || found.size >= 40) return
+            if (node == null || depth > 18 || found.size >= 50) return
             if (!node.isVisibleToUser || node.isPassword) return
             val text = node.text?.toString().orEmpty().trim()
             val descText = node.contentDescription?.toString().orEmpty().trim()
             val combined = (descText + " " + text).replace(Regex("\\s+"), " ").trim()
-            if (combined.length in 8..300) {
+            if (combined.length in 6..320) {
                 val lower = combined.lowercase()
                 val nodeBounds = boundsOf(node)
                 var clickable: AccessibilityNodeInfo? = node
                 var hops = 0
-                while (clickable != null && !clickable.isClickable && hops < 8) {
-                    clickable = clickable.parent
+                while (clickable != null && !clickable.isClickable && !hasClickAction(clickable) && hops < 10) {
+                    clickable = runCatching { clickable?.parent }.getOrNull()
                     hops++
                 }
                 val cardBounds = if (clickable != null) boundsOf(clickable) else nodeBounds
                 val isNavOrChrome = excluded.any { lower == it || lower.startsWith("$it ") } &&
-                    !lower.contains("views") && !lower.contains("ago") && !Regex("\\d+:\\d+").containsMatchIn(lower)
-                val looksAd = lower.contains("sponsored") || lower.startsWith("ad ")
-                val looksLikeVideoMeta = Regex("\\b(views?|subscribers?|ago|minutes?|seconds?|mins?)\\b").containsMatchIn(lower) ||
-                    Regex("\\d+:\\d{2}").containsMatchIn(lower)
-                val hasClickableCard = clickable != null &&
-                    cardBounds.width() > screenW * 0.55f &&
-                    cardBounds.height() in (screenH * 45 / 1000)..(screenH * 42 / 100) &&
-                    cardBounds.top > (screenH * 0.13f).toInt() &&
+                    !lower.contains("views") && !lower.contains("ago") && !Regex("\\d+:\\d+").containsMatchIn(lower) &&
+                    !lower.contains("लाख") && !lower.contains("करोड़") && !lower.contains("व्यु")
+                val looksAd = lower.contains("sponsored") || lower.startsWith("ad ") || lower == "ad"
+                val looksLikeVideoMeta = Regex("\\b(views?|subscribers?|ago|minutes?|seconds?|mins?|hours?|days?|weeks?|months?|years?|lakh|crore|cr)\\b").containsMatchIn(lower) ||
+                    Regex("\\d+:\\d{2}").containsMatchIn(lower) ||
+                    Regex("\\b\\d+(?:\\.\\d+)?\\s*[kmb]\\b").containsMatchIn(lower) ||
+                    listOf("लाख", "करोड़", "व्युज़", "व्युज", "पहले", "दिन", "साल", "घंटे", "महीने", "मिनट").any { lower.contains(it) }
+                val reasonableBounds = cardBounds.width() > screenW * 0.50f &&
+                    cardBounds.height() in (screenH * 40 / 1000)..(screenH * 58 / 100) &&
+                    cardBounds.top > (screenH * 0.10f).toInt() &&
                     cardBounds.bottom < (screenH * 0.94f).toInt()
-                val hasTitleShape = combined.length >= 12 && !isNavOrChrome && !looksAd
-                if (hasTitleShape && (looksLikeVideoMeta || hasClickableCard)) {
-                    found += YouTubeCandidate(node, cardBounds.top, cardBounds.height())
+                val hasClickableCard = clickable != null && reasonableBounds
+                val hasMetaBounds = nodeBounds.width() > screenW * 0.30f &&
+                    nodeBounds.top > (screenH * 0.10f).toInt() &&
+                    nodeBounds.bottom < (screenH * 0.92f).toInt()
+                val hasTitleShape = combined.length >= 8 && !isNavOrChrome && !looksAd
+                if (hasTitleShape && (hasClickableCard || (looksLikeVideoMeta && hasMetaBounds))) {
+                    val targetBounds = if (reasonableBounds) cardBounds else nodeBounds
+                    found += YouTubeCandidate(node, targetBounds, targetBounds.top, targetBounds.height())
                 }
             }
             for (i in 0 until node.childCount) {
-                if (found.size >= 40) break
-                walk(node.getChild(i), depth + 1)
+                if (found.size >= 50) break
+                walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
             }
         }
         runCatching { walk(root, 0) }
@@ -771,7 +773,7 @@ class KayAiAccessibilityService : AccessibilityService() {
         return found
             .sortedWith(compareBy<YouTubeCandidate> { it.top }.thenByDescending { it.height })
             .fold(mutableListOf<YouTubeCandidate>()) { acc, item ->
-                if (acc.none { kotlin.math.abs(it.top - item.top) < 24 }) acc += item
+                if (acc.none { kotlin.math.abs(it.top - item.top) < 36 }) acc += item
                 acc
             }
     }
@@ -780,13 +782,24 @@ class KayAiAccessibilityService : AccessibilityService() {
     fun hasYouTubeResults(): Boolean = youtubeResultCandidates().isNotEmpty()
 
     /**
-     * Picks a result from the observed YouTube search list and taps it. Index selects the
-     * topmost (0), next distinct row (1), etc. Uses node action then gesture fallback.
+     * Picks a result from the observed YouTube search list and taps it.
+     * When [forceGesture] is true, bypasses ACTION_CLICK (which modern Litho cards can ignore)
+     * and glides the cursor directly onto the safe thumbnail/center area with a real touch gesture.
      */
-    fun clickYouTubeResult(index: Int = 0): Boolean {
+    fun clickYouTubeResult(index: Int = 0, forceGesture: Boolean = false): Boolean {
         if (!isYouTubeForeground()) return false
         val candidates = youtubeResultCandidates()
         val candidate = candidates.getOrNull(index) ?: return false
+        if (forceGesture) {
+            val w = resources.displayMetrics.widthPixels
+            val h = resources.displayMetrics.heightPixels
+            val b = candidate.bounds
+            // Aim at the safe upper-middle area of the card to avoid 3-dot menus & channel avatars.
+            val tx = (b.left + b.width() * 0.45f).toInt().coerceIn(0, (w - 1).coerceAtLeast(0))
+            val ty = (b.top + b.height() * 0.42f).toInt().coerceIn(0, (h - 1).coerceAtLeast(0))
+            showActionCursor(tx, ty)
+            return dispatchTapGesture(tx, ty)
+        }
         return clickNodeOrParent(candidate.node)
     }
 
@@ -796,9 +809,10 @@ class KayAiAccessibilityService : AccessibilityService() {
         val node = findVisibleNode(root) { candidate ->
             val label = (candidate.contentDescription?.toString().orEmpty() + " " +
                 candidate.text?.toString().orEmpty()).trim().lowercase()
-            if (label.contains("voice search") || label.contains("voice-search")) return@findVisibleNode false
-            (label == "search" || label == "search youtube" || label == "search youtube videos" ||
-                label.startsWith("search ")) && candidate.isClickable
+            if (label.contains("voice search") || label.contains("voice-search") || label.contains("mic")) return@findVisibleNode false
+            val matches = label == "search" || label == "search youtube" || label == "search videos" ||
+                label == "search youtube videos" || label.startsWith("search ") || label.contains("search youtube")
+            matches && (candidate.isClickable || hasClickAction(candidate))
         } ?: return false
         return clickNodeOrParent(node)
     }
@@ -815,18 +829,37 @@ class KayAiAccessibilityService : AccessibilityService() {
         } ?: return false
         val label = field.text?.toString().orEmpty() + " " + field.contentDescription?.toString().orEmpty()
         if (com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label)) return false
+        val b = Rect()
+        runCatching { field.getBoundsInScreen(b) }
+        if (!b.isEmpty) screenCursor?.moveToAndType(b.centerX(), b.centerY())
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
         }
-        val wrote = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val wrote = runCatching { field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
         if (wrote) runCatching { field.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
         return wrote
     }
 
-    /** Submits the typed YouTube search query via the keyboard IME action. */
+    /** Submits the typed YouTube search query via IME action or first autocomplete row fallback. */
     fun submitYouTubeSearch(): Boolean {
         if (!isYouTubeForeground()) return false
-        return pressEnter()
+        if (pressEnter()) return true
+        // Fallback: tap the top YouTube search suggestion row directly under the search bar.
+        val root = youtubeRoot() ?: return false
+        val screenH = resources.displayMetrics.heightPixels
+        val screenW = resources.displayMetrics.widthPixels
+        val suggestion = findVisibleNode(root) { node ->
+            val r = Rect()
+            runCatching { node.getBoundsInScreen(r) }
+            val text = node.text?.toString().orEmpty().trim()
+            text.length in 2..80 &&
+                !text.equals("search", true) &&
+                r.top in (screenH * 0.08f).toInt()..(screenH * 0.24f).toInt() &&
+                r.width() > screenW * 0.30f &&
+                (node.isClickable || hasClickAction(node))
+        }
+        if (suggestion != null) return clickNodeOrParent(suggestion)
+        return false
     }
 
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
@@ -971,6 +1004,7 @@ class KayAiAccessibilityService : AccessibilityService() {
             lineTo(w * 0.5f, endY)
         }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 320L)
+        screenCursor?.animateSwipe((w * 0.5f).toInt(), startY.toInt(), (w * 0.5f).toInt(), endY.toInt(), 360L)
         val dispatched = runCatching {
             dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
         }.getOrDefault(false)
@@ -1021,6 +1055,9 @@ class KayAiAccessibilityService : AccessibilityService() {
             field.hintText?.toString().orEmpty())
         val sharedSensitive = com.kayai.assistant.ai.KayaTaskSafety.isSensitiveFieldLabel(label)
         if (field.isPassword || sharedSensitive || looksSensitive(text)) return false
+        val b = Rect()
+        runCatching { field.getBoundsInScreen(b) }
+        if (!b.isEmpty) screenCursor?.moveToAndType(b.centerX(), b.centerY())
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
@@ -1030,35 +1067,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     }
 
     private fun showActionCursor(x: Int, y: Int) {
-        if (!android.provider.Settings.canDrawOverlays(this)) return
-        cursorHandler.post {
-            val wm = getSystemService(WindowManager::class.java) ?: return@post
-            actionCursor?.let { runCatching { wm.removeView(it) } }
-            val size = (28 * resources.displayMetrics.density).toInt().coerceIn(24, 44)
-            val cursor = View(this).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.argb(190, 111, 231, 255))
-                    setStroke((2 * resources.displayMetrics.density).toInt(), Color.WHITE)
-                }
-                contentDescription = "Kaya is interacting here"
-            }
-            val params = WindowManager.LayoutParams(
-                size, size,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                android.graphics.PixelFormat.TRANSLUCENT,
-            ).apply {
-                this.x = x - size / 2
-                this.y = y - size / 2
-            }
-            runCatching { wm.addView(cursor, params); actionCursor = cursor }
-            cursorHandler.removeCallbacksAndMessages(null)
-            cursorHandler.postDelayed({
-                actionCursor?.let { runCatching { wm.removeView(it) } }
-                actionCursor = null
-            }, 1_000L)
-        }
+        screenCursor?.moveToAndTap(x, y)
     }
 
     fun isScreenAgentReady(): Boolean = screenAgentBlockReason() == null

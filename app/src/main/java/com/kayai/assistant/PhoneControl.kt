@@ -160,17 +160,26 @@ internal object PhoneControl {
             }
             if (service.hasYouTubeResults()) {
                 searchPhase = 0
-                val clicked = service.clickYouTubeResult(resultIndex)
+                // First try node/parent click; if that did not open the player, force a real
+                // touch gesture on the safe thumbnail/center area where the cursor glides.
+                val forceGesture = tapsAtThisResult >= 1
+                val clicked = service.clickYouTubeResult(resultIndex, forceGesture = forceGesture)
                 if (clicked) {
                     tapsAtThisResult++
-                    cooldown = 4
+                    cooldown = 3
                     if (tapsAtThisResult >= 3) {
-                        // Top card did not navigate (e.g. an inline preview); try the next row.
+                        // Top card did not navigate (e.g. an inline preview/ad); try the next row.
                         tapsAtThisResult = 0
                         resultIndex++
                     }
-                } else if (resultIndex > 0) {
-                    resultIndex = 0
+                } else {
+                    if (forceGesture) {
+                        tapsAtThisResult = 0
+                        resultIndex++
+                    } else {
+                        tapsAtThisResult++
+                        cooldown = 1
+                    }
                 }
             } else if (ticks >= 4 && searchPhase == 0 && searchAttempts < 2) {
                 // YouTube opened on Home/browse instead of results: perform the search visually.
