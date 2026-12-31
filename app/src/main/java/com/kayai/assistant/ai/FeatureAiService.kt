@@ -75,10 +75,17 @@ object FeatureAiService {
             )
         }
         val chatStore = ChatStore(appContext)
+        val referenceContext = chatStore.activeReferenceContext()
         val priorHistory = chatStore.load().takeLast(12).map { msg ->
             GeminiTurn(if (msg.fromUser) "user" else "model", KayAiEmotionEngine.stripLeadingTag(msg.text))
         }
-        val requestHistory = (priorHistory + GeminiTurn("user", cleanInput)).takeLast(14)
+        val refTurns = if (referenceContext.isNotBlank()) {
+            listOf(
+                GeminiTurn("user", referenceContext),
+                GeminiTurn("model", "Theek hai, pichhli chat window ka context yaad hai.")
+            )
+        } else emptyList()
+        val requestHistory = (refTurns + priorHistory + GeminiTurn("user", cleanInput)).takeLast(16)
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
         // A fresh request starts a fresh checklist; an in-flight task or explicit
