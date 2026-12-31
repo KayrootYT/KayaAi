@@ -1,14 +1,13 @@
 package com.kayai.assistant.ui
 
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitPointerEventScope
-import androidx.compose.foundation.gestures.awaitPointerEvent
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +35,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.awaitPointerEventScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -80,7 +81,7 @@ internal fun Modifier.iosPressFeedback(
                 while (true) {
                     val ev = awaitPointerEvent(PointerEventPass.Initial)
                     if (ev.type == PointerEventType.Press) pressed = true
-                    else if (ev.type == PointerEventType.Release || ev.type == PointerEventType.Cancel) pressed = false
+                    else if (ev.type == PointerEventType.Release) pressed = false
                 }
             }
         }
@@ -138,7 +139,7 @@ internal fun KayaIosSwitch(
                         val ev = awaitPointerEvent(PointerEventPass.Main)
                         if (ev.type == PointerEventType.Press && enabled) {
                             pressed = true
-                        } else if (ev.type == PointerEventType.Release || ev.type == PointerEventType.Cancel) {
+                        } else if (ev.type == PointerEventType.Release) {
                             val wasPressed = pressed
                             pressed = false
                             if (wasPressed && enabled) {
