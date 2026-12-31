@@ -380,6 +380,12 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 }
             }
         }
+        KayaWaveform(
+            modifier = Modifier.width(190.dp).height(28.dp),
+            barCount = 26,
+            level = level,
+            active = state == KayaVoiceState.LISTENING || state == KayaVoiceState.SPEAKING
+        )
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         speakerStatus?.let { Text(it, color = muted, fontSize = 10.sp, maxLines = 1) }
         var taskTick by remember { mutableIntStateOf(0) }

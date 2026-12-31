@@ -97,7 +97,6 @@ internal fun HomeScreen(
     var brief by remember { mutableStateOf("") }
     var reminderCount by remember { mutableIntStateOf(0) }
     var memoryCount by remember { mutableIntStateOf(0) }
-
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             val r = runCatching { ReminderScheduler.all(context).count { !it.title.startsWith(LocalSkills.DIGEST) } }.getOrDefault(0)
