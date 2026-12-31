@@ -173,7 +173,7 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
                 lastX = e.getX(); lastY = e.getY();
                 queueEvent(() -> {
                     yaw += dx * 1.9f / r;
-                    pitch = clamp(pitch + dy * 1.5f / r, -1.14f, 1.14f);
+                    pitch = clamp(pitch + dy * 1.5f / r, -.85f, .85f);
                 });
                 return true;
             }
@@ -396,7 +396,8 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
 
     private static float computeRadius(int w, int h, int shape) {
         float maxExtent = shape == ORB ? .82f : (shape == SQUIRCLE ? .904f : .87f);
-        return min(w, h) * .46f / maxExtent;
+        // Leave a small margin around the body so drag rotation, breath and lean never clip.
+        return min(w, h) * .42f / maxExtent;
     }
 
     private void onDrawFrame() {
@@ -438,7 +439,7 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
 
         int currentShape = shape;
         float drawRadius = computeRadius(width, height, currentShape);
-        float cyOff = currentShape == DROP ? .305f : .155f;
+        float cyOff = currentShape == DROP ? .06f : 0f;
         radius = drawRadius;
 
         glUseProgram(program);
@@ -447,8 +448,8 @@ public final class KayaOrbView extends TextureView implements TextureView.Surfac
         glUniform3f(screen, width, height, 7 * drawRadius);
         glUniform4f(
             object,
-            width * .5f + (.17f + .015f * sway) * drawRadius,
-            height * .5f + (cyOff - .025f * breath) * drawRadius,
+            width * .5f + .012f * sway * drawRadius,
+            height * .5f + (cyOff - .015f * breath) * drawRadius,
             drawRadius,
             0
         );
