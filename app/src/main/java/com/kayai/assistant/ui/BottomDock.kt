@@ -41,7 +41,7 @@ internal fun KayaBottomDock(selected: Destination, onSelect: (Destination) -> Un
     val tabShape = RoundedCornerShape(22.dp)
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
         GlassCard(Modifier.fillMaxWidth(), corner = KayaRadii.dock, strong = true) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 7.dp)) {
+            Box(Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 6.dp, vertical = 5.dp)) {
                 // Sliding iOS-like selection pill glides from tab to tab.
                 Box(
                     Modifier
