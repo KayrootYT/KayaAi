@@ -98,6 +98,31 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
             }
         }
 
+        val todos = com.kayai.assistant.ai.KayaTaskTodoState.snapshot()
+        if (todos.isNotEmpty()) {
+            val plan = com.kayai.assistant.core.KayaPlanGuard.planFromTodo(task.task, todos)
+            val validation = com.kayai.assistant.core.KayaPlanGuard.validate(plan, capabilities)
+            KayaSectionHeader("Structured Plan", "${plan.steps.size} steps • risk: ${if (plan.needsConfirmation) "confirmation required" else "bounded"}")
+            GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    if (!validation.ok) {
+                        Text(
+                            "Precondition issues: ${validation.reasons.joinToString("; ").take(200)}",
+                            color = colors.error, fontSize = 11.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    plan.steps.forEach { s ->
+                        Text(
+                            "${s.index}. ${s.target.take(90)}  [${s.risk.name}]",
+                            color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
+                        )
+                        Spacer(Modifier.height(3.dp))
+                    }
+                }
+            }
+        }
+
         KayaSectionHeader("Action History", "Redacted, last ${task.audit.size} entries")
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(14.dp)) {

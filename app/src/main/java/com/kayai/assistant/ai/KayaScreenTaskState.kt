@@ -56,6 +56,7 @@ object KayaScreenTaskState {
     @Volatile private var currentTaskId: String = ""
     @Volatile private var createdAtMs: Long = 0L
     private val auditLog = ArrayDeque<String>()
+    @Volatile private var committedSignatures: Set<String> = emptySet()
 
     @Volatile var cancelled: Boolean = false
         private set
@@ -102,6 +103,18 @@ object KayaScreenTaskState {
         emitEvent(TaskEvent.Audit(currentTaskId, clean))
     }
 
+    /**
+     * Idempotency guard for consequential steps (send/call/order/pay): returns false
+     * if the exact signature was already committed during this task.
+     */
+    @Synchronized fun markCommitted(signature: String): Boolean {
+        if (signature.isBlank() || signature in committedSignatures) return false
+        committedSignatures = (committedSignatures + signature).takeLast(12).toSet()
+        return true
+    }
+
+    fun wasCommitted(signature: String): Boolean = signature in committedSignatures
+
     /** Starts a task with a unique ID, creation time and a bounded audit trail. */
     @Synchronized fun startTask(request: String, stepCount: Int = 0): String {
         start(request, stepCount)
@@ -120,6 +133,7 @@ object KayaScreenTaskState {
         cancelled = false
         currentTaskId = "t-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
         createdAtMs = System.currentTimeMillis()
+        committedSignatures = emptySet()
         auditLog.clear()
         auditLog.addLast("Task started: ${redact(currentTask)}")
         emit()
@@ -221,6 +235,7 @@ object KayaScreenTaskState {
             .putString("task_id", s.taskId)
             .putLong("created_at", s.createdAtMs)
             .putString("audit", s.audit.joinToString("\n"))
+            .putString("committed", committedSignatures.joinToString("\n"))
             .commit()
     }
 
@@ -248,6 +263,8 @@ object KayaScreenTaskState {
             createdAtMs = prefs.getLong("created_at", 0L)
             auditLog.clear()
             prefs.getString("audit", "").orEmpty().lineSequence().filter { it.isNotBlank() }.forEach { auditLog.addLast(it) }
+            committedSignatures = prefs.getString("committed", "").orEmpty()
+                .lineSequence().filter { it.isNotBlank() }.toSet()
             emit()
         }
     }
@@ -269,6 +286,7 @@ object KayaScreenTaskState {
         cancelled = false
         currentTaskId = ""
         createdAtMs = 0L
+        committedSignatures = emptySet()
         auditLog.clear()
     }
 }

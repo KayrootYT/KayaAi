@@ -201,6 +201,17 @@ object KayAiActionEngine {
                 KayaScreenTaskState.persist(context)
                 continue
             }
+            // Phase 6 idempotency: never repeat a consequential committed action
+            // (send/call/order/alarm) inside the same task due to a retry or replan.
+            if (com.kayai.assistant.core.KayaPlanGuard.isConsequential(action.type)) {
+                val signature = com.kayai.assistant.core.KayaPlanGuard.stepSignature(action.type, action.payload)
+                if (!KayaScreenTaskState.markCommitted(signature)) {
+                    completed = false
+                    notes += "Duplicate ${action.type} block hua (idempotency guard) — pehle hi commit ho chuka hai."
+                    KayaScreenTaskState.recordAudit("Duplicate consequential action blocked: ${action.type}")
+                    continue
+                }
+            }
             try {
                 when (action.type) {
                     "OPEN_APP" -> {
