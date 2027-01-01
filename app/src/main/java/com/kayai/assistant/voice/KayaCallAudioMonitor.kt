@@ -45,7 +45,7 @@ class KayaCallAudioMonitor(
 
     @RequiresApi(Build.VERSION_CODES.S)
     private class Api31Registration(
-        audioManager: AudioManager,
+        private val audioManager: AudioManager,
         context: Context,
         onChanged: (Boolean) -> Unit,
         updateState: (Boolean) -> Unit,
