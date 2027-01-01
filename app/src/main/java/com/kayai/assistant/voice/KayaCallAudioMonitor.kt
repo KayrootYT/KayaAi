@@ -14,34 +14,26 @@ class KayaCallAudioMonitor(
     context: Context,
     private val onCallAudioBusyChanged: (Boolean) -> Unit,
 ) : AutoCloseable {
-    private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     @Volatile
     var isCallAudioBusy: Boolean = isCallAudioMode(audioManager.mode)
         private set
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private val listener = AudioManager.OnModeChangedListener { mode ->
-        val busy = isCallAudioMode(mode)
-        if (busy != isCallAudioBusy) {
-            isCallAudioBusy = busy
-            onCallAudioBusyChanged(busy)
-        }
-    }
+    private var api31Registration: AutoCloseable? = null
 
     fun start(): Boolean {
         isCallAudioBusy = isCallAudioMode(audioManager.mode)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(audioManagerContext), listener)
+            api31Registration = Api31Registration(audioManager, appContext, onCallAudioBusyChanged) {
+                isCallAudioBusy = it
+            }
         }
         return isCallAudioBusy
     }
 
-    private val audioManagerContext: Context = context.applicationContext
-
     override fun close() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { audioManager.removeOnModeChangedListener(listener) }
-        }
+        runCatching { api31Registration?.close() }
+        api31Registration = null
     }
 
     companion object {
@@ -49,5 +41,27 @@ class KayaCallAudioMonitor(
             mode == AudioManager.MODE_IN_CALL ||
                 mode == AudioManager.MODE_IN_COMMUNICATION ||
                 mode == AudioManager.MODE_RINGTONE
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private class Api31Registration(
+        audioManager: AudioManager,
+        context: Context,
+        onChanged: (Boolean) -> Unit,
+        updateState: (Boolean) -> Unit,
+    ) : AutoCloseable {
+        private val listener = AudioManager.OnModeChangedListener { mode ->
+            val busy = isCallAudioMode(mode)
+            updateState(busy)
+            onChanged(busy)
+        }
+
+        init {
+            audioManager.addOnModeChangedListener(ContextCompat.getMainExecutor(context), listener)
+        }
+
+        override fun close() {
+            audioManager.removeOnModeChangedListener(listener)
+        }
     }
 }
