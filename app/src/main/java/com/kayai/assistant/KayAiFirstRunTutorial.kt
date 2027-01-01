@@ -614,7 +614,7 @@ private fun SpecialAccessPage(onDone: () -> Unit) {
             ) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)) }
             PermRow(
                 "Notification access",
-                "WhatsApp messages padhne aur kaun call kar raha hai ye jaanne ke liye. List me \"KayaAI\" on karo.",
+                "Sirf notification ka app name, category aur time record karne ke liye. Message text, OTP ya image read/store nahi hoti. List me \"KayaAI\" on karo.",
                 Icons.Outlined.NotificationsActive, listener
             ) { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             PermRow(
