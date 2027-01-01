@@ -85,6 +85,8 @@ internal fun SettingsAssistantSection(resumeTick: Int) {
         } else wakeStatus = "Microphone permission is required. Enable it in Android Settings to use wake words."
     }
 
+        KayaAssistantRoleCard(resumeTick)
+
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
