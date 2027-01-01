@@ -43,3 +43,11 @@ Acceptance:
 ## Definition of done
 
 A phase is complete only when source changes, relevant unit tests, CI build, and the corresponding physical-device acceptance checks are recorded. CI success alone does not prove OEM/device runtime behavior.
+
+
+## Phase 1 CI correction
+
+- The first CI attempt ran 340 unit tests and exposed one failure in Devanagari punctuation/whitespace normalization.
+- Corrected the local OCR normalizer to preserve Unicode combining marks (`\\p{M}`), which are required for complete Devanagari text handling.
+- The correction is committed as `9cf31d2bb099cdfbd9c83cfe7fe1b6f8fcb2732d`.
+- A fresh CI run for this correction is still required before Phase 1 can be marked green.
