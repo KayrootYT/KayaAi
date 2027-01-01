@@ -979,8 +979,8 @@ private fun DrawScope.drawApexScene(
                     Color(0x0A000000).copy(alpha = shadowAlpha),
                     Color(0x00000000).copy(alpha = 0f),
                 ),
-                start = xy(0f, 0f),
-                end = xy(shadowW, shadowH),
+                start = Offset(0f, 0f),
+                end = Offset(shadowW, shadowH),
             ),
         )
     }

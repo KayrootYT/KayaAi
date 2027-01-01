@@ -306,7 +306,7 @@ internal object PhoneControl {
         }.getOrElse { "Dialer nahi khul paya." }
     }
 
-    internal fun ask(context: Context, name: String, message: String, via: String, send: (Context, String, String) -> String): String {
+    public fun ask(context: Context, name: String, message: String, via: String, send: (Context, String, String) -> String): String {
         val (who, number) = findNumber(context, name) ?: return "$name naam ka ek pakka contact nahi mila, poora naam boliye."
         val prompt = "$who ko $via par bhejun: \"$message\"? Bhejne ke liye \"haan\" boliye."
         pending = Pending(prompt, System.currentTimeMillis()) { send(context, number, message) }
@@ -322,7 +322,7 @@ internal object PhoneControl {
         }.getOrElse { "SMS nahi gaya." }
     }
 
-    internal fun sendWhatsApp(context: Context, number: String, message: String): String {
+    public fun sendWhatsApp(context: Context, number: String, message: String): String {
         var digits = number.filter { it.isDigit() }
         if (digits.length == 10) digits = "91$digits"
         val uri = Uri.parse("https://wa.me/$digits?text=" + Uri.encode(message))
