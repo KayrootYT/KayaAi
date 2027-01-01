@@ -173,10 +173,9 @@ object KayaScreenCapture {
         return runCatching { svc?.captureScreenshotJpeg() }.getOrNull()
     }
 
-    private val blockedTerms = listOf("bank", "pay", "wallet", "upi", "otp", "password", "authenticator")
-
+    /** Single authoritative sensitive-package policy shared with the Screen Agent. */
     fun isSensitivePackage(packageName: String): Boolean =
-        blockedTerms.any { it in packageName.lowercase() }
+        KayaScreenAgentPolicy.isSensitivePackage(packageName)
 
     fun requestIntent(context: Context): Intent {
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
