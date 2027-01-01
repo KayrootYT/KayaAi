@@ -194,8 +194,15 @@ class KayAiActionEngineTest {
 
         assertTrue(KayaTaskSafety.isExplicitConfirmation("haan"))
         assertTrue(KayaTaskSafety.isExplicitConfirmation("Yes, kar do"))
+        assertTrue(KayaTaskSafety.isExplicitConfirmation("bilkul"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation("nahi"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation("haan mat karo"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("ok"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("theek hai"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("please"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("ji"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("aage badho"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("chalo"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation(""))
     }
 
