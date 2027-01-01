@@ -59,6 +59,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var level by remember { mutableStateOf(0f) }
     var liveStep by remember { mutableStateOf("") }
+    var bgTaskStep by remember { mutableStateOf("") }
     var speakerStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -422,7 +423,39 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
         LaunchedEffect(Unit) {
             while (true) {
                 kotlinx.coroutines.delay(500)
+                runCatching { com.kayai.assistant.ai.KayaScreenTaskState.restore(context) }
+                val snap = com.kayai.assistant.ai.KayaScreenTaskState.snapshot()
+                bgTaskStep = if (snap.status == "Running") {
+                    com.kayai.assistant.ai.KayaAgentNarration.step.value.ifBlank { snap.step }.ifBlank { snap.task }
+                } else ""
                 taskTick++
+            }
+        }
+        if (bgTaskStep.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colors.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Background task: ${bgTaskStep.take(70)}",
+                        color = colors.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        com.kayai.assistant.ai.KayaScreenTaskState.cancel()
+                        com.kayai.assistant.ai.KayaScreenTaskState.persist(context)
+                        com.kayai.assistant.ai.KayaAgentNarration.clear()
+                        bgTaskStep = ""
+                    }) { Text("Ruko", fontSize = 12.sp) }
+                }
             }
         }
         errorText?.let {

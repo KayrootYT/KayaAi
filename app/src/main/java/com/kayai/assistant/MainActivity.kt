@@ -255,7 +255,13 @@ private fun KayAiApp() {
     // Returning to Kaya stops only the background keep-alive/overlay service;
     // the in-app live session itself stays active without any gap.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        if (MayaOverlayService.isRunning) {
+        // If a background screen mission is still running, keep the overlay (and its
+        // active voice/screen session) alive so opening the app does not kill the task.
+        val taskRunning = runCatching {
+            com.kayai.assistant.ai.KayaScreenTaskState.restore(context)
+            com.kayai.assistant.ai.KayaScreenTaskState.snapshot().status == "Running"
+        }.getOrDefault(false)
+        if (MayaOverlayService.isRunning && !taskRunning) {
             runCatching { context.stopService(Intent(context, MayaOverlayService::class.java)) }
             MayaOverlayService.isRunning = false
         }

@@ -50,6 +50,7 @@ class MayaOverlayService : Service() {
     private var orbView: KayaOrbView? = null
     private var captionView: TextView? = null
     private var glow: GlowView? = null
+    private var edgeGlows: List<View> = emptyList()
     private var stopTarget: TextView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var tappedAt = 0L
@@ -425,11 +426,11 @@ class MayaOverlayService : Service() {
             runCatching { wm.addView(this, ep) }
         }
 
-        // Do not add a full-screen overlay window here. Even a FLAG_NOT_TOUCHABLE
-        // full-screen TYPE_APPLICATION_OVERLAY can swallow touches on Android 12+
-        // (and on several OEM ROMs), making every other app feel untouchable while
-        // Kaya is running. The orb itself already draws its own radial glow.
+        // Four thin, completely non-touchable edge strips form a continuous rotating
+        // glow ring around the display while Kaya runs in background, without adding
+        // a full-screen overlay that could swallow touches on Android 12+/OEM ROMs.
         glow = null
+        edgeGlows = installEdgeGlows(type, d)
 
         val orbSize = (62 * d).toInt()
         val orb = KayaOrbView(this, false).apply {
@@ -675,6 +676,8 @@ class MayaOverlayService : Service() {
         container?.let { runCatching { wm.removeView(it) } }
         glow?.let { runCatching { wm.removeView(it) } }
         stopTarget?.let { runCatching { wm.removeView(it) } }
+        edgeGlows.forEach { runCatching { wm.removeView(it) } }
+        edgeGlows = emptyList()
         container = null
         orbView = null
         captionView = null
@@ -788,6 +791,74 @@ class MayaOverlayService : Service() {
             if (state != OverlayState.IDLE || abs(wave) > 0.01f) {
                 postInvalidateOnAnimation()
             }
+        }
+    }
+
+    private fun installEdgeGlows(type: Int, d: Float): List<View> {
+        val thick = (14 * d).toInt()
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        return (0 until 4).map { edge ->
+            val view = EdgeGlowView(this, edge, thick)
+            val lp = when (edge) {
+                0 -> WindowManager.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, thick, type, flags, PixelFormat.TRANSLUCENT).apply {
+                    gravity = Gravity.TOP
+                }
+                1 -> WindowManager.LayoutParams(thick, android.view.ViewGroup.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
+                    gravity = Gravity.RIGHT
+                }
+                2 -> WindowManager.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, thick, type, flags, PixelFormat.TRANSLUCENT).apply {
+                    gravity = Gravity.BOTTOM
+                }
+                else -> WindowManager.LayoutParams(thick, android.view.ViewGroup.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
+                    gravity = Gravity.LEFT
+                }
+            }
+            runCatching { wm.addView(view, lp) }
+            view
+        }
+    }
+
+    /** Thin edge strip with a travelling coloured glow; four instances ring the screen. */
+    private class EdgeGlowView(
+        context: android.content.Context,
+        private val edge: Int,
+        private val thick: Int
+    ) : View(context) {
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+        override fun onDraw(canvas: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val now = SystemClock.uptimeMillis()
+            val progress = ((now / 5_200f) + edge * 0.25f) % 1f
+            val hue = (Color.HSVToColor(floatArrayOf((now / 55f + edge * 40f) % 360f, 0.78f, 1f)) and 0x00FFFFFF) or 0x99000000
+            // Constant soft rim on all four sides.
+            rimPaint.shader = LinearGradient(
+                0f, 0f, if (w > h) w else 0f, if (h > w) h else 0f,
+                intArrayOf(Color.TRANSPARENT, hue, Color.TRANSPARENT), null
+            )
+            canvas.drawRect(0f, 0f, w, h, rimPaint)
+            // Travelling comet completes one full lap around the four edges.
+            val cx: Float
+            val cy: Float
+            when (edge) {
+                0 -> { cx = progress * w; cy = 0f }
+                1 -> { cx = w; cy = progress * h }
+                2 -> { cx = (1f - progress) * w; cy = h }
+                else -> { cx = 0f; cy = (1f - progress) * h }
+            }
+            val rad = (thick * 12f).coerceAtLeast(140f)
+            glowPaint.shader = RadialGradient(
+                cx, cy, rad,
+                intArrayOf(Color.argb(220, 120, 225, 255), Color.argb(110, 155, 120, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
+            postInvalidateOnAnimation()
         }
     }
 

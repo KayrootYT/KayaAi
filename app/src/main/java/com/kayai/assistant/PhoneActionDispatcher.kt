@@ -113,11 +113,23 @@ internal object PhoneActionDispatcher {
                 .putExtra(AlarmClock.EXTRA_HOUR, hour)
                 .putExtra(AlarmClock.EXTRA_MINUTES, minute)
                 .putExtra(AlarmClock.EXTRA_MESSAGE, "Kaya Alarm")
-                .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }.isSuccess
         if (systemOk) {
+            // Some Clock apps still bring their UI forward despite EXTRA_SKIP_UI.
+            // Return to the previous screen so Kaya never "opens the phone and leaves it there".
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
+                if (pkg.contains("deskclock", true) || pkg.contains("clock", true)) {
+                    runCatching {
+                        com.kayai.assistant.KayAiAccessibilityService.instance?.runGlobalAction(
+                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+                        )
+                    }
+                }
+            }, 900L)
             return PhoneCommandResult(true, "$formatted ka alarm set kar diya hai!", true)
         }
         // Fallback: schedule a local exact reminder if the device's Clock app blocks ACTION_SET_ALARM.
@@ -157,6 +169,11 @@ internal object PhoneActionDispatcher {
         var clean = normalized
         listOf("hey kaya ", "ok kaya ", "hi kaya ", "kaya ", "zara ", "jara ", "please ", "bhai ", "yaar ")
             .forEach { prefix -> if (clean.startsWith(prefix)) clean = clean.removePrefix(prefix).trim() }
+
+        // Deterministic video-style food ordering director (screen-driven, no LLM per step).
+        if (com.kayai.assistant.ai.KayaTaskDirector.isFoodOrder(clean)) {
+            com.kayai.assistant.ai.KayaTaskDirector.runFoodOrder(context, clean)?.let { return it }
+        }
 
         // ---- Instant conversational self-check (no network/AI call) ----
         if (listOf("sun pa rahi ho", "sun rahi ho", "kya sun pa rahi", "can you hear me", "hello kaya", "namaste kaya").any { it in clean }) {

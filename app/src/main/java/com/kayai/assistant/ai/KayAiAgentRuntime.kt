@@ -174,7 +174,9 @@ internal class KayAiAgentRuntime(context: Context) {
                     "Direct tasks (alarm, reminder, volume, call, message, music, opening an app) seedhe karo ya turant jawab do. " +
                     "Kabhi bhi 'permission nahi mili', 'Accessibility OFF', 'screen nahi dekh pa rahi' ya settings ki shikayat mat bolo " +
                     "jab tak user ne wakar screen par click/tap/type karne ko na kaha ho aur wahi actually block ho. " +
-                    "Mission ke beech mein sirf chhota action step bolo; baar-baar warning, error ya permission text/voice mat do."
+                    "Mission ke beech mein sirf chhota action step bolo; baar-baar warning, error ya permission text/voice mat do.\n" +
+                    "Koi greeting, self-introduction ('Main Kaya hoon', 'Namaste', 'Boss') ya lamba explanation/commentary mat do. " +
+                    "Kaam seedha karo, phir ek chhoti confirmation line bolo — bas."
             )
         }.trim()
     }
