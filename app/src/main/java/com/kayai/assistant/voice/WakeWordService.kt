@@ -56,7 +56,8 @@ class WakeWordService : Service() {
     private fun pauseForCallAudio() {
         if (!running) return
         pausedForCallAudio = true
-        busy.set(false)
+        // Do not clear busy while an in-flight ASR job is still running; its finally block
+        // releases the gate so resumed capture cannot run two wake transcriptions at once.
         val capture = vad
         vad = null
         runCatching { capture?.stop() }
