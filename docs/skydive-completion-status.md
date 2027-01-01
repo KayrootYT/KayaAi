@@ -4,7 +4,7 @@ This tracker is evidence-based. A source file existing is not considered proof t
 
 ## Phase 1 — Local screen text recognition
 
-Status: implementation added; CI verification pending.
+Status: CI verified on branch; physical-device acceptance pending.
 
 - Added ML Kit Latin and Devanagari text recognizers.
 - Added local OCR matching for visible UI labels in English and Hindi.
@@ -12,6 +12,7 @@ Status: implementation added; CI verification pending.
 - Screenshot text is processed on-device. It is not uploaded by the local OCR path.
 - Gemini Vision remains an optional fallback for icon-only or canvas controls.
 - Added unit tests for Hindi/English label matching and normalization.
+- CI #625 passed: backend contract tests, Android unit tests, debug APK build, APK verification and artifact upload.
 - Sensitive-package blocking and existing final-action confirmation checks remain in the action path.
 
 Acceptance:
@@ -22,7 +23,7 @@ Acceptance:
 ## Remaining implementation and verification work
 
 1. **Voice platform integration:** evaluate Android VoiceInteractionService / RecognitionService role integration; preserve the current in-app and overlay voice paths. Add explicit user setup and fallback when the assistant role is unavailable.
-2. **Voice reliability:** add call-state pause/resume, native echo cancellation and streaming/turn detection where device APIs permit; verify interruption and audio routing on speaker/Bluetooth.
+2. **Voice reliability:** call/audio-mode monitoring and microphone pause/resume are implemented; CI #636 passed. Android API 31+ uses live AudioManager mode-change callbacks. API 28–30 currently get only an initial mode check, not live transition monitoring. Native echo cancellation and streaming/turn detection, plus speaker/Bluetooth routing, remain to be verified.
 3. **Screen perception:** validate OCR coordinate mapping against real screenshot dimensions, cutouts, navigation bars, rotation and density; add confidence/ambiguity rejection and post-tap verification. Add icon detection fallback only with explicit cloud-vision opt-in.
 4. **Notifications:** retain metadata-only default; add user-configured notification actions only after explicit notification access, per-app allowlist, redaction and confirmation rules.
 5. **Memory:** add semantic retrieval only when a local or user-configured embedding model is available; preserve review, edit, export and deletion controls.
@@ -55,7 +56,10 @@ A phase is complete only when source changes, relevant unit tests, CI build, and
 
 ## Phase 2 — notification privacy correctness
 
+- CI #627 passed: backend contract tests, Android unit tests, debug APK build, APK verification and artifact upload.
+
 - Corrected first-run onboarding copy: notification access records only app name, category, and timestamp. It does not read/store message bodies, OTPs, or images.
 - Existing `NotificationEventStore` remains metadata-only and user-granted notification-listener access remains optional.
 - Remaining notification work: opt-in, per-app/category controls; active notification interaction with explicit user intent; sensitive-content redaction if any future content preview is introduced; tests for removal, retention, and permission revocation.
-- Next voice reliability work: monitor call/audio mode changes and pause/resume microphone capture safely; the current shared session only checks telephony state when starting a session, so ongoing call transitions are not yet verified.
+- Phase 3 voice change: `KayaCallAudioMonitor` observes audio mode changes on API 31+; shared voice session and wake-word service pause microphone capture during ringing/in-call/communication modes and resume when normal mode returns. CI #636 passed. Starting a new shared session while a call is already active is rejected with a retry-after-call message.
+- Physical-device acceptance remains pending: incoming cellular call, active call, VoIP call, wake-word pause/resume, speaker/Bluetooth routing, and interruption behavior. CI success is not device-runtime proof.
