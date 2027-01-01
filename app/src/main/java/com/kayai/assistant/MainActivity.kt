@@ -208,7 +208,16 @@ private fun KayAiApp() {
     var liveVoiceOpen by rememberSaveable { mutableStateOf(false) }
     var apexAvatarOpen by rememberSaveable { mutableStateOf(false) }
     var weatherOpen by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { com.kayai.assistant.weather.WeatherRepository.scheduleBackgroundRefresh(context) }
+    LaunchedEffect(Unit) {
+        com.kayai.assistant.weather.WeatherRepository.scheduleBackgroundRefresh(context)
+        com.kayai.assistant.ai.KayaScreenTaskState.events.collect { event ->
+            if (event is com.kayai.assistant.ai.KayaScreenTaskState.TaskEvent.Completed ||
+                event is com.kayai.assistant.ai.KayaScreenTaskState.TaskEvent.Cancelled
+            ) {
+                runCatching { com.kayai.assistant.device.KayaScreenCapture.stop() }
+            }
+        }
+    }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
     LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 

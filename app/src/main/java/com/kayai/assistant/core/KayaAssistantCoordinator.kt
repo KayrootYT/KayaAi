@@ -27,6 +27,7 @@ internal object KayaAssistantCoordinator {
                 KayaScreenTaskState.cancel()
                 KayaScreenTaskState.persist(context)
                 KayaAgentNarration.clear()
+                runCatching { com.kayai.assistant.device.KayaScreenCapture.stop() }
                 Outcome.Handled(KayaIntentRouter.Intent.INTERRUPT, "Current task stop kar diya.")
             }
             is KayaIntentRouter.KayaCommand.Confirmation -> {

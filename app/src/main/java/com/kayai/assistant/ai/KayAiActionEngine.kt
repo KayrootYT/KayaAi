@@ -576,7 +576,7 @@ object KayAiActionEngine {
                         }
                         if (jpeg == null) {
                             completed = false
-                            notes += "Live screen frame nahi mila; Accessibility ON karo (Android 11+) ya screen sharing allow karo."
+                            notes += "Live screen frame nahi mila — active user-approved task / MediaProjection consent session chahiye (ya Accessibility screenshot ON karo)."
                         } else {
                             val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
                             if (key.isNullOrBlank()) {
@@ -784,6 +784,11 @@ object KayAiActionEngine {
             ) {
                 kotlinx.coroutines.delay(420L)
             }
+        }
+        if (finishTask || KayaScreenTaskState.cancelled) {
+            // Screen capture is session-scoped: release the consented projection
+            // as soon as the task ends or is cancelled.
+            runCatching { com.kayai.assistant.device.KayaScreenCapture.stop() }
         }
         if (finishTask) {
             KayaScreenTaskState.finish(completed && !KayaScreenTaskState.cancelled)

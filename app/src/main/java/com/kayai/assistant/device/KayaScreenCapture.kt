@@ -158,7 +158,14 @@ object KayaScreenCapture {
      * 1) Active MediaProjection virtual display, if running.
      * 2) Android 11+ AccessibilityService.takeScreenshot fallback (no extra prompt).
      */
+    /** True while the user's consented MediaProjection session is live. */
+    fun isSessionActive(): Boolean = synchronized(lock) { activeProjection != null }
+
     fun captureBestFrame(context: Context): ByteArray? {
+        // Session-scoped: only capture during an active user-approved task or an
+        // explicitly consented MediaProjection session (e.g. Agent Dashboard preview).
+        val taskActive = com.kayai.assistant.ai.KayaScreenTaskState.snapshot().isActive
+        if (!taskActive && !isSessionActive()) return null
         val svc = com.kayai.assistant.KayAiAccessibilityService.instance
         val pkg = svc?.currentPackageName.orEmpty()
         if (pkg.isNotBlank() && isSensitivePackage(pkg)) return null

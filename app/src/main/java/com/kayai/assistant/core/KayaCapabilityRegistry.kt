@@ -42,7 +42,11 @@ internal object KayaCapabilityRegistry {
             Status(Capability.SCREEN_AWARENESS, a11yEnabled && svc != null && (awarenessSwitch || agentSwitch),
                 if (a11yEnabled && svc != null) "Ready" else "Accessibility needed"),
             Status(Capability.SCREEN_CAPTURE, screenCapture,
-                if (screenCapture) "MediaProjection / Android 11+ screenshot" else "Requires Android 11+"),
+                when {
+                    com.kayai.assistant.device.KayaScreenCapture.isSessionActive() -> "Consent session active (stops with task)"
+                    screenCapture -> "Available on consent (MediaProjection / Android 11+ screenshot)"
+                    else -> "Requires Android 11+"
+                }),
             Status(Capability.LOCATION, location, if (location) "Location granted" else "Permission not granted"),
             Status(Capability.WEATHER, true, "Open-Meteo + IMD keyless"),
             Status(Capability.WAKE_WORD, mic && com.kayai.assistant.voice.WakeWordService.isActive,

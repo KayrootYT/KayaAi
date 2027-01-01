@@ -184,6 +184,15 @@ class MayaOverlayService : Service() {
                 if (step.isNotBlank()) voiceSession.speakProgress(step)
             }
         }
+        narrationScope.launch {
+            com.kayai.assistant.ai.KayaScreenTaskState.events.collect { event ->
+                if (event is com.kayai.assistant.ai.KayaScreenTaskState.TaskEvent.Completed ||
+                    event is com.kayai.assistant.ai.KayaScreenTaskState.TaskEvent.Cancelled
+                ) {
+                    runCatching { com.kayai.assistant.device.KayaScreenCapture.stop() }
+                }
+            }
+        }
         voiceSession.start()
         // Sticky: if the system kills the process, Android restarts the service and
         // the background listener comes back instead of vanishing silently.
