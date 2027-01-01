@@ -835,7 +835,7 @@ class MayaOverlayService : Service() {
             val h = height.toFloat()
             val now = SystemClock.uptimeMillis()
             val progress = ((now / 5_200f) + edge * 0.25f) % 1f
-            val hue = (Color.HSVToColor(floatArrayOf((now / 55f + edge * 40f) % 360f, 0.78f, 1f)) and 0x00FFFFFF) or 0x99000000
+            val hue = (Color.HSVToColor(floatArrayOf((now / 55f + edge * 40f) % 360f, 0.78f, 1f)) and 0x00FFFFFF) or 0x99000000.toInt()
             // Constant soft rim on all four sides.
             rimPaint.shader = LinearGradient(
                 0f, 0f, if (w > h) w else 0f, if (h > w) h else 0f,
