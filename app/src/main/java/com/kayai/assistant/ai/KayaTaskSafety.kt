@@ -35,7 +35,13 @@ object KayaTaskSafety {
 
     /** True when the user's own message explicitly approves the final payment/order/booking step. */
     fun hasExplicitFinalCommit(text: String): Boolean {
-        val q = text.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+        val q = text.lowercase(java.util.Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (q.isBlank()) return false
+        val negatives = setOf("no", "not", "dont", "don't", "nahi", "nahin", "mat", "cancel", "stop", "ruko")
+        if (q.split(' ').any { it in negatives }) return false
         val phrases = listOf(
             "pay now", "pay karo", "pay kar", "pay kar do", "payment karo", "payment kar do",
             "make payment", "proceed to pay", "place order", "place the order", "order place",
