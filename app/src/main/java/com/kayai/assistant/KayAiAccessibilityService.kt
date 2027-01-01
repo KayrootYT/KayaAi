@@ -248,6 +248,11 @@ class KayAiAccessibilityService : AccessibilityService() {
         }
         if (isSensitivePackage(pkg)) return "Sensitive app par tap blocked hai."
         val node = runCatching { findElementNode(root, element) }.getOrNull()
+        val nowRoot = activeRoot()
+        if (nowRoot == null || nowRoot.packageName?.toString().orEmpty() != pkg) {
+            invalidateScreenElements()
+            return "Screen badal gayi; action ruk gaya. Naya READ_SCREEN karo."
+        }
         if (node != null && clickNodeOrParent(node)) {
             return "Tapped #$id: ${element.labelPreview()}"
         }
@@ -449,6 +454,12 @@ class KayAiAccessibilityService : AccessibilityService() {
         // Always scan the visible tree too so an exact clickable icon/description beats a weak text match.
         walkVisibleNodes(root) { node -> consider(node) }
         val node = best ?: return false
+        // Abort if the foreground window changed while scanning the tree.
+        val current = activeRoot()
+        if (current == null || current.packageName?.toString().orEmpty() != root.packageName?.toString().orEmpty()) {
+            invalidateScreenElements()
+            return false
+        }
         return clickNodeOrParent(node)
     }
 

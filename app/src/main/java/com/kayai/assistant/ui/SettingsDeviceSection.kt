@@ -146,7 +146,7 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
                     )
                 }
                 Text(
-                    "Screen Agent ON hone par sabhi normal apps default allowed hain. Banking/UPI/finance apps hamesha blocked rehte hain; neeche se kisi app ko alag se block kar sakte ho.",
+                    "Screen Agent ON hone par sabhi normal apps default allowed hain. Banking/UPI/finance apps hamesha blocked rehte hain. Kaya sirf aapke shuru kiye hue task ke dauran screen elements padhti hai — screen record ya save nahi karti. Switch OFF ya neeche Android Accessibility Settings se kabhi band kar sakte ho.",
                     color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(horizontal = 10.dp)
                 )
