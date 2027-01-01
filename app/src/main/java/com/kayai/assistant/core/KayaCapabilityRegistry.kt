@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.KayAiAccessibilityService
 import com.kayai.assistant.device.KayaScreenCapture
-import com.kayai.assistant.voice.KayaLiveSessionState
+import com.kayai.assistant.KayaLiveSessionState
 import com.kayai.assistant.weather.WeatherLocationService
 
 /** Phase 1 Capability Registry: declares what is actually available on this device. */
