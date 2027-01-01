@@ -1150,5 +1150,17 @@ class KayAiAccessibilityService : AccessibilityService() {
         const val SCREEN_AWARE_PREFS = "kayai_overlay_prefs"
         const val KEY_SCREEN_AWARE = "screen_awareness_enabled"
         const val KEY_SCREEN_AGENT = "screen_agent_enabled"
+
+        /** True when Android Settings has KayaAi's Accessibility service enabled. */
+        fun isAccessibilityEnabled(context: Context): Boolean {
+            val cls = KayAiAccessibilityService::class.java.name
+            val enabled = runCatching {
+                android.provider.Settings.Secure.getString(
+                    context.contentResolver,
+                    android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                ).orEmpty()
+            }.getOrDefault("")
+            return enabled.split(':').any { it.substringAfter('/').equals(cls, ignoreCase = true) }
+        }
     }
 }

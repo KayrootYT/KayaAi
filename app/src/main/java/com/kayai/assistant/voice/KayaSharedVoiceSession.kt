@@ -130,6 +130,15 @@ class KayaSharedVoiceSession(
     /** Short throttled step narration during an autonomous screen mission. */
     fun speakProgress(text: String) {
         if (!active || released || text.isBlank()) return
+        // Never narrate permission/settings/warning/retry chatter mid-task; only
+        // real affirmative actions ("khol rahi hoon", "tap kar rahi hoon", ...).
+        val lower = text.lowercase()
+        if (listOf(
+                "permission", "accessibility", "blocked", "error", "fail", "wait",
+                "off hai", "nahi mila", "nahi hua", "nahi ho", "mat karo", "settings",
+                "soch rahi", "confirmation chahiye", "agla"
+            ).any { it in lower }
+        ) return
         val now = SystemClock.elapsedRealtime()
         if (now - lastProgressSpeechAt < 2_400L) return
         lastProgressSpeechAt = now

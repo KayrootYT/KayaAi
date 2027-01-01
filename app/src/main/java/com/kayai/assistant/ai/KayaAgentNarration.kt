@@ -16,7 +16,16 @@ object KayaAgentNarration {
 
     fun publish(text: String) {
         val clean = text.trim().take(100)
-        if (clean.isNotBlank()) _step.value = clean
+        if (clean.isBlank()) return
+        val lower = clean.lowercase()
+        // Permission/warning/error lines are not step narration; skip them so the
+        // overlay and voice never repeat "permission nahi mili" mid-action.
+        if (listOf(
+                "permission", "accessibility", "blocked", "error", "fail", "settings",
+                "off hai", "nahi mila", "nahi hua", "nahi ho paya"
+            ).any { it in lower }
+        ) return
+        _step.value = clean
     }
 
     fun clear() {

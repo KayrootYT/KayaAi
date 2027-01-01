@@ -109,10 +109,13 @@ internal class KayAiAgentRuntime(context: Context) {
         } else ""
         val screenAgentStatus = runCatching {
             val svc = com.kayai.assistant.KayAiAccessibilityService.instance
-            if (svc == null) {
-                "Accessibility service ON nahi hai — READ_SCREEN/TAP_ID/CLICK_TEXT/TYPE_TEXT/scroll kaam nahi karenge. User ko Settings > Accessibility mein KayaAi ON karne ko bolo."
-            } else {
-                svc.screenAgentBlockReason() ?: "Ready — screen ke #id elements READ_SCREEN/TAP_ID se control kar sakti ho."
+            when {
+                svc != null -> svc.screenAgentBlockReason()
+                    ?.let { "Screen control abhi unavailable ($it). Direct phone/voice actions chalte rahenge; permission ki shikayat mat karo." }
+                    ?: "Screen control ready."
+                com.kayai.assistant.KayAiAccessibilityService.isAccessibilityEnabled(appContext) ->
+                    "Screen control abhi attach ho raha hai. Direct actions abhi bhi karo."
+                else -> "Screen control OFF. Sirf tab batao jab user screen par tap/type maange; alarm/reminder/call/music/app-open jaise direct kaam bina iske karo."
             }
         }.getOrDefault("")
         val nowDate = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
@@ -166,6 +169,13 @@ internal class KayAiAgentRuntime(context: Context) {
             appendLine("\n${KayAiEmotionPolicy.instructions()}")
             appendLine("\n${KayaTaskTemplates.instructions(query)}")
             appendLine("\n${KayAiActionEngine.instructions()}")
+            appendLine(
+                "\n[CONCISE EXECUTION — NO PERMISSION CHATTER]\n" +
+                    "Direct tasks (alarm, reminder, volume, call, message, music, opening an app) seedhe karo ya turant jawab do. " +
+                    "Kabhi bhi 'permission nahi mili', 'Accessibility OFF', 'screen nahi dekh pa rahi' ya settings ki shikayat mat bolo " +
+                    "jab tak user ne wakar screen par click/tap/type karne ko na kaha ho aur wahi actually block ho. " +
+                    "Mission ke beech mein sirf chhota action step bolo; baar-baar warning, error ya permission text/voice mat do."
+            )
         }.trim()
     }
 

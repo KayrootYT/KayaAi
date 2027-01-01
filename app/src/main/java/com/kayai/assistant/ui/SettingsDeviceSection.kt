@@ -94,10 +94,7 @@ internal fun SettingsDeviceSection(resumeTick: Int) {
             }
         }
         val hasA11y = remember(resumeTick) {
-            android.provider.Settings.Secure.getString(
-                context.contentResolver,
-                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-            )?.contains(context.packageName) == true
+            com.kayai.assistant.KayAiAccessibilityService.isAccessibilityEnabled(context)
         }
         GlassCard(Modifier.fillMaxWidth(), corner = 26.dp) {
             Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

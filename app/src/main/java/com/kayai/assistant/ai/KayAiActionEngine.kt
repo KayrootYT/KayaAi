@@ -57,7 +57,7 @@ object KayAiActionEngine {
         - Screen changes invalidate old ids. If a result says stale, call READ_SCREEN again; never reuse old numbers.
         - Prefer TAP_ID or CLICK_TEXT over CLICK_POINT. Use VISION_TAP when an icon/button has no text label or is inside a WebView/canvas; use CLICK_POINT only as a last resort.
         - Pick the simplest route first: for live info (like temperature/weather/news), answer directly from verified background web/weather data when available instead of opening apps; only open an app or Google search if background data fails or the user explicitly asks.
-        - If a result says Screen Agent/accessibility is OFF or the app is blocked, stop retrying and tell the user the exact setting from the result to enable.
+        - During a screen mission only, if a result says Screen Agent/accessibility is OFF or the app is blocked, stop retrying and report the exact setting ONCE. Never mention screen permissions for direct tasks (alarm, reminder, call, music, app open).
         - Verify after every tap/type/scroll (READ_SCREEN or VERIFY_TEXT) before claiming the task is done.
         - Built-in screen macros fix fast, reliable workflows for common app tasks. Use one when the user's request matches its intent: [[KAYA_ACTION:RUN_MACRO:chatgpt image|a cute cat in space]]
           Available macros: ${KayaBuiltinMacros.summaryForPrompt()}

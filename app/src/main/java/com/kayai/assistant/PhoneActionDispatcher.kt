@@ -331,6 +331,13 @@ internal object PhoneActionDispatcher {
         if (alarmPair != null) {
             return setSystemOrFallbackAlarm(context, alarmPair.first, alarmPair.second)
         }
+        // Alarm requested without a time: handle directly instead of falling through
+        // to the LLM (which may invent screen-permission or settings complaints).
+        val alarmWord = listOf("alarm", "अलार्म").any { it in clean.lowercase() }
+        val listingAlarm = listOf("kholo", "khol do", "show", "dikhao", "list", "band", "off", "delete", "hatao", "सूची").any { it in clean.lowercase() }
+        if (alarmWord && !listingAlarm && !clean.contains(Regex("\\d"))) {
+            return PhoneCommandResult(true, "Kitne baje ka alarm set karun?", true)
+        }
 
         // Flashlight / Torch.
         if (clean in setOf("torch on", "torch on karo", "flashlight on", "flashlight on karo", "torch jala do", "torch jalao", "light on karo", "टॉर्च ऑन करो", "टॉर्च चालू करो", "टॉर्च जलाओ", "फ्लैशलाइट ऑन करो")) {
