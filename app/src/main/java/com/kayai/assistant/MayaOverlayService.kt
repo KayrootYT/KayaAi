@@ -25,6 +25,8 @@ import com.kayai.assistant.voice.KayaSharedVoiceSession
 import com.kayai.assistant.voice.KayaVoiceReply
 import com.kayai.assistant.voice.KayaVoiceState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
