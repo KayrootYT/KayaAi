@@ -12,6 +12,7 @@
 ## Phase 12 additions
 - `core/KayaActionRateLimiter`: max 30 device actions per minute (sliding window), enforced in `KayAiActionEngine.executeAll` so a misbehaving provider cannot spam taps/clicks.
 - Unit test for rate limiting and window recovery.
+- **Strict confirmation replies**: generic acknowledgements (`ok`, `theek hai`), politeness (`please`) and conversational fillers (`ji`, `aage`, `chalo`) cannot approve a pending consequential screen action; only explicit affirmative/action replies pass. Regression tests cover these ambiguous replies.
 
 ## Remaining manual checks (Phase 14)
 - Revoked-permission and service-shutdown injection on a real device, TalkBack coexistence, OEM background-mic restrictions.

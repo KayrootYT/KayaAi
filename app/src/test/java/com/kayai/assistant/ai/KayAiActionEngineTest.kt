@@ -191,11 +191,21 @@ class KayAiActionEngineTest {
         assertTrue(KayaTaskSafety.hasExplicitFinalCommit("haan pay kar do"))
         assertTrue(KayaTaskSafety.hasExplicitFinalCommit("place order karo"))
         assertFalse(KayaTaskSafety.hasExplicitFinalCommit("milk order karo"))
+        assertFalse(KayaTaskSafety.hasExplicitFinalCommit("don't place order"))
+        assertFalse(KayaTaskSafety.hasExplicitFinalCommit("pay mat karo"))
+        assertFalse(KayaTaskSafety.hasExplicitFinalCommit("do not pay now"))
 
         assertTrue(KayaTaskSafety.isExplicitConfirmation("haan"))
         assertTrue(KayaTaskSafety.isExplicitConfirmation("Yes, kar do"))
+        assertTrue(KayaTaskSafety.isExplicitConfirmation("bilkul"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation("nahi"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation("haan mat karo"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("ok"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("theek hai"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("please"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("ji"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("aage badho"))
+        assertFalse(KayaTaskSafety.isExplicitConfirmation("chalo"))
         assertFalse(KayaTaskSafety.isExplicitConfirmation(""))
     }
 
