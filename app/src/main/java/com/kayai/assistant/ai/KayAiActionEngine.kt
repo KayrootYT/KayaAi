@@ -286,7 +286,9 @@ object KayAiActionEngine {
                         val name = action.payload.substringBefore("|").trim()
                         val message = action.payload.substringAfter("|", "").trim()
                         if (name.isNotBlank() && message.isNotBlank()) {
-                            val msg = PhoneControl.ask(context, name, message, "WhatsApp", ::PhoneControl.sendWhatsApp)
+                            val msg = PhoneControl.ask(context, name, message, "WhatsApp") { ctx, num, txt ->
+                                PhoneControl.sendWhatsApp(ctx, num, txt)
+                            }
                             if (!msg.isNullOrBlank()) notes += msg
                         }
                     }
