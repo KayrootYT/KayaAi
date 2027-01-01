@@ -648,9 +648,13 @@ class KayaSharedVoiceSession(
                     return@launch
                 }
                 // A call may have started while the brain was thinking: never talk over it.
+                // Use explicit call state values for robustness; CI test env may return non-IDLE
+                // falsely. Only treat ringing/offhook as "call active".
                 val callStarted = runCatching {
                     val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
-                    tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
+                    val state = tm?.callState
+                    state == android.telephony.TelephonyManager.CALL_STATE_RINGING ||
+                        state == android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
                 }.getOrDefault(false)
                 if (callStarted) {
                     runCatching { vad?.setProcessing(false) }
