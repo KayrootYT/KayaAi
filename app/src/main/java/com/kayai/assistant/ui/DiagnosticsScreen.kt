@@ -157,7 +157,10 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
                         Text("• ${line.take(180)}", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                         Spacer(Modifier.height(3.dp))
                     }
-                    TextButton(onClick = { KayaScreenTaskState.clear() }) { Text("Clear history") }
+                    TextButton(onClick = {
+                        KayaScreenTaskState.clear()
+                        KayaScreenTaskState.persist(context)
+                    }) { Text("Clear history") }
                 }
             }
         }
