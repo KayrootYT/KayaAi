@@ -50,8 +50,7 @@ A phase is complete only when source changes, relevant unit tests, CI build, and
 
 - The first CI attempt ran 340 unit tests and exposed one failure in Devanagari punctuation/whitespace normalization.
 - Corrected the local OCR normalizer to preserve Unicode combining marks (`\\p{M}`), which are required for complete Devanagari text handling.
-- The correction is committed as `9cf31d2bb099cdfbd9c83cfe7fe1b6f8fcb2732d`.
-- A fresh CI run for this correction is still required before Phase 1 can be marked green.
+- The corrected normalizer was included in the Phase 1 implementation and verified by CI #625.
 
 
 ## Phase 2 — notification privacy correctness
@@ -60,6 +59,7 @@ A phase is complete only when source changes, relevant unit tests, CI build, and
 
 - Corrected first-run onboarding copy: notification access records only app name, category, and timestamp. It does not read/store message bodies, OTPs, or images.
 - Existing `NotificationEventStore` remains metadata-only and user-granted notification-listener access remains optional.
-- Remaining notification work: opt-in, per-app/category controls; active notification interaction with explicit user intent; sensitive-content redaction if any future content preview is introduced; tests for removal, retention, and permission revocation.
+- Added a separate metadata-tracking opt-in, OFF by default, plus per-category and per-app disable controls in the Phone Agent notification activity panel. The listener drops events when tracking, category, or app is disabled. The OS Notification Access grant remains separately user-controlled.
+- Remaining notification work: active notification interaction with explicit user intent; tests for toggle persistence, event removal/retention, and permission revocation. Notification bodies, OTPs, images and action payloads remain deliberately uncollected.
 - Phase 3 voice change: `KayaCallAudioMonitor` observes audio mode changes on API 31+; shared voice session and wake-word service pause microphone capture during ringing/in-call/communication modes and resume when normal mode returns. CI #636 passed. Starting a new shared session while a call is already active is rejected with a retry-after-call message.
 - Physical-device acceptance remains pending: incoming cellular call, active call, VoIP call, wake-word pause/resume, speaker/Bluetooth routing, and interruption behavior. CI success is not device-runtime proof.
