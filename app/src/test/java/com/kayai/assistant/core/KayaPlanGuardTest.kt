@@ -3,6 +3,7 @@ package com.kayai.assistant.core
 import com.kayai.assistant.ai.KayaScreenTaskState
 import com.kayai.assistant.ai.KayaTaskSafety
 import com.kayai.assistant.ai.KayaTaskTodoState
+import com.kayai.assistant.ai.KayaTodoItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
