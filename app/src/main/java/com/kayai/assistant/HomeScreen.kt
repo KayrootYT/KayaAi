@@ -31,6 +31,8 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Favorite
@@ -89,7 +91,8 @@ internal fun HomeScreen(
     onOpenVoiceStudio: (String) -> Unit = { openVoice() },
     onOpenMemory: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onOpenApexAvatar: () -> Unit = {}
+    onOpenApexAvatar: () -> Unit = {},
+    onOpenWeather: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -326,6 +329,25 @@ internal fun HomeScreen(
                 icon = Icons.Outlined.Favorite,
                 colors = listOf(Color(0xFFFF8A8A), Color(0xFFFFB05C)),
                 onClick = onOpenMemory,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KayaFeatureTile(
+                title = "Indian Weather",
+                subtitle = "Live mausam, AQI aur IMD alerts",
+                icon = Icons.Outlined.WbSunny,
+                colors = listOf(Color(0xFF35C8FF), Color(0xFF8B7BFF)),
+                onClick = onOpenWeather,
+                modifier = Modifier.weight(1f)
+            )
+            KayaFeatureTile(
+                title = "City Weather",
+                subtitle = "Forecast, baarish aur 7 din",
+                icon = Icons.Outlined.Cloud,
+                colors = listOf(Color(0xFF4CE3B2), Color(0xFF2FA8C9)),
+                onClick = onOpenWeather,
                 modifier = Modifier.weight(1f)
             )
         }

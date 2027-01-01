@@ -19,6 +19,7 @@ class KayaBootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             runCatching { ReminderScheduler.rescheduleAll(context) }
         }
+        runCatching { com.kayai.assistant.weather.WeatherRepository.scheduleBackgroundRefresh(context) }
         val voiceState = context.getSharedPreferences("kayai_voice_state", Context.MODE_PRIVATE)
         if (!voiceState.getBoolean("enabled", false)) return
         if (android.os.Build.VERSION.SDK_INT >= 34) {

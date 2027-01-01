@@ -207,6 +207,8 @@ private fun KayAiApp() {
     var voiceStudioTab by rememberSaveable { mutableStateOf("overview") }
     var liveVoiceOpen by rememberSaveable { mutableStateOf(false) }
     var apexAvatarOpen by rememberSaveable { mutableStateOf(false) }
+    var weatherOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { com.kayai.assistant.weather.WeatherRepository.scheduleBackgroundRefresh(context) }
     LaunchedEffect(WakeSignal.requested) { if (WakeSignal.requested) { destination = Destination.VOICE; liveVoiceOpen = true } }
     LaunchedEffect(Unit) { com.kayai.assistant.voice.KayaWhisperModelManager.get(context).ensureAutoLoad() }
 
@@ -270,13 +272,21 @@ private fun KayAiApp() {
     KayaTheme(mode = themeMode, blurEnabled = blurEnabled, motionEnabled = motionEnabled) {
         val rootPage = when {
             !onboardingCompleted -> "onboarding"
+            weatherOpen -> "weather"
             apexAvatarOpen -> "apex"
             else -> "main"
         }
+        BackHandler(enabled = weatherOpen) { weatherOpen = false }
         AnimatedContent(
             targetState = rootPage,
             transitionSpec = {
-                if (targetState == "apex") {
+                if (targetState == "weather") {
+                    (slideInHorizontally(animationSpec = com.kayai.assistant.ui.IosNavSpec) { it / 4 } + fadeIn(tween(240))) togetherWith
+                        (fadeOut(tween(180)))
+                } else if (initialState == "weather") {
+                    (fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(animationSpec = tween(220)) { it / 4 } + fadeOut(tween(180)))
+                } else if (targetState == "apex") {
                     (slideInVertically(animationSpec = com.kayai.assistant.ui.IosNavSpec) { it / 5 } + fadeIn(tween(260))) togetherWith
                         (fadeOut(tween(180)))
                 } else if (initialState == "apex") {
@@ -294,6 +304,8 @@ private fun KayAiApp() {
                     KayAiFirstRunTutorial { onboardingCompleted = true }
                 }
             }
+        } else if (page == "weather") {
+            com.kayai.assistant.ui.WeatherScreen(onBack = { weatherOpen = false })
         } else if (page == "apex") {
             KayaApexAvatarScreen(
                 onBack = { apexAvatarOpen = false },
@@ -344,7 +356,8 @@ private fun KayAiApp() {
                                 },
                                 onOpenMemory = { liveVoiceOpen = false; destination = Destination.MEMORY },
                                 onOpenSettings = { liveVoiceOpen = false; destination = Destination.SETTINGS },
-                                onOpenApexAvatar = { liveVoiceOpen = false; apexAvatarOpen = true }
+                                onOpenApexAvatar = { liveVoiceOpen = false; apexAvatarOpen = true },
+                                onOpenWeather = { weatherOpen = true }
                             )
                             Destination.VOICE -> Crossfade(
                                 targetState = liveVoiceOpen,

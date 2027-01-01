@@ -89,6 +89,29 @@ object FeatureAiService {
         val requestHistory = (refTurns + priorHistory + GeminiTurn("user", cleanInput)).takeLast(16)
         val startedAt = System.currentTimeMillis()
         val plan = KayAiAgentPlanner.plan(cleanInput)
+        // Direct keyless Indian weather path: answers verified live questions without
+        // requiring an LLM API key or inventing data. Explicit "open weather app" requests
+        // still go through the normal agent/app path.
+        val explicitAppRequest = listOf("weather app", "mausam app", "app khol", "app mein", "browser", "google").any {
+            cleanInput.lowercase().contains(it)
+        }
+        if (!explicitAppRequest && KayaSmartRouter.isWeatherQuery(cleanInput)) {
+            onProgress("Weather check kar rahi hoon…")
+            val directWeather = com.kayai.assistant.weather.WeatherVoice.answer(appContext, cleanInput)
+            if (directWeather.isNotBlank()) {
+                if (persistToChatStore) {
+                    val now = System.currentTimeMillis()
+                    chatStore.append(StoredMessage(now, cleanInput, true, now))
+                    chatStore.append(StoredMessage(now + 1, directWeather, false, now + 1))
+                }
+                return KayaConversationReply(
+                    text = directWeather,
+                    style = KayAiSpeechStyle.NEUTRAL,
+                    plan = plan,
+                    durationMs = System.currentTimeMillis() - startedAt,
+                )
+            }
+        }
         // A fresh request starts a fresh checklist; an in-flight task or explicit
         // "continue/next" request keeps the existing plan for the agent loop.
         runCatching {

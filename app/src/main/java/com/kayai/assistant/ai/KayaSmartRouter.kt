@@ -165,7 +165,9 @@ object KayaSmartRouter {
         return listOf(
             "temperature", "temp ", "temp?", "taapman", "तापमान", "weather", "mausam", "मौसम",
             "forecast", "baarish", "barish", "barsaat", "बारिश", "rain today", "rain tomorrow",
-            "will it rain", "humidity", "garmi kitni", "thand kitni", "kitna degree", "degree hai"
+            "will it rain", "humidity", "garmi kitni", "thand kitni", "kitna degree", "degree hai",
+            "aqi", "air quality", "pollution", "प्रदूषण", "bahar jaana", "baahar jaana", "ghar se bahar",
+            "chhatri", "umbrella", "7 din", "agale din", "warning", "alert"
         ).any { q.contains(it) } || q.trim() == "temp"
     }
 
@@ -207,6 +209,10 @@ object KayaSmartRouter {
      * Never invents data; returns empty string on any failure or missing location.
      */
     suspend fun fetchLiveWeatherSummary(context: Context, query: String): String = withContext(Dispatchers.IO) {
+        // Keyless Indian Weather System (Open-Meteo + IMD) answers directly.
+        com.kayai.assistant.weather.WeatherVoice.answer(context, query).also {
+            if (it.isNotBlank()) return@withContext it
+        }
         val started = System.currentTimeMillis()
         try {
             val city = extractCity(query)
