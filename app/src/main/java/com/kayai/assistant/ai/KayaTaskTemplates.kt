@@ -2,7 +2,7 @@ package com.kayai.assistant.ai
 
 /** Pure templates for the two most common general device workflows. */
 object KayaTaskTemplates {
-    enum class Kind { SHOPPING, TRIP, GENERIC }
+    enum class Kind { FOOD_ORDER, SHOPPING, TRIP, GENERIC }
 
     data class ShoppingPlan(
         val item: String,
@@ -25,6 +25,7 @@ object KayaTaskTemplates {
     fun kind(request: String): Kind {
         val q = request.lowercase()
         return when {
+            listOf("pizza", "domino", "dominos", "swiggy", "zomato", "burger", "food order", "khana order", "khana mang", "pizza order", "order food", "magar", "mangwana").any { it in q } -> Kind.FOOD_ORDER
             listOf("shop", "shopping", "buy", "purchase", "find", "search", "compare", "product", "order", "खरीद").any { it in q } -> Kind.SHOPPING
             listOf("trip", "travel", "vacation", "hotel", "flight", "itinerary", "यात्रा", "ट्रिप", "टूर").any { it in q } -> Kind.TRIP
             else -> Kind.GENERIC
@@ -59,6 +60,15 @@ object KayaTaskTemplates {
             "Missing details (ask only if needed before searching): ${fields.joinToString(", ")}."
         }
         return when (kind(request)) {
+            Kind.FOOD_ORDER -> """
+                Use Autonomous Food Ordering Workflow (like a voice assistant operating the phone):
+                1. OPEN_APP the requested restaurant app; if unavailable, BROWSER_SEARCH "<brand> near me" then open it.
+                2. Let location/app load; handle location prompt by selecting the saved/current address with TAP_ID/CLICK_TEXT. Never type OTP, CVV or password.
+                3. READ_SCREEN, find the requested dish and size (e.g. Regular), TAP_ID / CLICK_TEXT, then add to cart.
+                4. READ_SCREEN again, verify items + total, select saved delivery address and free delivery option if offered.
+                5. Show the final total and ask for explicit confirmation before any 'Place Order' / 'Pay' button. Never tap final payment/order commit without explicit user approval.
+                Keep the user informed with short Hinglish progress lines between steps.
+            """.trimIndent()
             Kind.SHOPPING -> """
                 Use Shopping Workflow: ask for item, quantity, budget, preferred brand/variant/size/color, and delivery area only if missing.
                 ${missingLine(missingShopping(request))}

@@ -42,6 +42,7 @@ class KayAiAccessibilityService : AccessibilityService() {
     @Volatile private var screenElements: List<ScreenElement> = emptyList()
     @Volatile private var screenGeneration: Int = 0
     @Volatile private var screenStale: Boolean = true
+    private var lastContentInvalidateMs: Long = 0L
     @Volatile var currentPackageName: String = ""
         private set
     @Volatile var currentClassName: String = ""
@@ -121,6 +122,18 @@ class KayAiAccessibilityService : AccessibilityService() {
                 event.className?.toString()?.takeIf { it.isNotBlank() }?.let { currentClassName = it }
                 // Any real window change invalidates old element ids; the agent must re-read.
                 if (!screenStale || screenElements.isNotEmpty()) invalidateScreenElements()
+            }
+        } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            // Compose/fragment transitions inside the same activity do not fire a window
+            // state change. Debounced content invalidation keeps #N handles fresh.
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastContentInvalidateMs > 450L) {
+                val pkg = event.packageName?.toString().orEmpty()
+                if (!isOwnOrSystemPackage(pkg) && !pkg.contains("inputmethod", ignoreCase = true)) {
+                    lastContentInvalidateMs = now
+                    screenGeneration++
+                    invalidateScreenElements()
+                }
             }
         }
     }
@@ -1121,14 +1134,16 @@ class KayAiAccessibilityService : AccessibilityService() {
         com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg)
 
     private fun looksSensitive(value: String): Boolean =
-        Regex("""\b(?:\d[ -]?){4,}\b""").containsMatchIn(value) ||
-            listOf("otp", "pin", "password", "cvv", "passcode", "पासवर्ड", "ओटीपी", "पिन").any {
+        // Block long card/phone-like numbers and secret words, but allow short
+        // house/building numbers and prices needed for address/menu selection.
+        Regex("""\b(?:\d[ -]?){10,}\b""").containsMatchIn(value) ||
+            listOf("otp", "password", "cvv", "passcode", "पासवर्ड", "ओटीपी").any {
                 value.contains(it, ignoreCase = true)
             }
 
     private fun redactSensitive(value: String): String =
-        value.replace(Regex("""\b(?:\d[ -]?){4,}\b"""), "[number hidden]")
-            .replace(Regex("""\b(?:otp|one[- ]time password|cvv|pin|password)\b""", RegexOption.IGNORE_CASE), "[secret hidden]")
+        value.replace(Regex("""\b(?:\d[ -]?){10,}\b"""), "[number hidden]")
+            .replace(Regex("""\b(?:otp|one[- ]time password|cvv|password)\b""", RegexOption.IGNORE_CASE), "[secret hidden]")
 
     companion object {
         @Volatile var instance: KayAiAccessibilityService? = null

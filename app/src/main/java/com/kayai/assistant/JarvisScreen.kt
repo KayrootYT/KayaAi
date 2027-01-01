@@ -58,16 +58,26 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     var errorText by remember { mutableStateOf<String?>(null) }
     var activeEmotion by remember { mutableStateOf(KayAiEmotion.NEUTRAL) }
     var level by remember { mutableStateOf(0f) }
+    var liveStep by remember { mutableStateOf("") }
     var speakerStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         com.kayai.assistant.ai.KayaScreenTaskState.restore(context)
+    }
+    LaunchedEffect(Unit) {
+        com.kayai.assistant.ai.KayaAgentNarration.step.collect { step ->
+            if (step.isNotBlank()) {
+                liveStep = step
+                KayaLiveSessionState.session?.speakProgress(step)
+            }
+        }
     }
     val session = remember {
         KayaSharedVoiceSession(
             context = context,
             onState = { newState ->
                 state = newState
+                if (newState == KayaVoiceState.IDLE) liveStep = ""
                 if (newState != KayaVoiceState.ERROR) errorText = null
                 KayaLiveSessionState.inAppLive = when (newState) {
                     KayaVoiceState.LISTENING,
@@ -116,7 +126,15 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                     KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
                 } else {
                     val result = try {
-                        FeatureAiService.converse(context, command, persistToChatStore = true)
+                        FeatureAiService.converse(
+                            context,
+                            command,
+                            persistToChatStore = true,
+                            onProgress = { step ->
+                                liveStep = step
+                                com.kayai.assistant.ai.KayaAgentNarration.publish(step)
+                            }
+                        )
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Throwable) {
@@ -389,6 +407,16 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             active = state == KayaVoiceState.LISTENING || state == KayaVoiceState.SPEAKING
         )
         Text(statusLabel, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (state == KayaVoiceState.THINKING && liveStep.isNotBlank()) {
+            Text(
+                liveStep.take(90),
+                color = colors.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
         speakerStatus?.let { Text(it, color = muted, fontSize = 10.sp, maxLines = 1) }
         var taskTick by remember { mutableIntStateOf(0) }
         LaunchedEffect(Unit) {

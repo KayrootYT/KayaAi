@@ -180,6 +180,7 @@ object KayAiActionEngine {
                 break
             }
             KayaScreenTaskState.update(index + 1, actions.size, "${action.type}: ${action.payload.take(90)}")
+            KayaAgentNarration.publish(KayaAgentNarration.describe(action.type, action.payload))
             KayaScreenTaskState.persist(context)
             com.kayai.assistant.device.KayaScreenAgentPolicy.record(context, userRequest, "Running", "${index + 1}/${actions.size}: ${action.type}")
             if (!isAuthorizedByUser(action, authorizationText)) {
@@ -773,6 +774,15 @@ object KayAiActionEngine {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 notes += "Action fail hua: ${failure.message?.take(160) ?: "unknown error"}"
                 completed = false
+            }
+            // Let the app's UI settle before the next read/tap; avoids burning mission
+            // cycles on intermediate screens during multi-step app navigation.
+            if (action.type in setOf(
+                    "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "VISION_TAP",
+                    "SCROLL", "SWIPE", "TYPE_TEXT", "PRESS_ENTER", "GLOBAL_ACTION", "LONG_PRESS"
+                )
+            ) {
+                kotlinx.coroutines.delay(420L)
             }
         }
         if (finishTask) {

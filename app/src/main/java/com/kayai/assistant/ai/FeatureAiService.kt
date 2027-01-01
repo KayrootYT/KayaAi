@@ -310,7 +310,7 @@ object FeatureAiService {
                 missionCycle++
                 coroutineContext.ensureActive()
                 val screenSnapshot = runCatching {
-                    com.kayai.assistant.KayAiAccessibilityService.instance?.readScreenElements(1_500).orEmpty()
+                    com.kayai.assistant.KayAiAccessibilityService.instance?.readScreenElements(2_200).orEmpty()
                 }.getOrDefault("")
                 val missionPrompt = buildMissionPrompt(
                     userRequest = cleanInput,
@@ -319,7 +319,7 @@ object FeatureAiService {
                     extraContext = webContextForMission,
                     lastReplyWasProgressOnly = lastModelText.isNotBlank() && KayaPersonaTracker.isProgressOnly(lastModelText),
                 )
-                onProgress("Agli screen step chal rahi hoon…")
+                onProgress(KayaAgentNarration.step.value.ifBlank { "Agli screen step chal rahi hoon…" })
                 val stepRaw = try {
                     generateMissionStep(appContext, cleanInput, missionPrompt, activeSkill, missionBrainContext)
                 } catch (cancelled: CancellationException) {
@@ -624,7 +624,7 @@ object FeatureAiService {
             appendLine()
             if (screenSnapshot.isNotBlank()) {
                 appendLine("Current fresh screen (element #ids valid only for this snapshot):")
-                appendLine(screenSnapshot.take(1_600))
+                appendLine(screenSnapshot.take(2_200))
             } else {
                 appendLine("Current screen: (not read yet — call [[KAYA_ACTION:READ_SCREEN:current]] if you need to see it)")
             }
@@ -775,6 +775,6 @@ object FeatureAiService {
     private const val MAX_PROGRESS_RETRIES = 2
     private const val PROGRESS_RETRY_BUDGET_MS = 30_000L
     private const val FALLBACK_BUDGET_MS = 25_000L
-    private const val MISSION_BUDGET_MS = 120_000L
-    private const val CONVERSE_TIMEOUT_MS = 180_000L
+    private const val MISSION_BUDGET_MS = 240_000L
+    private const val CONVERSE_TIMEOUT_MS = 260_000L
 }

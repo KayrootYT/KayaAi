@@ -40,6 +40,9 @@ class MayaOverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
     private var session: KayaSharedVoiceSession? = null
+    private val narrationScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate
+    )
     private val wakeGate = KayaOverlayWakeGate(autoArmMs = 15_000L, confirmArmMs = 25_000L)
     private var container: LinearLayout? = null
     private var orbView: KayaOrbView? = null
@@ -173,6 +176,11 @@ class MayaOverlayService : Service() {
             responder = { command -> respond(command) },
         )
         session = voiceSession
+        narrationScope.launch {
+            com.kayai.assistant.ai.KayaAgentNarration.step.collect { step ->
+                if (step.isNotBlank()) voiceSession.speakProgress(step)
+            }
+        }
         voiceSession.start()
         // Sticky: if the system kills the process, Android restarts the service and
         // the background listener comes back instead of vanishing silently.
@@ -216,7 +224,12 @@ class MayaOverlayService : Service() {
             return KayaVoiceReply(action.message, trace = "Phone action", speak = action.speakReply)
         }
         val result = try {
-            FeatureAiService.converse(this, clean, persistToChatStore = true)
+            FeatureAiService.converse(
+                this,
+                clean,
+                persistToChatStore = true,
+                onProgress = { step -> com.kayai.assistant.ai.KayaAgentNarration.publish(step) }
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -289,7 +302,9 @@ class MayaOverlayService : Service() {
         }
         val text = when {
             task.needsConfirmation && task.verification.isNotBlank() -> "Approve dabao: ${task.verification.take(80)}"
-            activeTask -> "${task.status}: ${task.task.take(60)}" + if (task.step.isNotBlank()) " • ${task.step.take(30)}" else ""
+            activeTask -> com.kayai.assistant.ai.KayaAgentNarration.step.value.ifBlank {
+                "${task.status}: ${task.task.take(60)}" + if (task.step.isNotBlank()) " • ${task.step.take(30)}" else ""
+            }
             else -> lastReplyPreview.take(60).ifBlank { "\"Hey Kaya\" bolo ya orb tap karo" }
         }
         val key = "$title|$text|${task.needsConfirmation}"
@@ -618,8 +633,11 @@ class MayaOverlayService : Service() {
                     val activeTodo = com.kayai.assistant.ai.KayaTaskTodoState.snapshot()
                         .firstOrNull { it.status == com.kayai.assistant.ai.KayaTaskTodoState.IN_PROGRESS }
                         ?.content
+                    val narration = com.kayai.assistant.ai.KayaAgentNarration.step.value
                     val text = if (task.needsConfirmation && task.verification.isNotBlank()) {
                         "Approve dabao: ${task.verification.take(45)}"
+                    } else if (narration.isNotBlank()) {
+                        narration.take(90)
                     } else "${task.status}: ${(activeTodo ?: task.task).take(45)}"
                     if (task.needsConfirmation) {
                         showCaption(text, keepOpen = true)
@@ -643,6 +661,8 @@ class MayaOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        narrationScope.cancel()
+        com.kayai.assistant.ai.KayaAgentNarration.clear()
         isRunning = false
         isContinuation = false
         main.removeCallbacksAndMessages(null)

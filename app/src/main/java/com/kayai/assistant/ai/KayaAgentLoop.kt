@@ -4,9 +4,9 @@ import java.util.Locale
 
 /** Bounded replanning loop limits for on-device screen tasks. */
 object KayaAgentLoop {
-    const val MAX_CYCLES = 8
+    const val MAX_CYCLES = 18
     const val MAX_ACTIONS_PER_CYCLE = 12
-    const val MAX_TASK_MS = 10 * 60 * 1000L
+    const val MAX_TASK_MS = 4 * 60 * 1000L
 
     /** Recognize explicit stop phrases in English, Hindi, and Hinglish without substring matches. */
     fun isInterruptCommand(command: String): Boolean {

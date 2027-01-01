@@ -125,6 +125,20 @@ class KayaSharedVoiceSession(
         }
     }
 
+    @Volatile private var lastProgressSpeechAt = 0L
+
+    /** Short throttled step narration during an autonomous screen mission. */
+    fun speakProgress(text: String) {
+        if (!active || released || text.isBlank()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastProgressSpeechAt < 2_400L) return
+        lastProgressSpeechAt = now
+        runCatching {
+            tts.stop()
+            tts.speak(text.take(90), KayAiSpeechStyle.NEUTRAL, finished = {}, failed = {})
+        }
+    }
+
     fun isActive(): Boolean = active
 
     fun state(): KayaVoiceState = core.state()
@@ -561,6 +575,9 @@ class KayaSharedVoiceSession(
                 // for the AI provider. Return directly to listening without speaking
                 // another response or invoking phone actions/tools.
                 if (com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand(command)) {
+                    runCatching { com.kayai.assistant.ai.KayaScreenTaskState.cancel() }
+                    runCatching { com.kayai.assistant.ai.KayaScreenTaskState.persist(app) }
+                    com.kayai.assistant.ai.KayaAgentNarration.clear()
                     runCatching { vad?.setProcessing(false) }
                     core.interrupt()
                     val listenTurn = core.listenAfterInterrupt()
@@ -756,6 +773,6 @@ class KayaSharedVoiceSession(
         private const val RELISTEN_DELAY_MS = 140L
         private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
-        private const val COMMAND_TIMEOUT_MS = 90_000L
+        private const val COMMAND_TIMEOUT_MS = 260_000L
     }
 }
