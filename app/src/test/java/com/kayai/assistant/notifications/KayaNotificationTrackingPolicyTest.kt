@@ -6,46 +6,27 @@ import org.junit.Test
 
 class KayaNotificationTrackingPolicyTest {
     @Test
-    fun globalTrackingIsRequiredEvenWhenFiltersAreEnabled() {
-        assertFalse(
-            KayaNotificationTrackingPolicy.shouldRecord(
-                monitoringEnabled = false,
-                categoryEnabled = true,
-                appEnabled = true,
-            )
-        )
+    fun globalTrackingIsRequiredEvenWhenOtherGatesAreEnabled() {
+        assertFalse(KayaNotificationTrackingPolicy.shouldRecord(false, true, true, true))
+    }
+
+    @Test
+    fun notificationAccessIsRequired() {
+        assertFalse(KayaNotificationTrackingPolicy.shouldRecord(true, false, true, true))
     }
 
     @Test
     fun disabledCategoryBlocksRecording() {
-        assertFalse(
-            KayaNotificationTrackingPolicy.shouldRecord(
-                monitoringEnabled = true,
-                categoryEnabled = false,
-                appEnabled = true,
-            )
-        )
+        assertFalse(KayaNotificationTrackingPolicy.shouldRecord(true, true, false, true))
     }
 
     @Test
     fun disabledAppBlocksRecording() {
-        assertFalse(
-            KayaNotificationTrackingPolicy.shouldRecord(
-                monitoringEnabled = true,
-                categoryEnabled = true,
-                appEnabled = false,
-            )
-        )
+        assertFalse(KayaNotificationTrackingPolicy.shouldRecord(true, true, true, false))
     }
 
     @Test
-    fun recordingRequiresAllThreeGates() {
-        assertTrue(
-            KayaNotificationTrackingPolicy.shouldRecord(
-                monitoringEnabled = true,
-                categoryEnabled = true,
-                appEnabled = true,
-            )
-        )
+    fun recordingRequiresAllFourGates() {
+        assertTrue(KayaNotificationTrackingPolicy.shouldRecord(true, true, true, true))
     }
 }

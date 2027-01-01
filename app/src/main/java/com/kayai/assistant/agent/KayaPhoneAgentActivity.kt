@@ -225,7 +225,14 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit, resumeTick: Int) {
                             refresh++
                         }, enabled = recentNotifications.isNotEmpty()) { Text("Clear") }
                     }
+                    val notificationAccessEnabled = NotificationEventStore.isAccessEnabled(context)
                     Text("Privacy: Kaya sirf app name, category aur time dikhati hai. Notification ka message, OTP ya image store nahi hota.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (notificationAccessEnabled) "Notification Access enabled • metadata tracking can run when opted in."
+                        else "Notification Access revoked/off • tracking is paused. Existing history is retained until you clear it.",
+                        fontSize = 11.sp,
+                        color = if (notificationAccessEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text("Notification activity tracking", fontWeight = FontWeight.SemiBold)
@@ -233,6 +240,7 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit, resumeTick: Int) {
                         }
                         Switch(
                             checked = NotificationEventStore.isMonitoringEnabled(context),
+                            enabled = notificationAccessEnabled || NotificationEventStore.isMonitoringEnabled(context),
                             onCheckedChange = {
                                 NotificationEventStore.setMonitoringEnabled(context, it)
                                 refresh++
