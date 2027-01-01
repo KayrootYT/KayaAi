@@ -51,3 +51,11 @@ A phase is complete only when source changes, relevant unit tests, CI build, and
 - Corrected the local OCR normalizer to preserve Unicode combining marks (`\\p{M}`), which are required for complete Devanagari text handling.
 - The correction is committed as `9cf31d2bb099cdfbd9c83cfe7fe1b6f8fcb2732d`.
 - A fresh CI run for this correction is still required before Phase 1 can be marked green.
+
+
+## Phase 2 — notification privacy correctness
+
+- Corrected first-run onboarding copy: notification access records only app name, category, and timestamp. It does not read/store message bodies, OTPs, or images.
+- Existing `NotificationEventStore` remains metadata-only and user-granted notification-listener access remains optional.
+- Remaining notification work: opt-in, per-app/category controls; active notification interaction with explicit user intent; sensitive-content redaction if any future content preview is introduced; tests for removal, retention, and permission revocation.
+- Next voice reliability work: monitor call/audio mode changes and pause/resume microphone capture safely; the current shared session only checks telephony state when starting a session, so ongoing call transitions are not yet verified.
