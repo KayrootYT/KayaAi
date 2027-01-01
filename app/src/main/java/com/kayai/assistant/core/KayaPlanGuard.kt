@@ -83,6 +83,7 @@ internal object KayaPlanGuard {
         val q = text.lowercase(Locale.ROOT)
         return when {
             "read_screen" in q || "screen" in q && "read" in q -> "READ_SCREEN"
+            "add" in q || "cart" in q || "select" in q || "choose" in q || "chuno" in q -> "CLICK_TEXT"
             "search" in q || "dhoondh" in q -> "BROWSER_SEARCH"
             "open" in q || "khol" in q -> "OPEN_APP"
             "type" in q || "likho" in q || "likh" in q -> "TYPE_TEXT"
