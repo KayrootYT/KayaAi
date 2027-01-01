@@ -110,7 +110,8 @@ internal object WeatherVoice {
     internal fun extractCityName(query: String): String? {
         val patterns = listOf(
             Regex("""(?:weather|mausam|temperature|temp|forecast|aqi|baarish|rain)\s+(?:in|at|of|for|mein|me|ka|ki)\s+([A-Za-z][A-Za-z\s]{1,28})""", RegexOption.IGNORE_CASE),
-            Regex("""^([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:ka|ki|mein|me|weather|mausam|temperature|forecast)\b""", RegexOption.IGNORE_CASE),
+            Regex("""^([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:ka|ki|mein|me|weather|mausam|temperature|forecast|baarish|rain)\b""", RegexOption.IGNORE_CASE),
+            Regex("""\b(?:kal|aaj|tomorrow|today)\s+([A-Za-z][A-Za-z\s]{1,24}?)\s+(?:mein|me|ka|ki)\b""", RegexOption.IGNORE_CASE),
         )
         val stop = setOf("aaj", "kal", "agale", "next", "today", "tomorrow", "area", "mere", "mera", "kaisa", "hogi", "hai", "batao", "bataiye")
         for (regex in patterns) {
@@ -119,7 +120,7 @@ internal object WeatherVoice {
             if (match.length >= 2) return match
         }
         // Common Indian city shortcuts like "Delhi ka weather"
-        val known = listOf("delhi", "mumbai", "bengaluru", "bangalore", "hyderabad", "chennai", "kolkata", "pune", "jaipur", "lucknow", "ahmedabad", "kochi", "chandigarh", "patna", "bhopal", "indore", "nagpur", "surat", "guwahati", "dehradun", "shimla", "srinagar")
-        return known.firstOrNull { Regex("""\b$it\b""", RegexOption.IGNORE_CASE).containsMatchIn(query) }
+        val known = listOf("Delhi", "Mumbai", "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Jaipur", "Lucknow", "Ahmedabad", "Kochi", "Chandigarh", "Patna", "Bhopal", "Indore", "Nagpur", "Surat", "Guwahati", "Dehradun", "Shimla", "Srinagar")
+        return known.firstOrNull { Regex("""\b${Regex.escape(it)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(query) }
     }
 }
