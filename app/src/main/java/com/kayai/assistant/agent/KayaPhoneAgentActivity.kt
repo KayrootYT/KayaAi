@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
@@ -225,6 +226,47 @@ private fun KayaPhoneAgentScreen(onBack: () -> Unit, resumeTick: Int) {
                         }, enabled = recentNotifications.isNotEmpty()) { Text("Clear") }
                     }
                     Text("Privacy: Kaya sirf app name, category aur time dikhati hai. Notification ka message, OTP ya image store nahi hota.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Notification activity tracking", fontWeight = FontWeight.SemiBold)
+                            Text("OFF by default. ON karne par sirf metadata save hoga.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = NotificationEventStore.isMonitoringEnabled(context),
+                            onCheckedChange = {
+                                NotificationEventStore.setMonitoringEnabled(context, it)
+                                refresh++
+                            }
+                        )
+                    }
+                    Text("Category filters", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    listOf("call", "message", "email", "alarm", "event", "notification").forEach { category ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(category.replaceFirstChar { it.uppercase() }, fontSize = 12.sp)
+                            Switch(
+                                checked = NotificationEventStore.isCategoryEnabled(context, category),
+                                onCheckedChange = {
+                                    NotificationEventStore.setCategoryEnabled(context, category, it)
+                                    refresh++
+                                }
+                            )
+                        }
+                    }
+                    if (recentNotifications.isNotEmpty()) {
+                        Text("App filters", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        recentNotifications.distinctBy { it.packageName }.forEach { event ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(event.appLabel, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                Switch(
+                                    checked = NotificationEventStore.isAppEnabled(context, event.packageName),
+                                    onCheckedChange = {
+                                        NotificationEventStore.setAppEnabled(context, event.packageName, it)
+                                        refresh++
+                                    }
+                                )
+                            }
+                        }
+                    }
                     if (recentNotifications.isEmpty()) {
                         Text("Abhi koi notification metadata nahi hai. Notification Access enable karke baad mein Refresh karo.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
