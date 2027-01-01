@@ -839,7 +839,7 @@ class MayaOverlayService : Service() {
             // Constant soft rim on all four sides.
             rimPaint.shader = LinearGradient(
                 0f, 0f, if (w > h) w else 0f, if (h > w) h else 0f,
-                intArrayOf(Color.TRANSPARENT, hue, Color.TRANSPARENT), null
+                intArrayOf(Color.TRANSPARENT, hue, Color.TRANSPARENT), null, Shader.TileMode.CLAMP
             )
             canvas.drawRect(0f, 0f, w, h, rimPaint)
             // Travelling comet completes one full lap around the four edges.
