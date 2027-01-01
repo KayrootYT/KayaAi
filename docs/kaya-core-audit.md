@@ -28,6 +28,12 @@ Baseline: `main` @ `f4da43e` · CI `53074194331` (313 unit tests, Python API con
 - `ai/KayaScreenTaskState` — extended authoritative persisted task state: task ID, creation time, bounded redacted audit trail, `StateFlow<TaskStatus>` and `SharedFlow<TaskEvent>`.
 - `ui/DiagnosticsScreen` — capability status, task state, Stop control and redacted action history.
 
+## Phase 2 — two-way voice hardening
+- `KayaAgentLoop.isStandaloneInterrupt` / `isInterruptCommand`: low-latency standalone barge-in words (`bas`, `बस`, `ruk`, `ruko`, `stop`, `thahar`, `hold on`) without misclassifying "bas batao …".
+- `KayaOwnTtsEngine.requestFocus`: real `AudioFocusRequest` loss listener stops TTS immediately when a call/navigation/media app takes focus.
+- `KayaSharedVoiceSession`: call-state guard prevents opening the microphone or speaking over an active phone call (at start and after THINKING).
+- Existing `KayAiLiveAudioVad` + echo-gated `interruptForNewSpeech` + `onTtsFinished → startListening` provide the continuous IDLE → LISTENING → THINKING → SPEAKING → LISTENING loop.
+
 ## Known limitations / next phases
 - Wake-word on-device detection accuracy and battery impact require real-device measurement (Phase 3).
 - Local on-device OCR is not bundled; cloud vision requires a saved Gemini key (Phase 4).

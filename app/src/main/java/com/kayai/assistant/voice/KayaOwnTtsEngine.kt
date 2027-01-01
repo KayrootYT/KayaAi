@@ -318,7 +318,15 @@ class KayaOwnTtsEngine(context: Context) {
             .setAudioAttributes(audioAttributes)
             .setAcceptsDelayedFocusGain(false)
             .setWillPauseWhenDucked(false)
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener { focus ->
+                // Another app (call, navigation, media) took focus: stop speaking promptly
+                // instead of talking over it or getting stuck in SPEAKING state.
+                if (focus != AudioManager.AUDIOFOCUS_GAIN &&
+                    focus != AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                ) {
+                    stop()
+                }
+            }
             .build()
         runCatching { manager.requestAudioFocus(request) }
         synchronized(lock) {

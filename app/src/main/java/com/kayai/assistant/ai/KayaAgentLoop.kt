@@ -9,10 +9,17 @@ object KayaAgentLoop {
     const val MAX_TASK_MS = 4 * 60 * 1000L
 
     /** Recognize explicit stop phrases in English, Hindi, and Hinglish without substring matches. */
+    /** Short standalone barge-in words; matched only when the whole utterance is the command. */
+    private val STANDALONE_INTERRUPTS = setOf(
+        "bas", "baas", "बस", "ruk", "रुक", "thahar", "ठहर", "hold on", "wait"
+    )
+
     fun isInterruptCommand(command: String): Boolean {
         val q = command.lowercase(Locale.ROOT).trim()
+        if (q in STANDALONE_INTERRUPTS) return true
         val phrases = listOf(
-            "stop", "ruko", "ruk ja", "ruk jao", "रुको", "रुक जाओ", "रुक जा",
+            "stop", "ruko", "ruk ja", "ruk jao",
+            "रुको", "रुक जाओ", "रुक जा",
             "cancel", "cancel kar", "cancel karo", "band karo", "band kar do",
             "बंद करो", "बंद कर दो", "रोक दो", "काट दो", "interrupt"
         )

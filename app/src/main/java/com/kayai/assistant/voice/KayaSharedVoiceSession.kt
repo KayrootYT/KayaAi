@@ -175,6 +175,15 @@ class KayaSharedVoiceSession(
             failSession("Microphone permission chahiye.")
             return false
         }
+        // Never open the microphone or speak over an active phone call.
+        val inCall = runCatching {
+            val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+            tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
+        }.getOrDefault(false)
+        if (inCall) {
+            failSession("Phone call chal raha hai — Kaya mic abhi band rahegi.")
+            return false
+        }
         active = true
         core.clearError()
         startingJob?.cancel()
@@ -633,6 +642,17 @@ class KayaSharedVoiceSession(
                 val voicePrefs = app.getSharedPreferences(KayaOwnTtsEngine.VOICE_PREFS, Context.MODE_PRIVATE)
                 val selectedBackend = KayaOwnTtsEngine.resolveBackend(voicePrefs)
                 if (!KayaOwnTtsEngine.isBackendEnabled(voicePrefs, selectedBackend)) {
+                    runCatching { vad?.setProcessing(false) }
+                    core.finishSpeaking(turn)
+                    onState(KayaVoiceState.IDLE)
+                    return@launch
+                }
+                // A call may have started while the brain was thinking: never talk over it.
+                val callStarted = runCatching {
+                    val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+                    tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
+                }.getOrDefault(false)
+                if (callStarted) {
                     runCatching { vad?.setProcessing(false) }
                     core.finishSpeaking(turn)
                     onState(KayaVoiceState.IDLE)

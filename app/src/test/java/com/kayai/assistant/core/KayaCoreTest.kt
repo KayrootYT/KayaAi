@@ -59,6 +59,29 @@ class KayaCoreTest {
     }
 
     @Test
+    fun phase2BargeInPhrasesAreRecognised() {
+        assertTrue(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("Bas"))
+        assertTrue(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("बस"))
+        assertTrue(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("Ruko"))
+        assertTrue(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("stop"))
+        assertFalse(com.kayai.assistant.ai.KayaAgentLoop.isInterruptCommand("bas batao aaj mausam kaisa hai"))
+    }
+
+    @Test
+    fun stateFlowPublishesAuthoritativeSnapshots() {
+        KayaScreenTaskState.clear()
+        KayaScreenTaskState.startTask("voice turn", 2)
+        assertEquals("Running", KayaScreenTaskState.state.value.status)
+        assertTrue(KayaScreenTaskState.state.value.taskId.isNotBlank())
+        KayaScreenTaskState.update(1, 2, "STEP_1")
+        assertEquals(1, KayaScreenTaskState.state.value.stepIndex)
+        assertEquals("STEP_1", KayaScreenTaskState.state.value.step)
+        KayaScreenTaskState.finish(true)
+        assertEquals("Complete", KayaScreenTaskState.state.value.status)
+        KayaScreenTaskState.clear()
+    }
+
+    @Test
     fun auditTrailIsBounded() {
         KayaScreenTaskState.clear()
         KayaScreenTaskState.startTask("bounded audit", 1)
