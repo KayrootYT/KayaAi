@@ -8,6 +8,14 @@ import org.junit.Test
 
 class KayaVoiceSessionCoreTest {
     @Test
+    fun callAudioModesPauseMicrophoneForCellularVoipAndRinging() {
+        assertTrue(KayaCallAudioMonitor.isCallAudioMode(android.media.AudioManager.MODE_IN_CALL))
+        assertTrue(KayaCallAudioMonitor.isCallAudioMode(android.media.AudioManager.MODE_IN_COMMUNICATION))
+        assertTrue(KayaCallAudioMonitor.isCallAudioMode(android.media.AudioManager.MODE_RINGTONE))
+        assertFalse(KayaCallAudioMonitor.isCallAudioMode(android.media.AudioManager.MODE_NORMAL))
+    }
+
+    @Test
     fun fullTurnFollowsExplicitStateMachine() {
         val core = KayaVoiceSessionCore()
         assertEquals(KayaVoiceState.IDLE, core.state())
