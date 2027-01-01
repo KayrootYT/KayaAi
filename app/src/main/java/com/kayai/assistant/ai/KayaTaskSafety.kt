@@ -36,6 +36,7 @@ object KayaTaskSafety {
     /** True when the user's own message explicitly approves the final payment/order/booking step. */
     fun hasExplicitFinalCommit(text: String): Boolean {
         val q = text.lowercase(java.util.Locale.ROOT)
+            .replace("don't", "dont")
             .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
