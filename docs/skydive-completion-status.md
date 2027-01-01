@@ -64,3 +64,16 @@ A phase is complete only when source changes, relevant unit tests, CI build, and
 - Remaining notification work: active notification interaction with explicit user intent; tests for toggle persistence, event removal/retention, and permission revocation. Notification bodies, OTPs, images and action payloads remain deliberately uncollected.
 - Phase 3 voice change: `KayaCallAudioMonitor` observes audio mode changes on API 31+; shared voice session and wake-word service pause microphone capture during ringing/in-call/communication modes and resume when normal mode returns. CI #636 passed. Starting a new shared session while a call is already active is rejected with a retry-after-call message.
 - Physical-device acceptance remains pending: incoming cellular call, active call, VoIP call, wake-word pause/resume, speaker/Bluetooth routing, and interruption behavior. CI success is not device-runtime proof.
+
+
+## Phase 6 — notification reliability
+
+Status: implementation and automated test coverage added; CI and physical-device validation pending.
+
+- Notification recording now requires all four gates: explicit tracking opt-in, currently enabled Android Notification Access, enabled category, and enabled app.
+- Revoking Notification Access blocks new event writes even if the in-app opt-in remains enabled. Existing metadata history is retained and can still be cleared by the user.
+- The Phone Agent notification panel displays the live Notification Access state and explains that collection is paused after access is revoked. The master switch can always be turned OFF; enabling requires Notification Access.
+- Preference writes for the opt-in and app/category filters now use synchronous commits so a completed UI action is durably stored before the UI reports the new state.
+- Added Robolectric tests for preference persistence, permission revocation, metadata-only storage, clear behavior, seven-day expiry, and the 50-event cap.
+- Notification payloads, message bodies, OTPs, images and action payloads remain uncollected.
+- Still requires a physical Android 16 permission-revocation/re-grant test; automated Robolectric coverage does not prove OEM Settings behavior.
