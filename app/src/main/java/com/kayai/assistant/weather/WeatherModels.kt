@@ -14,7 +14,7 @@ data class WeatherLocation(
     val source: String = "manual", // gps | manual | favourite
 ) {
     val displayName: String get() = listOf(name, district.takeIf { it.isNotBlank() && !it.equals(name, true) }, state.ifBlank { admin1 })
-        .distinctBy { it.lowercase() }.joinToString(", ").ifBlank { "Current location" }
+        .filterNotNull().distinctBy { it.lowercase() }.joinToString(", ").ifBlank { "Current location" }
 }
 
 data class CurrentWeather(

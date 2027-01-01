@@ -102,6 +102,7 @@ internal fun WeatherIcon(kind: String, modifier: Modifier = Modifier) {
                 }
             }
             "fog" -> {
+                val drift = (phase - 0.5f) * size.width * 0.12f
                 drawCircle(Color(0xFFC7D4E8).copy(alpha = 0.45f), c * 0.45f, Offset(c, c * 0.75f))
                 for (i in 0 until 3) {
                     val y = c * (0.95f + i * 0.32f)
@@ -320,8 +321,8 @@ internal fun WeatherDetailCards(bundle: WeatherBundle) {
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WeatherStat("Wind", fmt(c?.windSpeedKmh, 1, " km/h"), Icons.Outlined.Wind, Modifier.weight(1f))
-        WeatherStat("Gusts", fmt(c?.windGustsKmh, 1, " km/h"), Icons.Outlined.Wind, Modifier.weight(1f))
+        WeatherStat("Wind", fmt(c?.windSpeedKmh, 1, " km/h"), Icons.Outlined.Air, Modifier.weight(1f))
+        WeatherStat("Gusts", fmt(c?.windGustsKmh, 1, " km/h"), Icons.Outlined.Air, Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -63,7 +63,10 @@ internal object WeatherLocationService {
         val thread = HandlerThread("KayaWeatherFix").apply { start() }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
-                synchronized(this) { if (best == null || location.accuracy < best.accuracy) best = location }
+                synchronized(this) {
+                    val currentBest = best
+                    if (currentBest == null || location.accuracy < currentBest.accuracy) best = location
+                }
                 latch.countDown()
             }
             @Deprecated("Deprecated in Java")
