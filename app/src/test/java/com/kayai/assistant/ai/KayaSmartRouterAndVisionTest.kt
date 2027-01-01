@@ -26,6 +26,19 @@ class KayaSmartRouterAndVisionTest {
     }
 
     @Test
+    fun localOcrMatchIsLanguageAwareAndRejectsUnrelatedLabels() {
+        assertEquals(100, KayaLocalScreenOcr.matchScore("Search", "SEARCH"))
+        assertEquals(85, KayaLocalScreenOcr.matchScore("खोज", "खोज बटन"))
+        assertEquals(0, KayaLocalScreenOcr.matchScore("Send message", "Cancel"))
+    }
+
+    @Test
+    fun localOcrNormalizesPunctuationAndWhitespace() {
+        assertEquals("send message", KayaLocalScreenOcr.normalize("  Send   Message! "))
+        assertEquals("खोज बटन", KayaLocalScreenOcr.normalize("खोज-बटन"))
+    }
+
+    @Test
     fun parsesVisionElementMatchAndRejectsLowConfidenceOrOutOfBounds() {
         val ok = KayaVisionClient.parseElementMatch(
             """```json
