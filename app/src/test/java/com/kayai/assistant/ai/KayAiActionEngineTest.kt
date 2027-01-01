@@ -122,8 +122,8 @@ class KayAiActionEngineTest {
     fun agentLoopHasHardCycleAndTimeBounds() {
         val start = 1_000L
         assertTrue(KayaAgentLoop.shouldContinue(1, start, start + 1_000L, false))
-        assertTrue(!KayaAgentLoop.shouldContinue(8, start, start + 1_000L, false))
-        assertTrue(!KayaAgentLoop.shouldContinue(1, start, start + 10 * 60 * 1000L + 1L, false))
+        assertTrue(!KayaAgentLoop.shouldContinue(KayaAgentLoop.MAX_CYCLES, start, start + 1_000L, false))
+        assertTrue(!KayaAgentLoop.shouldContinue(1, start, start + KayaAgentLoop.MAX_TASK_MS + 1L, false))
         assertTrue(!KayaAgentLoop.shouldContinue(1, start, start + 1_000L, true))
     }
 
