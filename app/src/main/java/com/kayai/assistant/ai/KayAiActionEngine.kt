@@ -201,6 +201,13 @@ object KayAiActionEngine {
                 KayaScreenTaskState.persist(context)
                 continue
             }
+            // Phase 12 action rate limit: bound total device actions per minute.
+            if (!com.kayai.assistant.core.KayaActionRateLimiter.allow()) {
+                completed = false
+                notes += "Action rate limit (30/min) hit — task rok kar user se advice maango."
+                KayaScreenTaskState.recordAudit("Action rate limit reached")
+                break
+            }
             // Phase 6 idempotency: never repeat a consequential committed action
             // (send/call/order/alarm) inside the same task due to a retry or replan.
             if (com.kayai.assistant.core.KayaPlanGuard.isConsequential(action.type)) {
