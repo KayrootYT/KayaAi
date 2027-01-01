@@ -109,7 +109,7 @@ object KayaScreenTaskState {
      */
     @Synchronized fun markCommitted(signature: String): Boolean {
         if (signature.isBlank() || signature in committedSignatures) return false
-        committedSignatures = (committedSignatures + signature).takeLast(12).toSet()
+        committedSignatures = (committedSignatures + signature).toList().takeLast(12).toSet()
         return true
     }
 
