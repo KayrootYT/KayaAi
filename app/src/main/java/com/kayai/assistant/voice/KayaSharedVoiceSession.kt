@@ -820,6 +820,10 @@ class KayaSharedVoiceSession(
 
     private fun failSession(message: String?) {
         active = false
+        callAudioMonitor?.close()
+        callAudioMonitor = null
+        callAudioPaused = false
+        captureConfigurationReady = false
         KayaVoiceAmplitude.publish(0f)
         KayaLiveSessionState.micLevel = 0f
         startingJob?.cancel()
