@@ -108,19 +108,28 @@ internal object WeatherVoice {
 
     /** Extracts a city name from common Hindi/Hinglish/English weather phrasings. */
     internal fun extractCityName(query: String): String? {
+        // Common Indian city shortcuts like "Delhi ka weather"
+        val known = listOf("Delhi", "Mumbai", "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Jaipur", "Lucknow", "Ahmedabad", "Kochi", "Chandigarh", "Patna", "Bhopal", "Indore", "Nagpur", "Surat", "Guwahati", "Dehradun", "Shimla", "Srinagar")
+        val canonical = known.firstOrNull { Regex("""\b${Regex.escape(it)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(query) }
+        if (canonical != null) return canonical
+        // Title-case any other extracted city so lowercase-normalised callers stay readable.
+        return firstPatternCity(query)?.split(' ')?.joinToString(" ") { word ->
+            word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+        }
+    }
+
+    private fun firstPatternCity(query: String): String? {
+        val stop = setOf("aaj", "kal", "agale", "next", "today", "tomorrow", "area", "mere", "mera", "kaisa", "hogi", "hai", "batao", "bataiye")
         val patterns = listOf(
             Regex("""(?:weather|mausam|temperature|temp|forecast|aqi|baarish|rain)\s+(?:in|at|of|for|mein|me|ka|ki)\s+([A-Za-z][A-Za-z\s]{1,28})""", RegexOption.IGNORE_CASE),
             Regex("""^([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:ka|ki|mein|me|weather|mausam|temperature|forecast|baarish|rain)\b""", RegexOption.IGNORE_CASE),
             Regex("""\b(?:kal|aaj|tomorrow|today)\s+([A-Za-z][A-Za-z\s]{1,24}?)\s+(?:mein|me|ka|ki)\b""", RegexOption.IGNORE_CASE),
         )
-        val stop = setOf("aaj", "kal", "agale", "next", "today", "tomorrow", "area", "mere", "mera", "kaisa", "hogi", "hai", "batao", "bataiye")
         for (regex in patterns) {
             val match = regex.find(query)?.groupValues?.get(1)?.trim().orEmpty()
                 .split(Regex("\\s+")).takeWhile { it.lowercase() !in stop }.joinToString(" ").trim()
             if (match.length >= 2) return match
         }
-        // Common Indian city shortcuts like "Delhi ka weather"
-        val known = listOf("Delhi", "Mumbai", "Bengaluru", "Bangalore", "Hyderabad", "Chennai", "Kolkata", "Pune", "Jaipur", "Lucknow", "Ahmedabad", "Kochi", "Chandigarh", "Patna", "Bhopal", "Indore", "Nagpur", "Surat", "Guwahati", "Dehradun", "Shimla", "Srinagar")
-        return known.firstOrNull { Regex("""\b${Regex.escape(it)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(query) }
+        return null
     }
 }
