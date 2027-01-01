@@ -395,6 +395,16 @@ private fun DrawScope.drawApexScene(
     }
 
     // ------------------------------------------------------------------
+    // 3D tilt: subtle rotation based on gaze drag for "depth" feel.
+    // Map gaze (-1..1) to a tilt angle (-15..15 degrees) for per-axis rotation.
+    val tiltX = gazeX * 15f
+    val tiltY = -gazeY * 15f
+    // Animated spin: slow continuous rotation for "alive" feel.
+    val spinAngle = frac(t / 20f) * twoPi
+    val cosT = cos(spinAngle)
+    val sinT = sin(spinAngle)
+
+    // ------------------------------------------------------------------
     // Transparent canvas: let the app's scenic background show through.
     // The avatar body below renders its own depth and glow.
     drawCircle(
@@ -937,6 +947,42 @@ private fun DrawScope.drawApexScene(
                 center = Offset(x, y),
             )
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 3D shadow beneath the avatar – gives a grounding sense of depth.
+    // ------------------------------------------------------------------
+    val shadowAlpha = (0.12f + 0.08f * energy).coerceIn(0f, 0.3f)
+    if (shadowAlpha > 0.02f) {
+        val shadowX = cx - unit * 0.15f
+        val shadowW = unit * 1.3f
+        val shadowH = unit * 0.25f
+        val shadowPath = Path().apply {
+            moveTo(shadowX, baseY)
+            cubicTo(
+                shadowX + shadowW * 0.25f, baseY + shadowH * 0.3f,
+                shadowX + shadowW * 0.75f, baseY + shadowH * 0.3f,
+                shadowX + shadowW, baseY + shadowH
+            )
+            lineTo(shadowX + shadowW, baseY + shadowH + unit * 0.05f)
+            cubicTo(
+                shadowX + shadowW * 0.75f, baseY + shadowH + unit * 0.1f,
+                shadowX + shadowW * 0.25f, baseY + shadowH + unit * 0.1f,
+                shadowX, baseY + shadowH + unit * 0.05f
+            )
+            close()
+        }
+        drawPath(
+            path = shadowPath,
+            brush = Brush.linearGradient(
+                listOf(
+                    Color(0x0A000000).copy(alpha = shadowAlpha),
+                    Color(0x00000000).copy(alpha = 0f),
+                ),
+                start = xy(0f, 0f),
+                end = xy(shadowW, shadowH),
+            ),
+        )
     }
 
     // ------------------------------------------------------------------

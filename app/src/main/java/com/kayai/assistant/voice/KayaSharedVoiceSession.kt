@@ -875,5 +875,11 @@ class KayaSharedVoiceSession(
         private const val LISTENING_TIMEOUT_MS = 60_000L
         private const val CLOUD_STT_TIMEOUT_MS = 45_000L
         private const val COMMAND_TIMEOUT_MS = 260_000L
+
+        /** When true, the microphone stays active across app switch / background.
+         *  Activities should set this in onTrimMemory / onLowMemory / onStop so the
+         *  shared session does not die when the user leaves the app. */
+        @Volatile
+        var keepsVoiceAliveAcrossAppSwitch = false
     }
 }
