@@ -95,6 +95,49 @@ class KayaSharedVoiceSession(
     private var pendingManual: Pair<String, String?>? = null
 
     private var listeningTimeoutRunnable: Runnable? = null
+    private var callAudioMonitor: KayaCallAudioMonitor? = null
+    @Volatile private var callAudioPaused = false
+    @Volatile private var captureConfigurationReady = false
+
+    private fun ensureCallAudioMonitor(): Boolean {
+        if (callAudioMonitor != null) return callAudioMonitor?.isCallAudioBusy != true
+        val monitor = KayaCallAudioMonitor(app) { busy ->
+            if (!active || released) return@KayaCallAudioMonitor
+            if (busy) pauseForCallAudio() else resumeAfterCallAudio()
+        }
+        callAudioMonitor = monitor
+        val busy = monitor.start()
+        if (busy) {
+            monitor.close()
+            callAudioMonitor = null
+        }
+        return !busy
+    }
+
+    private fun pauseForCallAudio() {
+        if (!active || released || callAudioPaused) return
+        callAudioPaused = true
+        cancelListeningTimeout()
+        main.removeCallbacks(relistenRunnable)
+        activeJob?.cancel()
+        activeJob = null
+        transcriptionJob?.cancel()
+        transcriptionJob = null
+        tts.stop()
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
+        core.stop()
+        KayaVoiceAmplitude.publish(0f)
+        KayaLiveSessionState.micLevel = 0f
+        onState(KayaVoiceState.IDLE)
+    }
+
+    private fun resumeAfterCallAudio() {
+        if (!active || released || !callAudioPaused) return
+        callAudioPaused = false
+        if (captureConfigurationReady && vad == null) beginCapture(activeModel)
+    }
 
     private fun armListeningTimeout(turn: KayaVoiceTurn?) {
         listeningTimeoutRunnable?.let { main.removeCallbacks(it) }
@@ -160,6 +203,7 @@ class KayaSharedVoiceSession(
     fun start(): Boolean {
         if (released) return false
         if (active) {
+            if (callAudioPaused) return true
             // Capture is running but the turn timed out to IDLE: open a fresh listening turn.
             if (core.state() == KayaVoiceState.IDLE || core.state() == KayaVoiceState.ERROR) {
                 core.clearError()
@@ -180,10 +224,24 @@ class KayaSharedVoiceSession(
             val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
             tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
         }.getOrDefault(false)
+        // Observe live call/audio-mode changes without requesting READ_PHONE_STATE.
+        if (!ensureCallAudioMonitor()) {
+            failSession("Phone call ya voice call chal rahi hai — Kaya mic call khatam hone par resume hogi.")
+            return false
+        }
+        // Retain the legacy telephony check as an additional initial guard.
+        val inCall = runCatching {
+            val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+            tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
+        }.getOrDefault(false)
         if (inCall) {
+            callAudioMonitor?.close()
+            callAudioMonitor = null
             failSession("Phone call chal raha hai — Kaya mic abhi band rahegi.")
             return false
         }
+        captureConfigurationReady = false
+        callAudioPaused = false
         active = true
         core.clearError()
         startingJob?.cancel()
@@ -289,6 +347,12 @@ class KayaSharedVoiceSession(
     private fun beginCapture(model: KayaAcousticModel?) {
         if (!active || released) return
         activeModel = model
+        captureConfigurationReady = true
+        if (callAudioMonitor?.isCallAudioBusy == true) {
+            callAudioPaused = true
+            return
+        }
+        callAudioPaused = false
         val capture = KayAiLiveAudioVad(
             context = app,
             onState = {},
@@ -724,6 +788,10 @@ class KayaSharedVoiceSession(
     fun stop() {
         if (released) return
         active = false
+        callAudioMonitor?.close()
+        callAudioMonitor = null
+        callAudioPaused = false
+        captureConfigurationReady = false
         KayaVoiceAmplitude.publish(0f)
         KayaLiveSessionState.micLevel = 0f
         startingJob?.cancel()
