@@ -102,8 +102,9 @@ class KayaSharedVoiceSession(
     private fun ensureCallAudioMonitor(): Boolean {
         if (callAudioMonitor != null) return callAudioMonitor?.isCallAudioBusy != true
         val monitor = KayaCallAudioMonitor(app) { busy ->
-            if (!active || released) return@KayaCallAudioMonitor
-            if (busy) pauseForCallAudio() else resumeAfterCallAudio()
+            if (active && !released) {
+                if (busy) pauseForCallAudio() else resumeAfterCallAudio()
+            }
         }
         callAudioMonitor = monitor
         val busy = monitor.start()
@@ -219,11 +220,6 @@ class KayaSharedVoiceSession(
             failSession("Microphone permission chahiye.")
             return false
         }
-        // Never open the microphone or speak over an active phone call.
-        val inCall = runCatching {
-            val tm = app.getSystemService(Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
-            tm?.callState != android.telephony.TelephonyManager.CALL_STATE_IDLE
-        }.getOrDefault(false)
         // Observe live call/audio-mode changes without requesting READ_PHONE_STATE.
         if (!ensureCallAudioMonitor()) {
             failSession("Phone call ya voice call chal rahi hai — Kaya mic call khatam hone par resume hogi.")
