@@ -66,7 +66,7 @@ object KayaLocalScreenOcr {
 
     internal fun normalize(value: String): String =
         value.lowercase(Locale.ROOT)
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}]+"), " ")
             .trim()
             .replace(Regex("\\s+"), " ")
 
