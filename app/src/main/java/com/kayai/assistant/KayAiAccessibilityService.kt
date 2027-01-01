@@ -247,6 +247,19 @@ class KayAiAccessibilityService : AccessibilityService() {
             return "Screen badal gayi; #$id purana ho gaya. Naya READ_SCREEN karo."
         }
         if (isSensitivePackage(pkg)) return "Sensitive app par tap blocked hai."
+        val metrics = resources.displayMetrics
+        if (!KayaScreenTargetPolicy.isSafeTarget(
+                left = element.left,
+                top = element.top,
+                right = element.right,
+                bottom = element.bottom,
+                screenWidth = metrics.widthPixels,
+                screenHeight = metrics.heightPixels,
+            )
+        ) {
+            invalidateScreenElements()
+            return "Target bounds unclear/off-screen hain; safety ke liye tap roka. Screen dobara read karo."
+        }
         val node = runCatching { findElementNode(root, element) }.getOrNull()
         val nowRoot = activeRoot()
         if (nowRoot == null || nowRoot.packageName?.toString().orEmpty() != pkg) {
