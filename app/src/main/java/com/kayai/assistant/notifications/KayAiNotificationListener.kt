@@ -48,7 +48,11 @@ object NotificationEventStore {
 
     @Synchronized
     fun record(context: Context, packageName: String, category: String, postedAt: Long) {
-        if (!isMonitoringEnabled(context) || !isCategoryEnabled(context, category) || !isAppEnabled(context, packageName)) return
+        if (!KayaNotificationTrackingPolicy.shouldRecord(
+                monitoringEnabled = isMonitoringEnabled(context),
+                categoryEnabled = isCategoryEnabled(context, category),
+                appEnabled = isAppEnabled(context, packageName),
+            )) return
         val current = allRaw(context).toMutableList()
         current.removeAll { it.optLong("at", 0L) < postedAt - RETENTION_MS }
         current.add(0, JSONObject().put("package", packageName.take(180))
