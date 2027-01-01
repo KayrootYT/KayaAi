@@ -222,7 +222,7 @@ class KayaSharedVoiceSession(
         }
         // Observe live call/audio-mode changes without requesting READ_PHONE_STATE.
         if (!ensureCallAudioMonitor()) {
-            failSession("Phone call ya voice call chal rahi hai — Kaya mic call khatam hone par resume hogi.")
+            failSession("Phone call ya voice call chal rahi hai — call khatam hone ke baad Kaya voice dobara start karein.")
             return false
         }
         // Retain the legacy telephony check as an additional initial guard.
