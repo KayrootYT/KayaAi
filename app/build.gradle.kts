@@ -126,6 +126,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // Local screen OCR fallback for English/Latin and Hindi/Devanagari labels.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     // Must match the libonnxruntime.so bundled in Sherpa-ONNX AAR 1.12.29 (1.23.2),
     // otherwise duplicate JNI/native runtime versions can crash during ORT session load.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.23.2")

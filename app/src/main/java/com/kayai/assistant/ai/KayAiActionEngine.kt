@@ -845,22 +845,32 @@ object KayAiActionEngine {
         if (com.kayai.assistant.device.KayaScreenAgentPolicy.isSensitiveApp(pkg)) {
             return "Vision tap blocked on sensitive package."
         }
-        val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key")
-            ?.takeIf { it.isNotBlank() } ?: return null
+        val key = com.kayai.assistant.security.SecureSecretStore(context).get("gemini.api_key").orEmpty()
         val jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.kayai.assistant.device.KayaScreenCapture.captureBestFrame(context)
         } ?: return null
-        val match = runCatching {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                KayaVisionClient.locateElement(jpeg, target, key)
+
+        // Prefer private, on-device OCR for visible text. Only use cloud vision as a
+        // fallback for icon-only/canvas controls when the user has configured a Gemini key.
+        val localMatch = runCatching {
+            KayaLocalScreenOcr.locate(jpeg, target)
+        }.getOrNull()
+        val match = localMatch ?: run {
+            if (key.isBlank()) {
+                return "Local OCR ko '$target' ka exact visible text nahi mila. Icon-only control ke liye Gemini Vision key configure karo."
             }
-        }.getOrElse {
-            KayaActionMemoryStore.record(
-                context, "screen_ui", "vision_tap", false,
-                "Vision locate failed for '$target': ${it.message?.take(100)}",
-                app = pkg, durationMs = System.currentTimeMillis() - startedAt
-            )
-            return "Vision tap fail: ${it.message?.take(140)}"
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    KayaVisionClient.locateElement(jpeg, target, key)
+                }
+            }.getOrElse {
+                KayaActionMemoryStore.record(
+                    context, "screen_ui", "vision_tap", false,
+                    "Vision locate failed for '$target': ${it.message?.take(100)}",
+                    app = pkg, durationMs = System.currentTimeMillis() - startedAt
+                )
+                return "Vision tap fail: ${it.message?.take(140)}"
+            }
         }
         if (!match.found) {
             KayaActionMemoryStore.record(

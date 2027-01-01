@@ -13,11 +13,46 @@ data class NotificationEvent(val appLabel: String, val packageName: String, val 
 object NotificationEventStore {
     private const val PREFS = "kayai_notification_activity"
     private const val KEY = "events"
+    private const val KEY_MONITORING = "monitoring_enabled"
+    private const val KEY_DISABLED_CATEGORIES = "disabled_categories"
+    private const val KEY_DISABLED_APPS = "disabled_apps"
+
+    fun isMonitoringEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MONITORING, false)
+
+    fun setMonitoringEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MONITORING, enabled).apply()
+    }
+
+    fun isCategoryEnabled(context: Context, category: String): Boolean =
+        category !in context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DISABLED_CATEGORIES, emptySet()).orEmpty()
+
+    fun setCategoryEnabled(context: Context, category: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val disabled = prefs.getStringSet(KEY_DISABLED_CATEGORIES, emptySet()).orEmpty().toMutableSet()
+        if (enabled) disabled.remove(category) else disabled.add(category)
+        prefs.edit().putStringSet(KEY_DISABLED_CATEGORIES, disabled).apply()
+    }
+
+    fun isAppEnabled(context: Context, packageName: String): Boolean =
+        packageName !in context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DISABLED_APPS, emptySet()).orEmpty()
+
+    fun setAppEnabled(context: Context, packageName: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val disabled = prefs.getStringSet(KEY_DISABLED_APPS, emptySet()).orEmpty().toMutableSet()
+        if (enabled) disabled.remove(packageName) else disabled.add(packageName)
+        prefs.edit().putStringSet(KEY_DISABLED_APPS, disabled).apply()
+    }
     private const val MAX_EVENTS = 50
     private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
 
     @Synchronized
     fun record(context: Context, packageName: String, category: String, postedAt: Long) {
+        if (!KayaNotificationTrackingPolicy.shouldRecord(
+                monitoringEnabled = isMonitoringEnabled(context),
+                categoryEnabled = isCategoryEnabled(context, category),
+                appEnabled = isAppEnabled(context, packageName),
+            )) return
         val current = allRaw(context).toMutableList()
         current.removeAll { it.optLong("at", 0L) < postedAt - RETENTION_MS }
         current.add(0, JSONObject().put("package", packageName.take(180))

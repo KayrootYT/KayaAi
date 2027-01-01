@@ -50,6 +50,18 @@ class WakeWordService : Service() {
     @Volatile private var whisperModel: Boolean = false
     private var running = false
     private val busy = AtomicBoolean(false)
+    private var callAudioMonitor: KayaCallAudioMonitor? = null
+    @Volatile private var pausedForCallAudio = false
+
+    private fun pauseForCallAudio() {
+        if (!running) return
+        pausedForCallAudio = true
+        // Do not clear busy while an in-flight ASR job is still running; its finally block
+        // releases the gate so resumed capture cannot run two wake transcriptions at once.
+        val capture = vad
+        vad = null
+        runCatching { capture?.stop() }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -101,6 +113,16 @@ class WakeWordService : Service() {
         if (running) return START_STICKY
         running = true
         isActive = true
+        callAudioMonitor?.close()
+        callAudioMonitor = KayaCallAudioMonitor(this) { callBusy ->
+            handler.post {
+                if (!running) return@post
+                if (callBusy) pauseForCallAudio()
+                else if (pausedForCallAudio) resumeWhenMicFree()
+            }
+        }.also { monitor ->
+            pausedForCallAudio = monitor.start()
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             reportErrorAndStop("Wake word ke liye microphone permission chahiye.")
             return START_NOT_STICKY
@@ -193,6 +215,11 @@ class WakeWordService : Service() {
 
     private fun beginCapture(activeModel: KayaAcousticModel?) {
         if (!running) return
+        if (callAudioMonitor?.isCallAudioBusy == true) {
+            pausedForCallAudio = true
+            return
+        }
+        pausedForCallAudio = false
         model = activeModel
         busy.set(false)
         val capture = KayAiLiveAudioVad(
@@ -208,7 +235,7 @@ class WakeWordService : Service() {
     }
 
     private fun handleUtterance(pcm: ShortArray) {
-        if (!running || !busy.compareAndSet(false, true)) return
+        if (!running || callAudioMonitor?.isCallAudioBusy == true || !busy.compareAndSet(false, true)) return
         val activeModel = model
         val activeConformer = conformer
         val activeOnnx = onnxModel
@@ -263,7 +290,7 @@ class WakeWordService : Service() {
                     }
                     }.getOrNull()
                 }
-                if (!running) return@launch
+                if (!running || callAudioMonitor?.isCallAudioBusy == true) return@launch
                 val text = detail?.text?.trim().orEmpty()
                 if (detail == null || KayaAsrGate.isUnclear(text, detail.confidence, detail.frames) ||
                     !KayaTextSanity.isPlausible(text, activeModel?.lexiconWords ?: activeConformer?.lexiconWords ?: activeOnnx?.lexiconWords ?: activeSherpa?.lexiconWords ?: emptySet())
@@ -294,6 +321,10 @@ class WakeWordService : Service() {
     /** Listens again as soon as no live session is using the microphone. */
     private fun resumeWhenMicFree() {
         if (!running) return
+        if (callAudioMonitor?.isCallAudioBusy == true) {
+            pausedForCallAudio = true
+            return
+        }
         if (KayaSharedVoiceSession.isAnySessionOpen()) {
             handler.postDelayed(::resumeWhenMicFree, RESUME_POLL_MS)
             return
@@ -337,6 +368,9 @@ class WakeWordService : Service() {
     private fun shutDown() {
         running = false
         isActive = false
+        callAudioMonitor?.close()
+        callAudioMonitor = null
+        pausedForCallAudio = false
         busy.set(false)
         handler.removeCallbacksAndMessages(null)
         val capture = vad
