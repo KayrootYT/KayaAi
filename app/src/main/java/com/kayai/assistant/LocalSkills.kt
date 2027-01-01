@@ -191,6 +191,9 @@ internal object LocalSkills {
         val cleanName = name.trim().take(80)
         val cleanInstruction = instruction.trim().take(100_000)
         require(cleanName.isNotBlank() && cleanInstruction.isNotBlank()) { "Skill name and instruction required." }
+        val candidate = KayaSkillEntity(0, cleanName, "Custom skill", cleanInstruction, true, 0)
+        val manifest = com.kayai.assistant.core.KayaSkillManifest.of(candidate)
+        require(manifest.ok) { "Skill block hua: ${manifest.reasons.joinToString("; ")}" }
         val saved = insertWithUniqueName(
             context,
             KayaParsedSkill(cleanName, "Custom skill", cleanInstruction),
