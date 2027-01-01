@@ -1,5 +1,8 @@
 package com.kayai.assistant.ui
 
+import com.kayai.assistant.GlassCard
+import com.kayai.assistant.KayaStatusDot
+
 import android.app.role.RoleManager
 import android.content.Intent
 import android.os.Build
