@@ -42,8 +42,9 @@ enum class AiProvider(
     MISTRAL("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-small-latest", null, "https://console.mistral.ai/api-keys/"),
     XAI("xai", "xAI", "https://api.x.ai/v1", "grok-3-mini", null, "https://console.x.ai/"),
     NVIDIA("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3.5-lightning-30b-a3b", "Free NVIDIA Developer prototyping access; per-model limits can apply.", "https://build.nvidia.com/",
-        costTier = "free tier"),
-    DEEPINFRA("deepinfra", "DeepInfra", "https://api.deepinfra.com/v1/openai", "meta-llama/Meta-Llama-3.1-8B-Instruct", null, "https://deepinfra.com/dash/api_keys");
+        supportsVision = true, costTier = "free tier"),
+    DEEPINFRA("deepinfra", "DeepInfra", "https://api.deepinfra.com/v1/openai", "meta-llama/Meta-Llama-3.1-8B-Instruct", null, "https://deepinfra.com/dash/api_keys",
+        supportsVision = true);
 
     companion object {
         fun fromId(value: String?): AiProvider =
