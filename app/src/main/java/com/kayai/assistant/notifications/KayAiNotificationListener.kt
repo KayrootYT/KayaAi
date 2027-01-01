@@ -16,12 +16,14 @@ object NotificationEventStore {
     private const val KEY_MONITORING = "monitoring_enabled"
     private const val KEY_DISABLED_CATEGORIES = "disabled_categories"
     private const val KEY_DISABLED_APPS = "disabled_apps"
+    private const val MAX_EVENTS = 50
+    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
 
     fun isMonitoringEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_MONITORING, false)
 
     fun setMonitoringEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MONITORING, enabled).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_MONITORING, enabled).commit()
     }
 
     fun isCategoryEnabled(context: Context, category: String): Boolean =
@@ -31,7 +33,7 @@ object NotificationEventStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val disabled = prefs.getStringSet(KEY_DISABLED_CATEGORIES, emptySet()).orEmpty().toMutableSet()
         if (enabled) disabled.remove(category) else disabled.add(category)
-        prefs.edit().putStringSet(KEY_DISABLED_CATEGORIES, disabled).apply()
+        prefs.edit().putStringSet(KEY_DISABLED_CATEGORIES, disabled).commit()
     }
 
     fun isAppEnabled(context: Context, packageName: String): Boolean =
@@ -41,18 +43,19 @@ object NotificationEventStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val disabled = prefs.getStringSet(KEY_DISABLED_APPS, emptySet()).orEmpty().toMutableSet()
         if (enabled) disabled.remove(packageName) else disabled.add(packageName)
-        prefs.edit().putStringSet(KEY_DISABLED_APPS, disabled).apply()
+        prefs.edit().putStringSet(KEY_DISABLED_APPS, disabled).commit()
     }
-    private const val MAX_EVENTS = 50
-    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
 
     @Synchronized
     fun record(context: Context, packageName: String, category: String, postedAt: Long) {
+        if (packageName.isBlank() || category.isBlank()) return
         if (!KayaNotificationTrackingPolicy.shouldRecord(
                 monitoringEnabled = isMonitoringEnabled(context),
+                notificationAccessEnabled = isAccessEnabled(context),
                 categoryEnabled = isCategoryEnabled(context, category),
                 appEnabled = isAppEnabled(context, packageName),
             )) return
+
         val current = allRaw(context).toMutableList()
         current.removeAll { it.optLong("at", 0L) < postedAt - RETENTION_MS }
         current.add(0, JSONObject().put("package", packageName.take(180))
@@ -77,7 +80,8 @@ object NotificationEventStore {
 
     fun isAccessEnabled(context: Context): Boolean {
         val enabled = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-        return enabled.split(':').any { it.equals(context.packageName + "/" + KayAiNotificationListener::class.java.name, true) }
+        val expected = context.packageName + "/" + KayAiNotificationListener::class.java.name
+        return enabled.split(':').any { it.equals(expected, true) }
     }
 
     private fun allRaw(context: Context): List<JSONObject> = runCatching {
@@ -87,8 +91,8 @@ object NotificationEventStore {
 }
 
 /**
- * Privacy-first notification observer inspired by Maya's notification-listener module.
- * It deliberately stores metadata only: never notification text, OTPs, images or actions.
+ * Privacy-first notification observer. Only package, category and post time
+ * are stored; notification text, OTPs, images and action payloads are ignored.
  */
 class KayAiNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
