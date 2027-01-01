@@ -46,7 +46,11 @@ object KayaTaskSafety {
         return phrases.any { it in q }
     }
 
-    /** Short affirmative reply ("haan", "yes", "kar do") with no negation, used after a confirmation stop. */
+    /**
+     * Short, unambiguous affirmative reply used only after a confirmation stop.
+     * Generic acknowledgements ("ok", "theek hai"), politeness ("please") and
+     * conversational continuations ("aage", "chalo", "ji") are not authorization.
+     */
     fun isExplicitConfirmation(text: String): Boolean {
         val q = text.lowercase(java.util.Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
@@ -59,9 +63,8 @@ object KayaTaskSafety {
         )
         if (tokens.any { it in negatives }) return false
         val affirmatives = setOf(
-            "haan", "ha", "han", "yes", "yeah", "yep", "confirm", "confirmed", "sure", "ok", "okay",
-            "theek", "thik", "bilkul", "kar", "karo", "kardo", "kijiye", "aage", "badho",
-            "badhao", "proceed", "chalo", "please", "ji"
+            "haan", "ha", "han", "yes", "yeah", "yep", "confirm", "confirmed", "sure", "bilkul",
+            "kar", "karo", "kardo", "kijiye"
         )
         return tokens.any { it in affirmatives }
     }
