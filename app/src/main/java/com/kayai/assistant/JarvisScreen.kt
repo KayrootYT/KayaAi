@@ -117,6 +117,15 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 }
             },
             responder = { command ->
+                val pre = com.kayai.assistant.core.KayaAssistantCoordinator.preRoute(context, command)
+                if (pre is com.kayai.assistant.core.KayaAssistantCoordinator.Outcome.Handled) {
+                    val now = System.currentTimeMillis()
+                    runCatching {
+                        chatStore.append(StoredMessage(now, command, true, now))
+                        chatStore.append(StoredMessage(now + 1, pre.reply, false, now + 1))
+                    }
+                    KayaVoiceReply(pre.reply, trace = pre.intent.name, speak = pre.speak)
+                } else {
                 val action = withContext(Dispatchers.IO) { PhoneActionDispatcher.execute(context, command) }
                 if (action.handled) {
                     val now = System.currentTimeMillis()
@@ -159,6 +168,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                         displayText = result.text,
                         trace = "${result.plan.intent.replace('_', ' ')}, ${"%.1f".format(seconds)}s$actionSummary$webSummary",
                     )
+                }
                 }
             },
         )

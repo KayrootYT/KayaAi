@@ -213,6 +213,10 @@ class MayaOverlayService : Service() {
             return KayaVoiceReply("Haan bolo na, sun rahi hoon!")
         }
         wakeGate.disarm()
+        val pre = com.kayai.assistant.core.KayaAssistantCoordinator.preRoute(this@MayaOverlayService, clean)
+        if (pre is com.kayai.assistant.core.KayaAssistantCoordinator.Outcome.Handled) {
+            return KayaVoiceReply(pre.reply, trace = pre.intent.name, speak = pre.speak)
+        }
         val action = withContext(Dispatchers.IO) { PhoneActionDispatcher.execute(this@MayaOverlayService, clean) }
         if (action.handled) {
             val nowMs = System.currentTimeMillis()

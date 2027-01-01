@@ -40,7 +40,8 @@ internal fun SettingsPreferencesSection(
     onReplaySetup: () -> Unit,
     onPrivacyClick: () -> Unit,
     chatHistoryEnabled: Boolean = true,
-    onChatHistoryChanged: (Boolean) -> Unit = {}
+    onChatHistoryChanged: (Boolean) -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
@@ -142,6 +143,13 @@ internal fun SettingsPreferencesSection(
                     subtitle = "API key Android Keystore se encrypted, data local",
                     trailingText = if (savedKey) "Key saved" else "No key",
                     onClick = onPrivacyClick
+                )
+                KayaSettingRow(
+                    icon = Icons.Outlined.Settings,
+                    iconColors = listOf(Color(0xFF4CE3B2), Color(0xFF35C8FF)),
+                    title = "Diagnostics & Action History",
+                    subtitle = "Live capabilities, task state aur redacted audit timeline",
+                    onClick = onOpenDiagnostics
                 )
             }
         }

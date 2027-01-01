@@ -69,6 +69,7 @@ internal fun SettingsScreen(
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
     var voiceModelOpen by rememberSaveable { mutableStateOf(false) }
     var privacyOpen by remember { mutableStateOf(false) }
+    var diagnosticsOpen by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { resumeTick++ }
     val voiceStudioPrefs = remember { context.getSharedPreferences("kayai_voice_studio", android.content.Context.MODE_PRIVATE) }
@@ -83,13 +84,15 @@ internal fun SettingsScreen(
     }
 
 
-    BackHandler(enabled = voiceModelOpen || appearanceOpen) {
+    BackHandler(enabled = voiceModelOpen || appearanceOpen || diagnosticsOpen) {
         voiceModelOpen = false
         appearanceOpen = false
+        diagnosticsOpen = false
     }
     val settingsPage = when {
         voiceModelOpen -> "voiceModel"
         appearanceOpen -> "appearance"
+        diagnosticsOpen -> "diagnostics"
         else -> "main"
     }
     AnimatedContent(
@@ -108,6 +111,7 @@ internal fun SettingsScreen(
     ) { target ->
     when (target) {
         "voiceModel" -> KayaVoiceModelScreen(onBack = { voiceModelOpen = false })
+        "diagnostics" -> DiagnosticsScreen(onBack = { diagnosticsOpen = false })
         "appearance" -> AppearanceModeScreen(
             themeMode = themeMode,
             pendingBlur = blurEnabled,
@@ -191,7 +195,8 @@ internal fun SettingsScreen(
             onReplaySetup = onReplaySetup,
             onPrivacyClick = { privacyOpen = true },
             chatHistoryEnabled = chatHistoryEnabled,
-            onChatHistoryChanged = onChatHistoryChanged
+            onChatHistoryChanged = onChatHistoryChanged,
+            onOpenDiagnostics = { diagnosticsOpen = true }
         )
         SettingsAiSection(secrets = secrets, onSavedChanged = { savedKey = it })
         SettingsDeviceSection(resumeTick)
