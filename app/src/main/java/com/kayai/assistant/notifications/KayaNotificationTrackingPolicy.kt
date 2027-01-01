@@ -1,13 +1,17 @@
 package com.kayai.assistant.notifications
 
 /**
- * Pure policy for metadata collection. Global opt-in is mandatory; app and
- * category filters can only further restrict collection, never enable it.
+ * Pure policy for metadata collection. Explicit opt-in, Notification Access,
+ * and both filters are required; filters can only further restrict collection.
  */
 internal object KayaNotificationTrackingPolicy {
     fun shouldRecord(
         monitoringEnabled: Boolean,
+        notificationAccessEnabled: Boolean,
         categoryEnabled: Boolean,
         appEnabled: Boolean,
-    ): Boolean = monitoringEnabled && categoryEnabled && appEnabled
+    ): Boolean = monitoringEnabled &&
+        notificationAccessEnabled &&
+        categoryEnabled &&
+        appEnabled
 }
