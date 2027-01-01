@@ -80,6 +80,22 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
         <service
+            android:name=".voice.KayaVoiceInteractionService"
+            android:label="KayaAI"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/kaya_voice_interaction" />
+        </service>
+        <service
+            android:name=".voice.KayaVoiceInteractionSessionService"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:exported="true" />
+        <service
             android:name=".voice.ModelDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
