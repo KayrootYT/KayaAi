@@ -17,3 +17,6 @@
 ## Verification
 - CI must pass Android unit tests and debug APK build.
 - Physical-device validation remains required for RoleManager prompt, assistant gesture, lock-screen behavior, and fallback on supported Android versions.
+
+## CI trigger
+- The Android build workflow is configured for `main`, `voice-engine/**` and `fix/**` push branches; this phase uses a `fix/**` branch so its automated validation runs.
