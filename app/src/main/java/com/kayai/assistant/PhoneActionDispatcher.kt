@@ -73,6 +73,13 @@ internal object PhoneActionDispatcher {
         return if (mins in 1..1440) mins else null
     }
 
+    /** Extracts payload for "share <text>" / "share kar <text>" / "शेयर <text>". */
+    internal fun parseShareText(command: String): String? {
+        val m = Regex("""^(?:share|शेयर)\s*(?:kar|karo|kar do|this|text)?\s*(.*)$""", RegexOption.IGNORE_CASE)
+            .matchEntire(command.trim()) ?: return null
+        return m.groupValues[1].trim()
+    }
+
     private fun toggleTorch(context: Context, on: Boolean): PhoneCommandResult {
         return runCatching {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -434,6 +441,20 @@ internal object PhoneActionDispatcher {
                 context.startActivity(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 PhoneCommandResult(true, "Camera khol rahi hoon.", true)
             }.getOrElse { PhoneCommandResult(true, "Camera nahi khul paya.") }
+        }
+
+        // Share sheet: user picks the target app/contact and confirms sending themselves.
+        val shareText = parseShareText(clean)
+        if (shareText != null) {
+            if (shareText.isBlank()) return PhoneCommandResult(true, "Kya share karun? Text batao, jaise 'share Hello from Kaya'.")
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            return runCatching {
+                context.startActivity(Intent.createChooser(intent, "Kaya — Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Share sheet khol di — target chun kar bhejo.", true)
+            }.getOrElse { PhoneCommandResult(true, "Share sheet nahi khul paya.") }
         }
 
         // Direct contact calling fallback.

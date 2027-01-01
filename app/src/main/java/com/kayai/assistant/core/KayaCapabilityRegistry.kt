@@ -10,7 +10,10 @@ import com.kayai.assistant.weather.WeatherLocationService
 
 /** Phase 1 Capability Registry: declares what is actually available on this device. */
 internal object KayaCapabilityRegistry {
-    enum class Capability { VOICE, AI_BRAIN, SCREEN_AGENT, SCREEN_AWARENESS, SCREEN_CAPTURE, LOCATION, WEATHER, WAKE_WORD }
+    enum class Capability {
+        VOICE, AI_BRAIN, SCREEN_AGENT, SCREEN_AWARENESS, SCREEN_CAPTURE,
+        LOCATION, WEATHER, WAKE_WORD, CONTACTS, CAMERA, SHARE_SHEET,
+    }
 
     data class Status(val capability: Capability, val available: Boolean, val detail: String)
 
@@ -56,6 +59,13 @@ internal object KayaCapabilityRegistry {
                         "On-device listener • ${com.kayai.assistant.voice.KayAiWakeWordGate.savedSensitivity(app).label}"
                     else -> "Disabled (Settings → Voice & Assistant)"
                 }),
+            Status(Capability.CONTACTS,
+                ContextCompat.checkSelfPermission(app, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED,
+                "Contacts lookup for call preparation (confirmation before call)"),
+            Status(Capability.CAMERA,
+                ContextCompat.checkSelfPermission(app, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+                "Explicit user-started camera session only"),
+            Status(Capability.SHARE_SHEET, true, "Android share chooser (user picks target)"),
         )
     }
 }
