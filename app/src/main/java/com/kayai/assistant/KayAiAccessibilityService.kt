@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.kayai.assistant.device.KayaScreenCursor
+import com.kayai.assistant.device.KayaScreenTargetPolicy
 
 /**
  * Gives Kaya optional, user-enabled screen awareness and safe on-screen actions.
