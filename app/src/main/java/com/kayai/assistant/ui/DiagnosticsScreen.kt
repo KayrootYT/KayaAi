@@ -53,6 +53,30 @@ internal fun DiagnosticsScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         KayaTopBar(title = "Diagnostics", subtitle = "Capabilities & redacted action history", onBack = onBack)
 
+        val offline = com.kayai.assistant.core.KayaOfflineStatus.snapshot(context)
+        val provider = com.kayai.assistant.ai.AiProvider.fromId(
+            context.getSharedPreferences("kayai_ai_settings", android.content.Context.MODE_PRIVATE)
+                .getString("provider_id", "gemini")
+        )
+        val keyName = if (provider == com.kayai.assistant.ai.AiProvider.GEMINI) "gemini.api_key" else "provider.${provider.id}.api_key"
+        val configured = runCatching {
+            com.kayai.assistant.security.SecureSecretStore(context).contains(keyName)
+        }.getOrDefault(false)
+        KayaSectionHeader("Provider & Network", "Capability-aware cloud routing")
+        GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                Text("Network: ${if (offline.online) "Online" else "Offline"}", color = if (offline.online) Color(0xFF4BE3A4) else Color(0xFFFFB35C), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text("Selected: ${provider.title} (${provider.costTier}) • Key: ${if (configured) "saved" else "not saved"}",
+                    color = colors.onSurface, fontSize = 12.sp)
+                Text("Vision: ${if (provider.supportsVision) "yes" else "no"} • Tools: ${if (provider.supportsTools) "yes" else "no"} • Streaming: ${if (provider.supportsStreaming) "yes" else "no"}",
+                    color = colors.onSurfaceVariant, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Offline: ${offline.offlineAvailable.take(3).joinToString(" • ")}", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                Text("Needs network: ${offline.needsNetwork.take(3).joinToString(" • ")}", color = colors.onSurfaceVariant, fontSize = 11.sp)
+            }
+        }
+
         KayaSectionHeader("Device Capabilities", "Live status of KayaAi's execution layer")
         GlassCard(Modifier.fillMaxWidth(), corner = 24.dp) {
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
