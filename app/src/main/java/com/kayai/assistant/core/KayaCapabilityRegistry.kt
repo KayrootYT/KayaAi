@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.kayai.assistant.KayAiAccessibilityService
 import com.kayai.assistant.device.KayaScreenCapture
-import com.kayai.assistant.KayaLiveSessionState
 import com.kayai.assistant.weather.WeatherLocationService
 
 /** Phase 1 Capability Registry: declares what is actually available on this device. */
@@ -46,8 +45,13 @@ internal object KayaCapabilityRegistry {
                 if (screenCapture) "MediaProjection / Android 11+ screenshot" else "Requires Android 11+"),
             Status(Capability.LOCATION, location, if (location) "Location granted" else "Permission not granted"),
             Status(Capability.WEATHER, true, "Open-Meteo + IMD keyless"),
-            Status(Capability.WAKE_WORD, KayaLiveSessionState.inAppLive || a11yEnabled,
-                "Optional hands-free listener (device-dependent)"),
+            Status(Capability.WAKE_WORD, mic && com.kayai.assistant.voice.WakeWordService.isActive,
+                when {
+                    !mic -> "Microphone permission needed"
+                    com.kayai.assistant.voice.WakeWordService.isActive ->
+                        "On-device listener • ${com.kayai.assistant.voice.KayAiWakeWordGate.savedSensitivity(app).label}"
+                    else -> "Disabled (Settings → Voice & Assistant)"
+                }),
         )
     }
 }

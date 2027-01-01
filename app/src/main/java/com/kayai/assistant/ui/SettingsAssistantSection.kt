@@ -49,6 +49,10 @@ internal fun SettingsAssistantSection(resumeTick: Int) {
         mutableStateOf(context.getSharedPreferences("kayai_voice_state", android.content.Context.MODE_PRIVATE).getBoolean("enabled", false))
     }
     var wakeStatus by remember { mutableStateOf<String?>(null) }
+    var wakeSensitivity by remember {
+        mutableStateOf(com.kayai.assistant.voice.KayAiWakeWordGate.savedSensitivity(context))
+    }
+    var wakeTestResult by remember { mutableStateOf<String?>(null) }
     var bodyStatus by remember { mutableStateOf<com.kayai.assistant.ai.KayaBodyStatus?>(null) }
     // Wake service khud band ho jaye (model/permission error) to Settings UI bhi sahi dikhe.
     LaunchedEffect(Unit) {
@@ -138,7 +142,7 @@ internal fun SettingsAssistantSection(resumeTick: Int) {
                     Column(Modifier.weight(1f)) {
                         Text("Hey Kaya wake word", color = colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Bolo \"Hey Kaya\" ya \"Wake up\" — screen band hone par bhi",
+                            "Bolo \"Hey Kaya\" ya \"Wake up\" — screen on ya background mein (device/OEM par depend karta hai)",
                             color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
                         )
                     }
@@ -195,6 +199,36 @@ internal fun SettingsAssistantSection(resumeTick: Int) {
                     ) { Text("Stop") }
                 }
                 wakeStatus?.let { Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+                Text("Wake sensitivity", color = colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                KayaIosSegmentedControl(
+                    items = com.kayai.assistant.voice.KayAiWakeWordGate.Sensitivity.entries
+                        .map { it to it.label },
+                    selected = wakeSensitivity,
+                    onSelect = { chosen ->
+                        wakeSensitivity = chosen
+                        com.kayai.assistant.voice.KayAiWakeWordGate.saveSensitivity(context, chosen)
+                        wakeTestResult = "Sensitivity ${chosen.label} save ho gaya; service chal raha ho to agle utterances se lagu hoga."
+                    }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    com.kayai.assistant.GlassPill(
+                        label = "Test \"Hey Kaya\"",
+                        accent = colors.primary,
+                        active = false,
+                        onClick = {
+                            val gate = com.kayai.assistant.voice.KayAiWakeWordGate(
+                                cooldownMs = wakeSensitivity.cooldownMs,
+                                sensitivity = wakeSensitivity,
+                            )
+                            wakeTestResult = if (gate.shouldActivate("Hey Kaya", android.os.SystemClock.elapsedRealtime())) {
+                                "Phrase match: \"Hey Kaya\" is sensitivity (${wakeSensitivity.label}) par activate karegi."
+                            } else "Phrase match nahi hua — Strict mode me clear \"Hey Kaya\" bolo."
+                        }
+                    )
+                    wakeTestResult?.let {
+                        Text(it, color = colors.onSurfaceVariant, fontSize = 10.5.sp, modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
 

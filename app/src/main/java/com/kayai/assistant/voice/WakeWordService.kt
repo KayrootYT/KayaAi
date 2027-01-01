@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WakeWordService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val wakeWordGate = KayAiWakeWordGate()
+    private lateinit var wakeWordGate: KayAiWakeWordGate
     private var vad: KayAiLiveAudioVad? = null
     private var model: KayaAcousticModel? = null
     @Volatile private var cloudKey: String? = null
@@ -53,6 +53,7 @@ class WakeWordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        wakeWordGate = KayAiWakeWordGate.forContext(this)
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(CHANNEL_ID, "KayAI listening", NotificationManager.IMPORTANCE_LOW)
             channel.setShowBadge(false)
@@ -99,6 +100,7 @@ class WakeWordService : Service() {
 
         if (running) return START_STICKY
         running = true
+        isActive = true
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             reportErrorAndStop("Wake word ke liye microphone permission chahiye.")
             return START_NOT_STICKY
@@ -334,6 +336,7 @@ class WakeWordService : Service() {
 
     private fun shutDown() {
         running = false
+        isActive = false
         busy.set(false)
         handler.removeCallbacksAndMessages(null)
         val capture = vad
@@ -358,6 +361,7 @@ class WakeWordService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        @Volatile var isActive: Boolean = false
         const val ACTION_START = "com.kayai.assistant.voice.START"
         const val ACTION_STOP = "com.kayai.assistant.voice.STOP"
         private const val CHANNEL_ID = "kayai_listen"
