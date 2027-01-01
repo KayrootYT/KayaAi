@@ -379,6 +379,9 @@ class MemoryStore(context: Context) {
     fun add(value: String) {
         val clean = value.trim().take(500)
         require(clean.isNotBlank()) { "Memory cannot be empty" }
+        require(com.kayai.assistant.core.KayaMemoryPolicy.isSafe(clean)) {
+            "Sensitive content (OTP/password/card/screen dump) is not stored in memory."
+        }
         val items = (all().filterNot { it.equals(clean, true) } + clean).takeLast(200)
         val array = JSONArray()
         items.forEach { item -> array.put(item) }

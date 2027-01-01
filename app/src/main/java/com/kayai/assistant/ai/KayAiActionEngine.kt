@@ -745,8 +745,9 @@ object KayAiActionEngine {
                     "REMEMBER" -> {
                         val fact = action.payload.trim().take(400)
                         if (fact.length >= 3) {
-                            MemoryStore(context).add(fact)
-                            notes += "Yaad rakh liya: $fact"
+                            val added = runCatching { MemoryStore(context).add(fact) }
+                            notes += if (added.isSuccess) "Yaad rakh liya: $fact"
+                            else "Memory save nahi hua: ${added.exceptionOrNull()?.message ?: "blocked"}"
                         }
                     }
                     "TODO" -> {
