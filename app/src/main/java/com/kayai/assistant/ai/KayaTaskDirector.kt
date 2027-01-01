@@ -12,7 +12,7 @@ import com.kayai.assistant.PhoneActionDispatcher
  * location → menu → item → size → cart → address → confirm sequence directly,
  * with live Hinglish narration and a hard stop before any final payment.
  */
-object KayaTaskDirector {
+internal object KayaTaskDirector {
 
     private val BRANDS = listOf(
         "dominos" to "Domino's Pizza",

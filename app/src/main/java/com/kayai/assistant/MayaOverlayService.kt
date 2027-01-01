@@ -833,7 +833,7 @@ class MayaOverlayService : Service() {
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            val now = SystemClock.uptimeMillis()
+            val now = SystemClock.uptimeMillis().toFloat()
             val progress = ((now / 5_200f) + edge * 0.25f) % 1f
             val hue = (Color.HSVToColor(floatArrayOf((now / 55f + edge * 40f) % 360f, 0.78f, 1f)) and 0x00FFFFFF) or 0x99000000.toInt()
             // Constant soft rim on all four sides.
