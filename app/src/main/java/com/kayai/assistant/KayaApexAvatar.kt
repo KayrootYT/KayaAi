@@ -42,10 +42,9 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -281,28 +280,38 @@ internal fun KayaApexAvatar(
             } * (if (asm < 1f) 0.55f else 1f)
             val reveal = smoothEdge(0.10f, 0.85f, asm)
 
-            drawApexScene(
-                w = w,
-                h = h,
-                unit = unit,
-                tall = tall,
-                cx = cx,
-                baseY = baseY,
-                t = t,
-                asm = asm,
-                lvl = lvl,
-                speak = speak,
-                listen = listen,
-                think = thinkAmt.floatValue.coerceIn(0f, 1f),
-                gazeX = gazeX.floatValue,
-                gazeY = gazeY.floatValue,
-                energy = energy,
-                flicker = flicker,
-                reveal = reveal,
-                state = state,
-                seeds = seeds,
-                contourPaths = contourPaths,
-            )
+            val spinDegrees = frac(t / 20f) * 360f
+            val degToRad = PI.toFloat() / 180f
+            val tiltScaleX = cos(-gazeY.floatValue * 15f * degToRad).coerceIn(0.7f, 1.3f)
+            val tiltScaleY = cos(gazeX.floatValue * 15f * degToRad).coerceIn(0.7f, 1.3f)
+            val pivot = Offset(cx, baseY)
+            withTransform({
+                rotate(degrees = spinDegrees, pivot = pivot)
+                scale(scaleX = tiltScaleX, scaleY = tiltScaleY, pivot = pivot)
+            }) {
+                drawApexScene(
+                    w = w,
+                    h = h,
+                    unit = unit,
+                    tall = tall,
+                    cx = cx,
+                    baseY = baseY,
+                    t = t,
+                    asm = asm,
+                    lvl = lvl,
+                    speak = speak,
+                    listen = listen,
+                    think = thinkAmt.floatValue.coerceIn(0f, 1f),
+                    gazeX = gazeX.floatValue,
+                    gazeY = gazeY.floatValue,
+                    energy = energy,
+                    flicker = flicker,
+                    reveal = reveal,
+                    state = state,
+                    seeds = seeds,
+                    contourPaths = contourPaths,
+                )
+            }
         }
 
         if (showHud) {
@@ -395,24 +404,6 @@ private fun DrawScope.drawApexScene(
     } else {
         0f
     }
-
-    // ------------------------------------------------------------------
-    // 3D tilt: subtle rotation based on gaze drag for "depth" feel.
-    // Map gaze (-1..1) to a tilt angle (-15..15 degrees) for per-axis rotation.
-    val tiltX = gazeX * 15f
-    val tiltY = -gazeY * 15f
-    // Animated spin: slow continuous rotation for "alive" feel.
-    val spinAngle = frac(t / 20f) * twoPi
-    val cosT = cos(spinAngle)
-    val sinT = sin(spinAngle)
-
-    // Apply 3D spin rotation for "alive" feel.
-    val spinDegrees = spinAngle * 180f / PI.toFloat()
-    rotate(spinDegrees, cx, baseY)
-    // Approximate 3D tilt: gazeX tilts vertically, gazeY tilts horizontally.
-    val tiltScaleX = cos(tiltY).coerceIn(0.7f, 1.3f)
-    val tiltScaleY = cos(tiltX).coerceIn(0.7f, 1.3f)
-    scale(tiltScaleX, tiltScaleY)
 
     // ------------------------------------------------------------------
     // Transparent canvas: let the app's scenic background show through.
