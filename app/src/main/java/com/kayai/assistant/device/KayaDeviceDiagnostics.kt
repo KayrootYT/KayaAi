@@ -26,9 +26,9 @@ object KayaDeviceDiagnostics {
         val issues = mutableListOf<KayaIssue>()
 
         // Storage check
-        val storageFreePct = if (snapshot.storageTotalBytes > 0L) {
-            snapshot.storageAvailableBytes.toDouble() / snapshot.storageTotalBytes * 100.0
-        } else 100.0
+        val total = snapshot.storageTotalBytes ?: 0L
+        val available = snapshot.storageAvailableBytes ?: 0L
+        val storageFreePct = if (total > 0L) available.toDouble() / total * 100.0 else 100.0
         if (storageFreePct < STORAGE_CRITICAL_PCT) {
             issues += KayaIssue(
                 id = "storage_critical",
@@ -38,28 +38,30 @@ object KayaDeviceDiagnostics {
         }
 
         // Battery temperature check
-        if (snapshot.batteryTempC >= BATTERY_HOT_C) {
+        val temp = snapshot.batteryTempC ?: 0f
+        if (temp >= BATTERY_HOT_C) {
             issues += KayaIssue(
                 id = "battery_hot",
                 severity = KayaIssueSeverity.CRITICAL,
-                message = "Battery temperature ${snapshot.batteryTempC}°C is too high.",
+                message = "Battery temperature $temp°C is too high.",
             )
         }
 
         // Thermal check
-        if (snapshot.thermalStatus.lowercase() in setOf("severe", "critical", "throttling")) {
+        val thermal = snapshot.thermalStatus ?: "None"
+        if (thermal.lowercase() in setOf("severe", "critical", "throttling")) {
             issues += KayaIssue(
                 id = "thermal",
                 severity = KayaIssueSeverity.CRITICAL,
-                message = "Thermal status: ${snapshot.thermalStatus}.",
+                message = "Thermal status: $thermal.",
             )
         }
 
         // RAM low check
-        val ramFreePct = if (snapshot.ramTotalBytes > 0L) {
-            snapshot.ramAvailableBytes.toDouble() / snapshot.ramTotalBytes * 100.0
-        } else 100.0
-        if (ramFreePct < RAM_LOW_PCT && !snapshot.ramLowMemory) {
+        val ramTotal = snapshot.ramTotalBytes ?: 0L
+        val ramAvailable = snapshot.ramAvailableBytes ?: 0L
+        val ramFreePct = if (ramTotal > 0L) ramAvailable.toDouble() / ramTotal * 100.0 else 100.0
+        if (ramFreePct < RAM_LOW_PCT && !(snapshot.ramLowMemory ?: false)) {
             issues += KayaIssue(
                 id = "ram_low",
                 severity = KayaIssueSeverity.WARNING,
@@ -68,7 +70,7 @@ object KayaDeviceDiagnostics {
         }
 
         // Battery saver
-        if (snapshot.batterySaverOn) {
+        if (snapshot.batterySaverOn ?: false) {
             issues += KayaIssue(
                 id = "battery_saver",
                 severity = KayaIssueSeverity.INFO,
@@ -77,7 +79,7 @@ object KayaDeviceDiagnostics {
         }
 
         // Network
-        if (!snapshot.networkValidated) {
+        if (!(snapshot.networkValidated ?: true)) {
             issues += KayaIssue(
                 id = "network_invalid",
                 severity = KayaIssueSeverity.WARNING,
@@ -86,7 +88,7 @@ object KayaDeviceDiagnostics {
         }
 
         // VPN active
-        if (snapshot.vpnActive) {
+        if (snapshot.vpnActive ?: false) {
             issues += KayaIssue(
                 id = "vpn_active",
                 severity = KayaIssueSeverity.INFO,
