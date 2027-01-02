@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -280,38 +279,29 @@ internal fun KayaApexAvatar(
             } * (if (asm < 1f) 0.55f else 1f)
             val reveal = smoothEdge(0.10f, 0.85f, asm)
 
-            val spinDegrees = frac(t / 20f) * 360f
-            val degToRad = PI.toFloat() / 180f
-            val tiltScaleX = cos(-gazeY.floatValue * 15f * degToRad).coerceIn(0.7f, 1.3f)
-            val tiltScaleY = cos(gazeX.floatValue * 15f * degToRad).coerceIn(0.7f, 1.3f)
-            val pivot = Offset(cx, baseY)
-            withTransform({
-                rotate(degrees = spinDegrees, pivot = pivot)
-                scale(scaleX = tiltScaleX, scaleY = tiltScaleY, pivot = pivot)
-            }) {
-                drawApexScene(
-                    w = w,
-                    h = h,
-                    unit = unit,
-                    tall = tall,
-                    cx = cx,
-                    baseY = baseY,
-                    t = t,
-                    asm = asm,
-                    lvl = lvl,
-                    speak = speak,
-                    listen = listen,
-                    think = thinkAmt.floatValue.coerceIn(0f, 1f),
-                    gazeX = gazeX.floatValue,
-                    gazeY = gazeY.floatValue,
-                    energy = energy,
-                    flicker = flicker,
-                    reveal = reveal,
-                    state = state,
-                    seeds = seeds,
-                    contourPaths = contourPaths,
-                )
-            }
+            // Keep Apex upright (no continuous 360° spinning).
+            drawApexScene(
+                w = w,
+                h = h,
+                unit = unit,
+                tall = tall,
+                cx = cx,
+                baseY = baseY,
+                t = t,
+                asm = asm,
+                lvl = lvl,
+                speak = speak,
+                listen = listen,
+                think = thinkAmt.floatValue.coerceIn(0f, 1f),
+                gazeX = gazeX.floatValue,
+                gazeY = gazeY.floatValue,
+                energy = energy,
+                flicker = flicker,
+                reveal = reveal,
+                state = state,
+                seeds = seeds,
+                contourPaths = contourPaths,
+            )
         }
 
         if (showHud) {

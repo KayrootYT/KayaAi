@@ -184,5 +184,7 @@ internal object KayaShortcuts {
 internal object KayaLiveSessionState {
     @Volatile var inAppLive: Boolean = false
     @Volatile var micLevel: Float = 0f
+    @Volatile var currentState: com.kayai.assistant.voice.KayaVoiceState = com.kayai.assistant.voice.KayaVoiceState.IDLE
+    @Volatile var mirrorListener: ((com.kayai.assistant.voice.KayaVoiceState) -> Unit)? = null
     @Volatile var session: com.kayai.assistant.voice.KayaSharedVoiceSession? = null
 }

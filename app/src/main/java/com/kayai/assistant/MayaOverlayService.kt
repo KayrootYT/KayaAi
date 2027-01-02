@@ -89,9 +89,10 @@ class MayaOverlayService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CONTINUE_LIVE) {
-            // Keep the already-running in-app voice session alive in the background.
-            // Never create a second KayaSharedVoiceSession here: that would clash for the mic.
-            if (container != null || session != null) return START_STICKY
+            // Keep the already-running in-app voice session alive in the background
+            // WITHOUT creating a second KayaSharedVoiceSession, AND show the small
+            // floating orb + NeonRing over other apps (e.g. YouTube) when permitted.
+            if (session != null) return START_STICKY
             isContinuation = true
             isRunning = true
             val channelName = "maya_overlay"
@@ -114,6 +115,16 @@ class MayaOverlayService : Service() {
                 wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KayaAi:VoiceOverlay")
                     .apply { setReferenceCounted(false); acquire() }
+            }
+            if (container == null && android.provider.Settings.canDrawOverlays(this)) {
+                runCatching { showOverlay() }
+            }
+            handleOverlayState(KayaLiveSessionState.currentState)
+            KayaLiveSessionState.mirrorListener = { st ->
+                main.post {
+                    handleOverlayState(st)
+                    orbView?.setLevel(KayaLiveSessionState.micLevel)
+                }
             }
             lastNotificationKey = ""
             return START_NOT_STICKY
@@ -393,7 +404,7 @@ class MayaOverlayService : Service() {
 
     /** Double tap on the orb: close/open the microphone without closing the overlay. */
     private fun toggleMic() {
-        val controller = session ?: return
+        val controller = session ?: KayaLiveSessionState.session ?: return
         if (controller.isActive()) {
             controller.stop()
             setVisualState(OverlayState.IDLE, "Mic band — double tap se on karo", null)
@@ -675,6 +686,7 @@ class MayaOverlayService : Service() {
         com.kayai.assistant.ai.KayaAgentNarration.clear()
         isRunning = false
         isContinuation = false
+        KayaLiveSessionState.mirrorListener = null
         main.removeCallbacksAndMessages(null)
         runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
         wakeLock = null

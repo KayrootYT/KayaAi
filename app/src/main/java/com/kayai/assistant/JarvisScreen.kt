@@ -80,6 +80,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 state = newState
                 if (newState == KayaVoiceState.IDLE) liveStep = ""
                 if (newState != KayaVoiceState.ERROR) errorText = null
+                KayaLiveSessionState.currentState = newState
+                KayaLiveSessionState.mirrorListener?.invoke(newState)
                 KayaLiveSessionState.inAppLive = when (newState) {
                     KayaVoiceState.LISTENING,
                     KayaVoiceState.THINKING,
@@ -180,6 +182,8 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             if (KayaLiveSessionState.session === session) {
                 KayaLiveSessionState.session = null
                 KayaLiveSessionState.inAppLive = false
+                KayaLiveSessionState.currentState = KayaVoiceState.IDLE
+                KayaLiveSessionState.mirrorListener?.invoke(KayaVoiceState.IDLE)
             }
             session.release()
         }
@@ -615,11 +619,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             ) { Text(if (MayaOverlayService.isRunning) "Stop overlay" else "Overlay OFF", color = if (MayaOverlayService.isRunning) colors.primary else muted) }
         }
     }
-    com.kayai.assistant.ui.NeonRingOverlay(
-        active = state == KayaVoiceState.LISTENING || state == KayaVoiceState.THINKING ||
-            state == KayaVoiceState.SPEAKING || state == KayaVoiceState.INTERRUPTED,
-        level = { level },
-    )
+    // NeonRingOverlay is shown only over other apps / when minimized (via MayaOverlayService).
     }
     // Keep an explicit coroutine hook so a rapid close/cancel does not leave pending work.
     LaunchedEffect(state) {

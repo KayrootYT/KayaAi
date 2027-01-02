@@ -148,7 +148,6 @@ internal object PhoneActionCommandRouter {
                 phrase.removePrefix(prefix).trim()
             }
             actionSuffixes.any { phrase.endsWith(it) } -> phrase
-            installedApps.any { normalizeLabel(it.label) == normalizeLabel(phrase) } -> phrase
             else -> return Match(emptyList(), "", recognized = false)
         }
         val suffix = actionSuffixes.firstOrNull { appQuery.endsWith(it) }
