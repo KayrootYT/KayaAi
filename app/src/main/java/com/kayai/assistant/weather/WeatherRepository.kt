@@ -34,14 +34,13 @@ object WeatherRepository {
         includeImd: Boolean = true,
     ): WeatherBundle? = withContext(Dispatchers.IO) {
         val app = context.applicationContext
-        val location = requested ?: WeatherLocationService.loadSelected(app)
-            ?: WeatherLocationService.detect(app, requestFresh = false)
+        val location = requested ?: WeatherLocationService.resolve(app)
         if (location == null) {
             return@withContext cached(app)?.let { it.copy(isStale = true, fromCache = true) }
         }
         val cachedNow = cached(app)
         if (!forceRefresh && cachedNow != null && !cachedNow.isStale && samePlace(cachedNow.location, location)) {
-            return@withContext cachedNow
+            return@withContext cachedNow.copy(location = location)
         }
         val forecastDeferred = async { WeatherApiService.fetchForecast(location) }
         val aqiDeferred = async { WeatherApiService.fetchAirQuality(location) }

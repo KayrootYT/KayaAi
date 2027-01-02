@@ -55,14 +55,12 @@ object ReminderScheduler {
         val intent=Intent(context,ReminderReceiver::class.java).putExtra("id",item.id).putExtra("title",item.title)
         val pending=PendingIntent.getBroadcast(context,item.id,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val alarms=context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val show=PendingIntent.getActivity(context,0,Intent(context,com.kayai.assistant.MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.canScheduleExactAlarms()) {
-                alarms.setWindow(AlarmManager.RTC_WAKEUP, item.triggerAt, item.triggerAt + 60_000L, pending)
-            } else {
-                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.triggerAt, pending)
-            }
+            // setAlarmClock Doze mein bhi time par bajta hai.
+            alarms.setAlarmClock(AlarmManager.AlarmClockInfo(item.triggerAt,show),pending)
         } catch (_: SecurityException) {
-            alarms.setWindow(AlarmManager.RTC_WAKEUP, item.triggerAt, item.triggerAt + 60_000L, pending)
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.triggerAt, pending)
         }
     }
 
@@ -96,7 +94,14 @@ class ReminderReceiver:BroadcastReceiver() {
     override fun onReceive(context:Context,intent:Intent) {
         val id=intent.getIntExtra("id",0)
         val title=intent.getStringExtra("title") ?: "Reminder"
-        if(id!=0) { ReminderScheduler.showNotification(context,id,title);ReminderScheduler.removeFired(context,id)
+        if(id!=0) {
+            ReminderScheduler.removeFired(context,id)
+            // Daily digest sirf notification; alarm aur reminder ring karte hain.
+            val rang = !title.startsWith(com.kayai.assistant.LocalSkills.DIGEST) && runCatching {
+                androidx.core.content.ContextCompat.startForegroundService(context,
+                    Intent(context,AlarmRingService::class.java).putExtra(AlarmRingService.EXTRA_TITLE,title))
+            }.isSuccess
+            if(!rang) ReminderScheduler.showNotification(context,id,title)
             if(title.startsWith(com.kayai.assistant.LocalSkills.DIGEST)) {
                 Regex("(\\d{1,2}):00").find(title)?.let { runCatching { com.kayai.assistant.LocalSkills.scheduleDigest(context,it.groupValues[1].toInt()) } }
             }

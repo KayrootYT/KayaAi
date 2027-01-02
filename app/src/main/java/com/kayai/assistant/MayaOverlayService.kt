@@ -49,8 +49,7 @@ class MayaOverlayService : Service() {
     private var container: LinearLayout? = null
     private var orbView: KayaOrbView? = null
     private var captionView: TextView? = null
-    private var glow: GlowView? = null
-    private var edgeGlows: List<View> = emptyList()
+    private var neonRing: NeonRingView? = null
     private var stopTarget: TextView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var tappedAt = 0L
@@ -364,8 +363,7 @@ class MayaOverlayService : Service() {
             OverlayState.ERROR -> Color.parseColor("#FF7A85")
         }
         orbView?.setState(state, color)
-        glow?.setAccent(color)
-        glow?.on(state != OverlayState.IDLE)
+        neonRing?.setActive(state != OverlayState.IDLE)
         if (!caption.isNullOrBlank()) {
             showCaption(caption, keepOpen = state != OverlayState.IDLE)
         } else if (state == OverlayState.IDLE) {
@@ -439,11 +437,7 @@ class MayaOverlayService : Service() {
             runCatching { wm.addView(this, ep) }
         }
 
-        // Four thin, completely non-touchable edge strips form a continuous rotating
-        // glow ring around the display while Kaya runs in background, without adding
-        // a full-screen overlay that could swallow touches on Android 12+/OEM ROMs.
-        glow = null
-        edgeGlows = installEdgeGlows(type, d)
+        neonRing = installNeonRing(type)
 
         val orbSize = (62 * d).toInt()
         val orb = KayaOrbView(this, false).apply {
@@ -687,14 +681,12 @@ class MayaOverlayService : Service() {
         session?.release()
         session = null
         container?.let { runCatching { wm.removeView(it) } }
-        glow?.let { runCatching { wm.removeView(it) } }
+        neonRing?.let { runCatching { wm.removeView(it) } }
         stopTarget?.let { runCatching { wm.removeView(it) } }
-        edgeGlows.forEach { runCatching { wm.removeView(it) } }
-        edgeGlows = emptyList()
         container = null
         orbView = null
         captionView = null
-        glow = null
+        neonRing = null
         stopTarget = null
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         super.onDestroy()
@@ -807,99 +799,86 @@ class MayaOverlayService : Service() {
         }
     }
 
-    private fun installEdgeGlows(type: Int, d: Float): List<View> {
-        val thick = (14 * d).toInt()
-        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        return (0 until 4).map { edge ->
-            val view = EdgeGlowView(this, edge, thick)
-            val lp = when (edge) {
-                0 -> WindowManager.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, thick, type, flags, PixelFormat.TRANSLUCENT).apply {
-                    gravity = Gravity.TOP
-                }
-                1 -> WindowManager.LayoutParams(thick, android.view.ViewGroup.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
-                    gravity = Gravity.RIGHT
-                }
-                2 -> WindowManager.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, thick, type, flags, PixelFormat.TRANSLUCENT).apply {
-                    gravity = Gravity.BOTTOM
-                }
-                else -> WindowManager.LayoutParams(thick, android.view.ViewGroup.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
-                    gravity = Gravity.LEFT
-                }
-            }
-            runCatching { wm.addView(view, lp) }
-            view
+    /**
+     * Ek hi full-screen, non-touchable window. Android 12+ touches ko neeche tabhi
+     * jaane deta hai jab aisi window ka alpha system limit (0.8) ke andar ho.
+     */
+    private fun installNeonRing(type: Int): NeonRingView {
+        val view = NeonRingView(this)
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        if (Build.VERSION.SDK_INT >= 31) {
+            lp.alpha = getSystemService(android.hardware.input.InputManager::class.java)
+                .maximumObscuringOpacityForTouch
         }
+        runCatching { wm.addView(view, lp) }
+        return view
     }
 
-    /** Thin edge strip with a travelling coloured glow; four instances ring the screen. */
-    private class EdgeGlowView(
-        context: android.content.Context,
-        private val edge: Int,
-        private val thick: Int
-    ) : View(context) {
-        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            val now = SystemClock.uptimeMillis().toFloat()
-            val progress = ((now / 5_200f) + edge * 0.25f) % 1f
-            val hue = (Color.HSVToColor(floatArrayOf((now / 55f + edge * 40f) % 360f, 0.78f, 1f)) and 0x00FFFFFF) or 0x99000000.toInt()
-            // Constant soft rim on all four sides.
-            rimPaint.shader = LinearGradient(
-                0f, 0f, if (w > h) w else 0f, if (h > w) h else 0f,
-                intArrayOf(Color.TRANSPARENT, hue, Color.TRANSPARENT), null, Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, rimPaint)
-            // Travelling comet completes one full lap around the four edges.
-            val cx: Float
-            val cy: Float
-            when (edge) {
-                0 -> { cx = progress * w; cy = 0f }
-                1 -> { cx = w; cy = progress * h }
-                2 -> { cx = (1f - progress) * w; cy = h }
-                else -> { cx = 0f; cy = (1f - progress) * h }
-            }
-            val rad = (thick * 12f).coerceAtLeast(140f)
-            glowPaint.shader = RadialGradient(
-                cx, cy, rad,
-                intArrayOf(Color.argb(220, 120, 225, 255), Color.argb(110, 155, 120, 255), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, glowPaint)
-            postInvalidateOnAnimation()
-        }
-    }
-
-    private class GlowView(context: android.content.Context) : View(context) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 20f }
-        private val matrix2 = Matrix()
-        private var angle = 0f
-        private var accent = Color.CYAN
-
-        fun setAccent(color: Int) { accent = color }
-        fun on(show: Boolean) {
-            visibility = if (show) VISIBLE else INVISIBLE
-            invalidate()
-        }
+    private class NeonRingView(context: android.content.Context) : View(context) {
+        private val colors = intArrayOf(
+            0xFF00F0FF.toInt(), 0xFF7B2FFF.toInt(), 0xFFFF2BD6.toInt(),
+            0xFFFF8A00.toInt(), 0xFF00FF9D.toInt(), 0xFF00F0FF.toInt()
+        )
+        private val density = resources.displayMetrics.density
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = android.graphics.Path()
+        private val measure = android.graphics.PathMeasure()
+        private val spin = Matrix()
+        private val pos = FloatArray(2)
+        private var shader: SweepGradient? = null
+        private var smooth = 0f
 
         init { visibility = INVISIBLE }
 
+        fun setActive(active: Boolean) {
+            visibility = if (active) VISIBLE else INVISIBLE
+            if (active) invalidate()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            val inset = 3f * density
+            val r = 36f * density
+            shader = SweepGradient(w / 2f, h / 2f, colors, null)
+            path.reset()
+            path.addRoundRect(inset, inset, w - inset, h - inset, r, r, android.graphics.Path.Direction.CW)
+            measure.setPath(path, true)
+        }
+
         override fun onDraw(canvas: Canvas) {
-            val shader = SweepGradient(
-                width / 2f, height / 2f,
-                intArrayOf(accent, Color.parseColor("#3B82F6"), Color.parseColor("#C084FC"), accent),
-                null
-            )
-            angle = (angle + 4f) % 360f
-            matrix2.setRotate(angle, width / 2f, height / 2f)
-            shader.setLocalMatrix(matrix2)
-            paint.shader = shader
-            canvas.drawRoundRect(6f, 6f, width - 6f, height - 6f, 56f, 56f, paint)
+            val sweep = shader ?: return
+            val t = (SystemClock.uptimeMillis() % 100_000L) / 1000f
+            smooth += (com.kayai.assistant.voice.KayaVoiceAmplitude.current() - smooth) * 0.2f
+            val power = 1f + smooth * 1.6f + (kotlin.math.sin(t * 2.4f) + 1f) / 8f
+            spin.setRotate(t * 90f, width / 2f, height / 2f)
+            sweep.setLocalMatrix(spin)
+            paint.shader = sweep
+            val widths = floatArrayOf(34f, 22f, 13f, 7f, 3f)
+            val alphas = floatArrayOf(0.07f, 0.13f, 0.25f, 0.55f, 1f)
+            for (i in widths.indices) {
+                paint.strokeWidth = widths[i] * density * if (i < 3) power else 1f
+                paint.alpha = (alphas[i] * 255).toInt()
+                canvas.drawPath(path, paint)
+            }
+            for (k in 0..1) {
+                val head = (t * 0.28f + k * 0.5f) % 1f
+                for (j in 0 until 28) {
+                    val f = 1f - j / 28f
+                    measure.getPosTan(((head - j * 0.004f + 1f) % 1f) * measure.length, pos, null)
+                    dot.color = Color.WHITE
+                    dot.alpha = (f * f * 255).toInt()
+                    canvas.drawCircle(pos[0], pos[1], (1f + 3f * f) * density, dot)
+                }
+            }
             if (visibility == VISIBLE) postInvalidateOnAnimation()
         }
     }

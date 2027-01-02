@@ -113,8 +113,8 @@ internal fun rememberGlassPalette(): GlassPalette {
             )
             "amoled" -> GlassPalette(
                 isDark = true,
-                surface = Color(0xFF0A1626).copy(alpha = 0.54f),
-                surfaceStrong = Color(0xFF0F1F35).copy(alpha = 0.70f),
+                surface = Color(0xFF100E0A).copy(alpha = 0.54f),
+                surfaceStrong = Color(0xFF19160F).copy(alpha = 0.70f),
                 clearSurface = Color.White.copy(alpha = 0.07f),
                 border = Color.White.copy(alpha = 0.16f),
                 glassBorder = Brush.linearGradient(
@@ -141,7 +141,7 @@ internal fun rememberGlassPalette(): GlassPalette {
                 highlight = Brush.linearGradient(
                     listOf(Color.White.copy(alpha = 0.06f), Color.Transparent, colors.primary.copy(alpha = 0.03f))
                 ),
-                backdrop = Brush.verticalGradient(listOf(Color(0xFF01040A), Color(0xFF050E1C), Color(0xFF010409))),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF0B0906), Color(0xFF000000))),
                 glowPrimary = colors.primary.copy(alpha = 0.10f),
                 glowSecondary = colors.secondary.copy(alpha = 0.08f),
                 glowTertiary = colors.tertiary.copy(alpha = 0.05f),
@@ -149,8 +149,8 @@ internal fun rememberGlassPalette(): GlassPalette {
             )
             "dark" -> GlassPalette(
                 isDark = true,
-                surface = Color(0xFF0C1D37).copy(alpha = 0.44f),
-                surfaceStrong = Color(0xFF122846).copy(alpha = 0.60f),
+                surface = Color(0xFF15131A).copy(alpha = 0.44f),
+                surfaceStrong = Color(0xFF1F1C25).copy(alpha = 0.60f),
                 clearSurface = Color.White.copy(alpha = 0.09f),
                 border = Color.White.copy(alpha = 0.22f),
                 glassBorder = Brush.linearGradient(
@@ -158,7 +158,7 @@ internal fun rememberGlassPalette(): GlassPalette {
                         Color.White.copy(alpha = 0.50f),
                         Color.White.copy(alpha = 0.10f),
                         colors.primary.copy(alpha = 0.36f),
-                        KayaViolet.copy(alpha = 0.24f)
+                        colors.secondary.copy(alpha = 0.24f)
                     )
                 ),
                 specularRim = Brush.linearGradient(
@@ -182,7 +182,7 @@ internal fun rememberGlassPalette(): GlassPalette {
                 highlight = Brush.linearGradient(
                     listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.02f), colors.primary.copy(alpha = 0.05f))
                 ),
-                backdrop = Brush.verticalGradient(listOf(Color(0xFF0A1E42), Color(0xFF16407E), Color(0xFF081733))),
+                backdrop = Brush.verticalGradient(listOf(Color(0xFF0C0B10), Color(0xFF17131C), Color(0xFF0A090D))),
                 glowPrimary = colors.primary.copy(alpha = 0.18f),
                 glowSecondary = colors.secondary.copy(alpha = 0.14f),
                 glowTertiary = colors.tertiary.copy(alpha = 0.10f),

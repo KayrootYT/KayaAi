@@ -133,5 +133,8 @@ class WeatherParsingTest {
         assertEquals("Delhi", WeatherVoice.extractCityName("Delhi ka weather batao"))
         assertEquals("Pune", WeatherVoice.extractCityName("kal Pune mein baarish hogi kya"))
         assertEquals("Jaipur", WeatherVoice.extractCityName("weather in Jaipur"))
+        assertEquals("Gajraula", WeatherVoice.extractCityName("mujhe Gajraula ka mausam batao"))
+        assertEquals(null, WeatherVoice.extractCityName("mausam kaa haal batao"))
+        assertEquals(null, WeatherVoice.extractCityName("yahan ka temperature kya hai"))
     }
 }

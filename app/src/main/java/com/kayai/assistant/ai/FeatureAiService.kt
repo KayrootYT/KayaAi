@@ -92,7 +92,7 @@ object FeatureAiService {
         // Direct keyless Indian weather path: answers verified live questions without
         // requiring an LLM API key or inventing data. Explicit "open weather app" requests
         // still go through the normal agent/app path.
-        val explicitAppRequest = listOf("weather app", "mausam app", "app khol", "app mein", "browser", "google").any {
+        val explicitAppRequest = listOf("app khol", "open weather", "browser", "google").any {
             cleanInput.lowercase().contains(it)
         }
         if (!explicitAppRequest && KayaSmartRouter.isWeatherQuery(cleanInput)) {

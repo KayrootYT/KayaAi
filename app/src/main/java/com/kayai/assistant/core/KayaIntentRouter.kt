@@ -67,7 +67,7 @@ internal object KayaIntentRouter {
         "order ", "mangwa", " automating", "screen", "tap ", "click ", "scroll", "type ", "open app", "app khol"
     )
     private val PHONE_HINTS = listOf(
-        "alarm", "reminder", "call ", "phone", "message", "whatsapp", "sms", "torch", "flashlight",
+        "alarm", "aalam", "alaram", "alram", "reminder", "call ", "phone", "message", "whatsapp", "sms", "torch", "flashlight",
         "volume", "mute", "wifi", "bluetooth", "settings", "calendar", "battery", "time", "date"
     )
     private val ALLOWED_SCREEN_ACTIONS = setOf(

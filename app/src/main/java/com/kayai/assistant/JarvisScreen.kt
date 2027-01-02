@@ -311,6 +311,7 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
     val jarvisCharacter = remember(context) { KayaAvatarCharacterPref.read(context) }
 
     BackHandler { onClose() }
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -510,9 +511,9 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
             onClick = { toggleMic() },
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             colors = when (state) {
-                KayaVoiceState.LISTENING -> listOf(Color(0xFF37C8FF), Color(0xFF5E7BFF), Color(0xFF8A5CFF))
-                KayaVoiceState.THINKING, KayaVoiceState.SPEAKING -> listOf(Color(0xFF7C6BFF), Color(0xFFB45CFF), Color(0xFFD46BFF))
-                else -> listOf(Color(0xFF38B8FF), Color(0xFF5E7BFF), Color(0xFFA55CFF))
+                KayaVoiceState.LISTENING -> listOf(Color(0xFF8A6A1F), Color(0xFFA8842C), Color(0xFF7A5A18))
+                KayaVoiceState.THINKING, KayaVoiceState.SPEAKING -> listOf(Color(0xFF6E4F14), Color(0xFF9C7A28), Color(0xFF6E4F14))
+                else -> KayaPrimaryGradient
             }
         )
         val transcriptScroll = rememberScrollState()
@@ -613,6 +614,12 @@ internal fun JarvisScreen(onClose: () -> Unit, onOpenVoiceStudio: (String) -> Un
                 enabled = MayaOverlayService.isRunning,
             ) { Text(if (MayaOverlayService.isRunning) "Stop overlay" else "Overlay OFF", color = if (MayaOverlayService.isRunning) colors.primary else muted) }
         }
+    }
+    com.kayai.assistant.ui.NeonRingOverlay(
+        active = state == KayaVoiceState.LISTENING || state == KayaVoiceState.THINKING ||
+            state == KayaVoiceState.SPEAKING || state == KayaVoiceState.INTERRUPTED,
+        level = { level },
+    )
     }
     // Keep an explicit coroutine hook so a rapid close/cancel does not leave pending work.
     LaunchedEffect(state) {

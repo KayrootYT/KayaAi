@@ -17,6 +17,9 @@ internal object WeatherVoice {
             WeatherApiService.searchCities(requestedCity).firstOrNull { it.country.equals("India", true) }
                 ?: WeatherApiService.searchCities(requestedCity).firstOrNull()
         } else null
+        if (!requestedCity.isNullOrBlank() && location == null) {
+            return@withContext "$requestedCity ka mausam nahi mila. Sheher ka naam aur internet check karo."
+        }
         val bundle = WeatherRepository.getWeather(context, location)
             ?: return@withContext "Mausam data abhi available nahi hai. City bata kar dobara poochho ya internet check karo."
         val stalePrefix = if (bundle.isStale) "Purana cached data: " else ""
@@ -118,16 +121,27 @@ internal object WeatherVoice {
         }
     }
 
+    /** Ye shabd kabhi sheher ka naam nahi hote. */
+    private val FILLER_WORDS = (
+        "haal hal batao bata bataiye bataye do kya kaisa kaisi kaise hai h ho aaj kal parso abhi " +
+            "yahan yaha idhar wahan waha mere mera meri mujhe area city sheher shehar ghar bahar " +
+            "ka kaa ki ke ko se pe par mein me mai wala today tomorrow now the is my here outside " +
+            "please pls kaya mausam weather temperature temp taapman forecast rain baarish aqi " +
+            "kitna kitni hoga hogi agale next din week what whats how current location like of in " +
+            "at for subah sham raat bhi toh to na zara jara check karo kar karke tell me give show " +
+            "sakta sakti aur ya yah ye wo"
+        ).split(" ").toSet()
+
     private fun firstPatternCity(query: String): String? {
-        val stop = setOf("aaj", "kal", "agale", "next", "today", "tomorrow", "area", "mere", "mera", "kaisa", "hogi", "hai", "batao", "bataiye")
         val patterns = listOf(
-            Regex("""(?:weather|mausam|temperature|temp|forecast|aqi|baarish|rain)\s+(?:in|at|of|for|mein|me|ka|ki)\s+([A-Za-z][A-Za-z\s]{1,28})""", RegexOption.IGNORE_CASE),
-            Regex("""^([A-Za-z][A-Za-z\s]{1,28}?)\s+(?:ka|ki|mein|me|weather|mausam|temperature|forecast|baarish|rain)\b""", RegexOption.IGNORE_CASE),
-            Regex("""\b(?:kal|aaj|tomorrow|today)\s+([A-Za-z][A-Za-z\s]{1,24}?)\s+(?:mein|me|ka|ki)\b""", RegexOption.IGNORE_CASE),
+            Regex("""(?:weather|mausam|temperature|temp|forecast|aqi|baarish|rain)\s+(?:in|at|of|for|mein|me|ka|kaa|ki)\s+([A-Za-z][A-Za-z\s]{1,28})""", RegexOption.IGNORE_CASE),
+            Regex("""^([A-Za-z][A-Za-z\s]{1,40}?)\s+(?:ka|kaa|ki|mein|me|weather|mausam|temperature|forecast|baarish|rain)\b""", RegexOption.IGNORE_CASE),
         )
         for (regex in patterns) {
-            val match = regex.find(query)?.groupValues?.get(1)?.trim().orEmpty()
-                .split(Regex("\\s+")).takeWhile { it.lowercase() !in stop }.joinToString(" ").trim()
+            val match = regex.find(query)?.groupValues?.get(1).orEmpty()
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() && it.lowercase(Locale.ROOT) !in FILLER_WORDS }
+                .joinToString(" ")
             if (match.length >= 2) return match
         }
         return null

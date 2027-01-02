@@ -199,6 +199,7 @@ internal fun SettingsScreen(
             onOpenDiagnostics = { diagnosticsOpen = true }
         )
         SettingsAiSection(secrets = secrets, onSavedChanged = { savedKey = it })
+        AlarmSettingsSection()
         SettingsDeviceSection(resumeTick)
         SettingsAssistantSection(resumeTick)
         Spacer(Modifier.height(16.dp))

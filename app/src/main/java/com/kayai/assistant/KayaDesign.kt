@@ -88,7 +88,7 @@ internal val KayaMint = Color(0xFF5CE6B5)
 internal val KayaRose = Color(0xFFFF7EB2)
 internal val KayaOrange = Color(0xFFFFB05C)
 
-internal val KayaPrimaryGradient = listOf(Color(0xFF38B8FF), Color(0xFF5E7BFF), Color(0xFFA55CFF))
+internal val KayaPrimaryGradient = listOf(Color(0xFF7A5A18), Color(0xFF9C7A28), Color(0xFF6E4F14))
 internal val KayaOrbGradient = listOf(Color(0xFF79ECFF), Color(0xFF4B8BFF), Color(0xFF8A5CFF), Color(0xFFC05BFF))
 internal val KayaLotusGradient = listOf(Color(0xFF7FF0FF), Color(0xFF8FA8FF), Color(0xFFC17BFF), Color(0xFFE08CFF))
 internal val KayaSuccess = Color(0xFF4BE3A4)
@@ -151,55 +151,26 @@ private fun colorSchemeFor(mode: String) = when (mode) {
         onError = Color.White
     )
     "amoled" -> androidx.compose.material3.darkColorScheme(
-        primary = Color(0xFF7CEBFF), onPrimary = Color(0xFF00151D),
-        primaryContainer = Color(0xFF12313C), onPrimaryContainer = Color(0xFFDDF9FF),
-        secondary = Color(0xFFC4A6FF), onSecondary = Color(0xFF1A0C35),
-        tertiary = Color(0xFF70F2CF), onTertiary = Color(0xFF002018),
-        background = Color(0xFF010409), onBackground = Color(0xFFF7FAFF),
-        surface = Color(0xFF081120), onSurface = Color(0xFFF7FAFF),
-        surfaceVariant = Color(0xFF0D1B2E), onSurfaceVariant = Color(0xFFB8C0CC),
-        outline = Color(0x557CEBFF), outlineVariant = Color(0x263C5960),
+        primary = Color(0xFFE6C76E), onPrimary = Color(0xFF241A00),
+        primaryContainer = Color(0xFF4A3A12), onPrimaryContainer = Color(0xFFFFEDB8),
+        secondary = Color(0xFFD8C3A0), onSecondary = Color(0xFF2B2010),
+        tertiary = Color(0xFFB9D3B0), onTertiary = Color(0xFF14240F),
+        background = Color(0xFF000000), onBackground = Color(0xFFF8F3E8),
+        surface = Color(0xFF0B0A08), onSurface = Color(0xFFF8F3E8),
+        surfaceVariant = Color(0xFF17140F), onSurfaceVariant = Color(0xFFCFC5AF),
+        outline = Color(0x66E6C76E), outlineVariant = Color(0x2EE6C76E),
         error = Color(0xFFFF8FA3), onError = Color(0xFF3E0A18)
     )
-    "dark" -> androidx.compose.material3.darkColorScheme(
-        primary = Color(0xFF7CE0FF),
-        onPrimary = Color(0xFF042033),
-        primaryContainer = Color(0xFF12407A),
-        onPrimaryContainer = Color(0xFFD9F5FF),
-        secondary = Color(0xFFBEA8FF),
-        onSecondary = Color(0xFF1F1245),
-        tertiary = Color(0xFF6DF1C7),
-        onTertiary = Color(0xFF052A20),
-        background = Color(0xFF081733),
-        onBackground = Color(0xFFFFFFFF),
-        surface = Color(0xFF0D1D3A),
-        onSurface = Color(0xFFFFFFFF),
-        surfaceVariant = Color(0xFF132B50),
-        onSurfaceVariant = Color(0xFFC4D4F0),
-        outline = Color(0x66D4E4FF),
-        outlineVariant = Color(0x2ED4E4FF),
-        error = Color(0xFFFF8FA1),
-        onError = Color(0xFF3C0914)
-    )
     else -> androidx.compose.material3.darkColorScheme(
-        primary = Color(0xFF74E5FF),
-        onPrimary = Color(0xFF032338),
-        primaryContainer = Color(0xFF174E9C),
-        onPrimaryContainer = Color(0xFFE2F6FF),
-        secondary = Color(0xFFC4A6FF),
-        onSecondary = Color(0xFF24114F),
-        tertiary = Color(0xFF70F2CF),
-        onTertiary = Color(0xFF042C24),
-        background = Color(0xFF071B3F),
-        onBackground = Color(0xFFFFFFFF),
-        surface = Color(0xFF0D2A5B),
-        onSurface = Color(0xFFFFFFFF),
-        surfaceVariant = Color(0xFF143A76),
-        onSurfaceVariant = Color(0xFFD2E2FF),
-        outline = Color(0x66FFFFFF),
-        outlineVariant = Color(0x2EFFFFFF),
-        error = Color(0xFFFF8FA3),
-        onError = Color(0xFF3E0A18)
+        primary = Color(0xFFE6C76E), onPrimary = Color(0xFF241A00),
+        primaryContainer = Color(0xFF4A3A12), onPrimaryContainer = Color(0xFFFFEDB8),
+        secondary = Color(0xFFD8C3A0), onSecondary = Color(0xFF2B2010),
+        tertiary = Color(0xFFB9D3B0), onTertiary = Color(0xFF14240F),
+        background = Color(0xFF0C0B10), onBackground = Color(0xFFF8F3E8),
+        surface = Color(0xFF15131A), onSurface = Color(0xFFF8F3E8),
+        surfaceVariant = Color(0xFF211E26), onSurfaceVariant = Color(0xFFCFC5AF),
+        outline = Color(0x66E6C76E), outlineVariant = Color(0x2EE6C76E),
+        error = Color(0xFFFF8FA3), onError = Color(0xFF3E0A18)
     )
 }
 

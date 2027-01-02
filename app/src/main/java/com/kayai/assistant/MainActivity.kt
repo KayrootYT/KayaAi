@@ -1,5 +1,6 @@
 package com.kayai.assistant
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -167,7 +168,6 @@ class MainActivity : ComponentActivity() {
         // While Kaya is open, keep the conversation display awake. Background
         // behavior is handled separately by the foreground overlay service.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
         setContent { KayAiApp() }
     }
 
@@ -314,7 +314,14 @@ private fun KayAiApp() {
                 }
             }
         } else if (page == "weather") {
-            com.kayai.assistant.ui.WeatherScreen(onBack = { weatherOpen = false })
+            Box(
+                Modifier.fillMaxSize()
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                com.kayai.assistant.ui.WeatherScreen(onBack = { weatherOpen = false })
+            }
         } else if (page == "apex") {
             KayaApexAvatarScreen(
                 onBack = { apexAvatarOpen = false },

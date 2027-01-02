@@ -113,46 +113,18 @@ internal object PhoneActionDispatcher {
         }.getOrElse { PhoneCommandResult(true, "Volume adjust nahi ho paya.") }
     }
 
+    /** Kaya ka apna alarm, taaki chuni hui ringtone aur vibration chale. */
     private fun setSystemOrFallbackAlarm(context: Context, hour: Int, minute: Int): PhoneCommandResult {
         val formatted = String.format(Locale.US, "%02d:%02d", hour, minute)
-        val systemOk = runCatching {
-            val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-                .putExtra(AlarmClock.EXTRA_HOUR, hour)
-                .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "Kaya Alarm")
-                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-        }.isSuccess
-        if (systemOk) {
-            // Some Clock apps still bring their UI forward despite EXTRA_SKIP_UI.
-            // Return to the previous screen so Kaya never "opens the phone and leaves it there".
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                val pkg = com.kayai.assistant.KayAiAccessibilityService.instance?.currentPackageName.orEmpty()
-                if (pkg.contains("deskclock", true) || pkg.contains("clock", true)) {
-                    runCatching {
-                        com.kayai.assistant.KayAiAccessibilityService.instance?.runGlobalAction(
-                            android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
-                        )
-                    }
-                }
-            }, 900L)
-            return PhoneCommandResult(true, "$formatted ka alarm set kar diya hai!", true)
-        }
-        // Fallback: schedule a local exact reminder if the device's Clock app blocks ACTION_SET_ALARM.
         return runCatching {
             val now = java.time.ZonedDateTime.now()
             var target = now.withHour(hour).withMinute(minute).withSecond(0).withNano(0)
             if (!target.isAfter(now)) target = target.plusDays(1)
             com.kayai.assistant.reminders.ReminderScheduler.schedule(
-                context,
-                "Alarm ($formatted)",
-                target.toInstant().toEpochMilli()
+                context, "Alarm ($formatted)", target.toInstant().toEpochMilli()
             )
-            PhoneCommandResult(true, "Clock app ne allow nahi kiya, isliye $formatted ka Kaya alarm reminder set kar diya hai!")
-        }.getOrElse {
-            PhoneCommandResult(true, "Alarm set nahi ho paya.")
-        }
+            PhoneCommandResult(true, "$formatted ka alarm set kar diya hai!", true)
+        }.getOrElse { PhoneCommandResult(true, "Alarm set nahi ho paya.") }
     }
 
     private fun performNav(action: Int, doneMsg: String): PhoneCommandResult {
@@ -173,7 +145,8 @@ internal object PhoneActionDispatcher {
             .replace(Regex("\\s+"), " ")
 
         // Strip common wake/polite prefixes for direct command parsing.
-        var clean = normalized
+        // Aam spelling galtiyan: aalam / alaram / alram.
+        var clean = normalized.replace(Regex("\\b(aalam|alaram|alram)\\b"), "alarm")
         listOf("hey kaya ", "ok kaya ", "hi kaya ", "kaya ", "zara ", "jara ", "please ", "bhai ", "yaar ")
             .forEach { prefix -> if (clean.startsWith(prefix)) clean = clean.removePrefix(prefix).trim() }
 

@@ -84,8 +84,8 @@ internal fun WeatherScreen(onBack: () -> Unit) {
     val favourites = remember { mutableStateListOf<WeatherLocation>() }
     var isFav by remember { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.any { it }) {
             scope.launch {
                 loading = true
                 val detected = withContext(Dispatchers.IO) { WeatherLocationService.detect(context, requestFresh = true) }
@@ -121,17 +121,15 @@ internal fun WeatherScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         favourites.addAll(withContext(Dispatchers.IO) { WeatherLocationService.loadFavourites(context) })
         val saved = withContext(Dispatchers.IO) { WeatherLocationService.loadSelected(context) }
-        if (saved != null) {
+        if (saved != null && saved.source != "gps") {
             refresh(saved, force = false)
         } else if (WeatherLocationService.hasLocationPermission(context)) {
-            val detected = withContext(Dispatchers.IO) { WeatherLocationService.detect(context, requestFresh = false) }
-            if (detected != null) {
-                WeatherLocationService.saveSelected(context, detected)
-                refresh(detected, force = false)
-            } else showLocationSheet = true
-        } else {
-            // Do not silently prompt; cached data if any, else ask user to choose.
+            refresh(null, force = false)
             if (bundle == null) showLocationSheet = true
+        } else if (saved != null) {
+            refresh(saved, force = false)
+        } else if (bundle == null) {
+            showLocationSheet = true
         }
     }
 
@@ -159,7 +157,7 @@ internal fun WeatherScreen(onBack: () -> Unit) {
                         Icons.Outlined.Refresh, "Refresh weather",
                         tint = colors.primary,
                         modifier = Modifier.size(22.dp).iosPressFeedback()
-                            .clickable { scope.launch { refresh(bundle?.location, force = true) } }
+                            .clickable { scope.launch { refresh(bundle?.location?.takeIf { it.source != "gps" }, force = true) } }
                     )
                     Spacer(Modifier.width(12.dp))
                     Icon(
@@ -189,7 +187,7 @@ internal fun WeatherScreen(onBack: () -> Unit) {
                             } else error = "GPS/location abhi available nahi hai."
                             loading = false
                         }
-                    } else permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    } else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -231,7 +229,7 @@ internal fun WeatherScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth(), corner = 20.dp) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(it, color = colors.error, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { scope.launch { refresh(bundle?.location, force = true) } }) { Text("Retry") }
+                    TextButton(onClick = { scope.launch { refresh(bundle?.location?.takeIf { it.source != "gps" }, force = true) } }) { Text("Retry") }
                 }
             }
         }
@@ -249,6 +247,15 @@ internal fun WeatherScreen(onBack: () -> Unit) {
             // Current temperature hero card
             GlassCard(Modifier.fillMaxWidth(), corner = 30.dp, strong = true) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                    Text(
+                        "📍 ${b.location.name}",
+                        color = colors.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        b.location.displayName + if (b.location.source == "gps") " • Current location" else "",
+                        color = colors.onSurfaceVariant, fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(14.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         WeatherIcon(weatherIconKind(b.current?.weatherCode ?: -1), Modifier.size(76.dp))
                         Spacer(Modifier.width(14.dp))
@@ -331,7 +338,7 @@ internal fun WeatherScreen(onBack: () -> Unit) {
                 },
                 onDetect = {
                     showLocationSheet = false
-                    permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
                 },
                 onDismiss = { showLocationSheet = false }
             )
