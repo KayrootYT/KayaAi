@@ -404,10 +404,19 @@ private fun DrawScope.drawApexScene(
     val cosT = cos(spinAngle)
     val sinT = sin(spinAngle)
 
-    // ------------------------------------------------------------------
-    // Transparent canvas: let the app's scenic background show through.
-    // The avatar body below renders its own depth and glow.
-    drawCircle(
+    drawTransform {
+        // Apply 3D spin rotation for "alive" feel.
+        val spinDegrees = spinAngle * 180f / PI.toFloat()
+        rotate(spinDegrees, cx, baseY)
+        // Approximate 3D tilt: gazeX tilts vertically, gazeY tilts horizontally.
+        val tiltScaleX = cos(tiltY).coerceIn(0.7f, 1.3f)
+        val tiltScaleY = cos(tiltX).coerceIn(0.7f, 1.3f)
+        scale(tiltScaleX, tiltScaleY)
+
+        // ------------------------------------------------------------------
+        // Transparent canvas: let the app's scenic background show through.
+        // The avatar body below renders its own depth and glow.
+        drawCircle(
         Brush.radialGradient(
             listOf(
                 Color(0xFF0A6EE0).copy(alpha = (0.20f + 0.10f * energy).coerceIn(0f, 0.4f)),
@@ -1049,6 +1058,7 @@ private fun DrawScope.drawApexScene(
             center = orbCenter,
         )
     }
+    }   // close drawTransform — applies spin + 3D tilt to the whole avatar
 }
 
 /**
