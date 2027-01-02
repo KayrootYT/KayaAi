@@ -12,11 +12,17 @@ object KayaDeviceCommands {
         .replace(Regex("\\s+"), " ")
         .trim()
 
+    private fun containsWord(t: String, words: List<String>): Boolean =
+        words.any { w ->
+            if (w.all { it.isLetter() && it.code < 128 }) Regex("\\b${Regex.escape(w)}\\b").containsMatchIn(t)
+            else w in t
+        }
+
     fun extractPercent(text: String, allowBareNumber: Boolean = false): Int? {
         val t = normalize(text)
-        if (listOf("full", "poora", "poori", "pura", "puri", "max", "maximum", "फुल", "पूरा", "मैक्स").any { it in t }) return 100
-        if (listOf("half", "aadha", "adha", "50%", "medium", "आधा", "मीडियम").any { it in t }) return 50
-        if (listOf("minimum", "zero", "bilkul kam", "मिनिमम", "जीरो").any { it in t }) return 0
+        if (containsWord(t, listOf("full", "poora", "poori", "pura", "puri", "max", "maximum", "फुल", "पूरा", "मैक्स"))) return 100
+        if (containsWord(t, listOf("half", "aadha", "adha", "50%", "medium", "आधा", "मीडियम"))) return 50
+        if (containsWord(t, listOf("minimum", "zero", "bilkul kam", "मिनिमम", "जीरो"))) return 0
         val explicit = Regex("(\\d{1,3})\\s*(%|percent|pratishat|प्रतिशत|per\\s*cent)").find(t)
         if (explicit != null) return explicit.groupValues[1].toIntOrNull()?.coerceIn(0, 100)
         if (allowBareNumber) {
