@@ -67,8 +67,15 @@ internal object KayaIntentRouter {
         "order ", "mangwa", " automating", "screen", "tap ", "click ", "scroll", "type ", "open app", "app khol"
     )
     private val PHONE_HINTS = listOf(
-        "alarm", "aalam", "alaram", "alram", "reminder", "call ", "phone", "message", "whatsapp", "sms", "torch", "flashlight",
-        "volume", "mute", "wifi", "bluetooth", "settings", "calendar", "battery", "time", "date"
+        "alarm", "aalam", "alaram", "alram", "timer", "reminder", "call ", "phone", "message", "whatsapp", "sms",
+        "torch", "flashlight", "टॉर्च", "फ्लैशलाइट",
+        "volume", "वॉल्यूम", "sound", "awaz", "awaaz", "आवाज", "आवाज़",
+        "brightness", "brightnes", "brighness", "ब्राइटनेस", "chamak", "चमक", "roshni", "रोशनी",
+        "mute", "unmute", "silent", "vibrate", "dnd", "do not disturb",
+        "wifi", "wi-fi", "bluetooth", "hotspot", "airplane", "aeroplane", "flight mode", "mobile data", "internet",
+        "auto rotate", "rotation", "screen timeout", "screenshot", "camera",
+        "pause", "resume", "next song", "previous song", "agla gana", "pichhla gana", "gana roko",
+        "settings", "calendar", "battery", "बैटरी", "storage", "time", "date"
     )
     private val ALLOWED_SCREEN_ACTIONS = setOf(
         "READ_SCREEN", "TAP_ID", "CLICK_TEXT", "CLICK_DESCRIPTION", "CLICK_POINT", "VISION_TAP",

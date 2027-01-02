@@ -18,6 +18,32 @@ class KayaDeviceLogicTest {
         assertEquals(KayaDeviceCommands.VolumeStream.RING, stream)
         assertEquals(40, pct)
         assertEquals(KayaDeviceCommands.VolumeStream.MEDIA, KayaDeviceCommands.volumeCommand("volume 50 percent")!!.first)
+        assertEquals(60, KayaDeviceCommands.brightnessPercent("brightness 60"))
+        assertEquals(20, KayaDeviceCommands.brightnessDelta("brightness up karo"))
+        assertEquals(-20, KayaDeviceCommands.brightnessDelta("ब्राइटनेस कम कर दो"))
+        assertEquals(KayaDeviceCommands.VolumeStream.MEDIA to 20, KayaDeviceCommands.volumeDelta("volume up karo"))
+        assertEquals(KayaDeviceCommands.VolumeStream.MEDIA to -20, KayaDeviceCommands.volumeDelta("awaaz kam kar do"))
+        assertEquals(KayaDeviceCommands.VolumeStream.RING to 20, KayaDeviceCommands.volumeDelta("ringtone volume badhao"))
+        assertEquals(true, KayaDeviceCommands.autoBrightnessCommand("auto brightness on karo"))
+        assertEquals(false, KayaDeviceCommands.autoBrightnessCommand("auto brightness band karo"))
+    }
+
+    @Test
+    fun everydayPhoneControlsParseNaturally() {
+        assertEquals(true, KayaDeviceCommands.torchCommand("torch chalu kar do"))
+        assertEquals(false, KayaDeviceCommands.torchCommand("flashlight band karo"))
+        assertNull(KayaDeviceCommands.torchCommand("screen light kam karo"))
+        assertEquals(true, KayaDeviceCommands.autoRotateCommand("auto rotate on karo"))
+        assertEquals(false, KayaDeviceCommands.autoRotateCommand("rotation band karo"))
+        assertTrue(KayaDeviceCommands.isVibrateCommand("phone vibrate mode par karo"))
+        assertTrue(KayaDeviceCommands.isMuteCommand("awaz band karo"))
+        assertEquals("next", KayaDeviceCommands.mediaControlCommand("agla gaana bajao") ?: KayaDeviceCommands.mediaControlCommand("agla gana"))
+        assertEquals("pause", KayaDeviceCommands.mediaControlCommand("gana roko"))
+        assertEquals(300L, KayaDeviceCommands.timerSeconds("5 minute ka timer laga do"))
+        assertEquals("wifi_panel", KayaDeviceCommands.settingsTarget("wifi on karo")?.first)
+        assertEquals("hotspot", KayaDeviceCommands.settingsTarget("hotspot settings kholo")?.first)
+        assertEquals("airplane", KayaDeviceCommands.settingsTarget("flight mode on karo")?.first)
+        assertEquals("internet_panel", KayaDeviceCommands.settingsTarget("mobile data off karo")?.first)
     }
 
     @Test

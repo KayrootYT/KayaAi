@@ -280,9 +280,18 @@ internal object PhoneActionDispatcher {
             }
         }
 
-        // ---- Brightness / screen timeout / volume percent / ringer ----
+        // ---- Brightness / auto-brightness / auto-rotate / screen timeout / volume / ringer / media / torch ----
+        KayaDeviceCommands.autoBrightnessCommand(clean)?.let { enabled ->
+            return PhoneCommandResult(true, KayaDeviceController.setAutoBrightness(context, enabled), opened = KayaDeviceController.canWriteSettings(context).not())
+        }
         KayaDeviceCommands.brightnessPercent(clean)?.let { pct ->
             return PhoneCommandResult(true, KayaDeviceController.setBrightnessPercent(context, pct), opened = KayaDeviceController.canWriteSettings(context).not())
+        }
+        KayaDeviceCommands.brightnessDelta(clean)?.let { delta ->
+            return PhoneCommandResult(true, KayaDeviceController.adjustBrightness(context, delta), opened = KayaDeviceController.canWriteSettings(context).not())
+        }
+        KayaDeviceCommands.autoRotateCommand(clean)?.let { enabled ->
+            return PhoneCommandResult(true, KayaDeviceController.setAutoRotate(context, enabled), opened = KayaDeviceController.canWriteSettings(context).not())
         }
         KayaDeviceCommands.screenTimeoutMs(clean)?.let { ms ->
             return PhoneCommandResult(true, KayaDeviceController.setScreenTimeoutMs(context, ms), opened = KayaDeviceController.canWriteSettings(context).not())
@@ -290,11 +299,38 @@ internal object PhoneActionDispatcher {
         KayaDeviceCommands.volumeCommand(clean)?.let { (stream, pct) ->
             return PhoneCommandResult(true, KayaDeviceController.setVolumePercent(context, stream, pct))
         }
+        KayaDeviceCommands.volumeDelta(clean)?.let { (stream, delta) ->
+            return PhoneCommandResult(true, KayaDeviceController.adjustVolumeStep(context, stream, delta))
+        }
+        if (KayaDeviceCommands.isVibrateCommand(clean)) {
+            return PhoneCommandResult(true, KayaDeviceController.setRingerMode(context, AudioManager.RINGER_MODE_VIBRATE))
+        }
         if (KayaDeviceCommands.isSilentCommand(clean)) {
             return PhoneCommandResult(true, KayaDeviceController.setSilent(context, true))
         }
         if (KayaDeviceCommands.isUnmuteCommand(clean)) {
             return PhoneCommandResult(true, KayaDeviceController.setSilent(context, false))
+        }
+        if (KayaDeviceCommands.isMuteCommand(clean)) {
+            return adjustVolume(context, "mute")
+        }
+        KayaDeviceCommands.torchCommand(clean)?.let { on ->
+            return toggleTorch(context, on)
+        }
+        KayaDeviceCommands.mediaControlCommand(clean)?.let { mediaCmd ->
+            return PhoneCommandResult(true, KayaDeviceController.dispatchMediaKey(context, mediaCmd))
+        }
+        KayaDeviceCommands.timerSeconds(clean)?.let { seconds ->
+            return runCatching {
+                val intent = Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, "Kaya Timer")
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                val label = if (seconds >= 60 && seconds % 60 == 0L) "${seconds / 60} minute" else "$seconds second"
+                PhoneCommandResult(true, "$label ka timer laga diya hai!", opened = true)
+            }.getOrElse { PhoneCommandResult(true, "Timer set nahi ho paya: ${it.message ?: "unavailable"}") }
         }
 
         // Relative reminders in English & Hindi.
@@ -336,24 +372,7 @@ internal object PhoneActionDispatcher {
             return PhoneCommandResult(true, "Kitne baje ka alarm set karun?", true)
         }
 
-        // Flashlight / Torch.
-        if (clean in setOf("torch on", "torch on karo", "flashlight on", "flashlight on karo", "torch jala do", "torch jalao", "light on karo", "टॉर्च ऑन करो", "टॉर्च चालू करो", "टॉर्च जलाओ", "फ्लैशलाइट ऑन करो")) {
-            return toggleTorch(context, true)
-        }
-        if (clean in setOf("torch off", "torch off karo", "torch band karo", "torch band", "flashlight off", "flashlight band karo", "light band karo", "टॉर्च बंद करो", "टॉर्च ऑफ करो", "फ्लैशलाइट बंद करो")) {
-            return toggleTorch(context, false)
-        }
-
-        // Volume.
-        if (clean in setOf("volume up", "volume badhao", "volume badha do", "awaz badhao", "awaz badha do", "sound badhao", "आवाज बढ़ाओ", "आवाज़ बढ़ाओ", "वॉल्यूम बढ़ाओ")) {
-            return adjustVolume(context, "up")
-        }
-        if (clean in setOf("volume down", "volume kam karo", "volume kam", "awaz kam karo", "awaz kam", "sound kam karo", "आवाज कम करो", "आवाज़ कम करो", "वॉल्यूम कम करो")) {
-            return adjustVolume(context, "down")
-        }
-        if (clean in setOf("mute", "mute karo", "sound mute", "awaz band karo", "silent karo", "म्यूट करो")) {
-            return adjustVolume(context, "mute")
-        }
+        // Torch / volume / mute are handled flexibly above via KayaDeviceCommands.
 
         // Battery, Time, Date (instant local answers).
         if (
@@ -369,7 +388,7 @@ internal object PhoneActionDispatcher {
                 else "Phone battery temperature abhi nahi mil paya."
             )
         }
-        if (listOf("battery kitni", "charge kitna", "battery percentage", "बैटरी कितनी", "चार्ज कितना").any { it in clean }) {
+        if (listOf("battery kitni", "charge kitna", "battery percentage", "battery level", "battery status", "बैटरी कितनी", "चार्ज कितना", "बैटरी प्रतिशत").any { it in clean }) {
             val bm = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             return PhoneCommandResult(true, if (pct in 0..100) "Abhi phone mein $pct percent battery hai." else "Battery level check nahi ho paya.")
@@ -381,27 +400,35 @@ internal object PhoneActionDispatcher {
             val now = LocalTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH))
             return PhoneCommandResult(true, "Abhi $now ho rahe hain.")
         }
-        if (clean in setOf("aaj date kya hai", "aaj kya tarikh hai", "date batao", "today date", "आज तारीख क्या है", "आज डेट क्या है")) {
+        if (clean in setOf("aaj date kya hai", "aaj kya tarikh hai", "date batao", "today date", "आज तारीख क्या है", "आज डेट क्या है") ||
+            listOf("aaj kaun sa din", "kaun sa din hai", "tarikh kya hai", "today's date", "date kya hai", "आज कौन सा दिन").any { it in clean }
+        ) {
             val today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale("en", "IN")))
             return PhoneCommandResult(true, "Aaj $today hai.")
         }
 
-        // Accessibility global navigation.
-        when (clean) {
-            "back jao", "go back", "piche jao", "बैक जाओ", "पीछे जाओ" ->
+        // Accessibility global navigation (flexible Hindi/Hinglish/English).
+        when {
+            clean in setOf("back", "back jao", "go back", "piche jao", "back karo", "बैक जाओ", "पीछे जाओ", "बैक करो") ->
                 return performNav(AccessibilityService.GLOBAL_ACTION_BACK, "Back kar diya.")
-            "home jao", "go home", "home screen", "होम जाओ", "होम स्क्रीन" ->
+            clean in setOf("home", "home jao", "go home", "home screen", "होम जाओ", "होम स्क्रीन") ->
                 return performNav(AccessibilityService.GLOBAL_ACTION_HOME, "Home screen par aa gaye.")
-            "recent apps", "recents kholo", "रीसेंट ऐप्स" ->
+            listOf("recent app", "recents khol", "recent khol", "रीसेंट ऐप").any { it in clean } ->
                 return performNav(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps khol diye.")
-            "notification panel kholo", "notifications dikhao", "नोटिफिकेशन खोलो" ->
+            listOf("notification panel", "notifications dikha", "notification khol", "notifications khol", "नोटिफिकेशन खोल").any { it in clean } ->
                 return performNav(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Notification panel khol diya.")
-            "scroll down", "neeche scroll karo", "niche scroll karo", "नीचे स्क्रॉल करो" -> {
+            listOf("quick setting", "control center", "क्विक सेटिंग").any { it in clean } ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, "Quick settings khol diye.")
+            listOf("lock screen", "phone lock", "screen lock", "फोन लॉक", "स्क्रीन लॉक").any { it in clean } ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, "Screen lock kar di.")
+            listOf("take screenshot", "screenshot lo", "screenshot lelo", "screenshot le lo", "स्क्रीनशॉट लो", "स्क्रीनशॉट ले लो").any { it in clean } ->
+                return performNav(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, "Screenshot le liya.")
+            listOf("scroll down", "neeche scroll", "niche scroll", "नीचे स्क्रॉल").any { it in clean } -> {
                 val svc = KayAiAccessibilityService.instance
                     ?: return PhoneCommandResult(true, "Scroll karne ke liye Accessibility Settings mein KayAI ON karo.")
                 return PhoneCommandResult(true, if (svc.scrollScreen(true)) "Neeche scroll kar diya." else "Scroll nahi ho paya.")
             }
-            "scroll up", "upar scroll karo", "ऊपर स्क्रॉल करो" -> {
+            listOf("scroll up", "upar scroll", "ऊपर स्क्रॉल").any { it in clean } -> {
                 val svc = KayAiAccessibilityService.instance
                     ?: return PhoneCommandResult(true, "Scroll karne ke liye Accessibility Settings mein KayAI ON karo.")
                 return PhoneCommandResult(true, if (svc.scrollScreen(false)) "Upar scroll kar diya." else "Scroll nahi ho paya.")
@@ -461,36 +488,15 @@ internal object PhoneActionDispatcher {
             }.getOrElse { PhoneCommandResult(true, "Dialler nahi khul paya.") }
         }
 
-        // System intents.
-        val systemIntent = when {
-            clean in listOf("call", "dialer kholo", "dialer khol do", "phone kholo", "phone khol do", "कॉल खोलो", "फोन खोलो") ->
-                Intent(Intent.ACTION_DIAL)
-            clean in listOf("alarm kholo", "alarm khol do", "show alarms", "alarms kholo", "अलार्म खोलो") ->
-                Intent(AlarmClock.ACTION_SHOW_ALARMS)
-            clean in listOf("open settings", "settings kholo", "settings khol do", "phone settings kholo", "फोन की सेटिंग खोलो") ->
-                Intent(Settings.ACTION_SETTINGS)
-            clean in listOf("open wifi settings", "wifi settings kholo", "wifi kholo", "वाईफाई सेटिंग खोलो") ->
-                Intent(Settings.ACTION_WIFI_SETTINGS)
-            clean in listOf("open bluetooth settings", "bluetooth settings kholo", "bluetooth kholo", "ब्लूटूथ सेटिंग खोलो") ->
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-            clean in listOf("accessibility settings", "accessibility kholo", "एक्सेसिबिलिटी सेटिंग खोलो") ->
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            else -> null
-        }
-        if (systemIntent != null) {
+        // System intents & Android 10+ quick panels (Wi-Fi, Internet, Hotspot, Airplane, Bluetooth, Location, DND, Display, Battery Saver, Storage, Accessibility, Date, Alarms, Settings).
+        if (clean in listOf("call", "dialer kholo", "dialer khol do", "phone kholo", "phone khol do", "कॉल खोलो", "फोन खोलो")) {
             return runCatching {
-                systemIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(systemIntent)
-                val description = when (systemIntent.action) {
-                    Intent.ACTION_DIAL -> "Phone dialler khol rahi hoon."
-                    AlarmClock.ACTION_SHOW_ALARMS -> "Alarms khol rahi hoon."
-                    Settings.ACTION_WIFI_SETTINGS -> "Wi-Fi settings khol rahi hoon."
-                    Settings.ACTION_BLUETOOTH_SETTINGS -> "Bluetooth settings khol rahi hoon."
-                    Settings.ACTION_ACCESSIBILITY_SETTINGS -> "Accessibility settings khol rahi hoon."
-                    else -> "Android Settings khol rahi hoon."
-                }
-                PhoneCommandResult(true, description, true)
-            }.getOrElse { PhoneCommandResult(true, "Settings nahi khul payi: " + (it.message ?: "unavailable")) }
+                context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                PhoneCommandResult(true, "Phone dialler khol rahi hoon.", true)
+            }.getOrElse { PhoneCommandResult(true, "Dialler nahi khul paya: " + (it.message ?: "unavailable")) }
+        }
+        KayaDeviceCommands.settingsTarget(clean)?.let { (kind, label) ->
+            return PhoneCommandResult(true, KayaDeviceController.openQuickPanel(context, kind, label), true)
         }
 
         // ---- Named agent / all-agents voice or text address ----
